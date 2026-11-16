@@ -16,7 +16,8 @@ add_custom_command(
             $<TARGET_FILE_DIR:edgeist-mnist-training>/mnist_train_all_random.bin
 )
 
-if(EDGEIST_BUILD_TESTS)
+# The example trains, so its smoke test only makes sense when training is compiled in.
+if(EDGEIST_BUILD_TESTS AND EDGEIST_ENABLE_TRAINING)
     enable_testing()
     add_test(
         NAME edgeist_mnist_training_smoke

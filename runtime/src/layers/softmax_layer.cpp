@@ -60,4 +60,47 @@ auto SoftmaxLayer::backward(ConstSpan<float> softmax_output, ConstSpan<float> gr
     return Status::success();
 }
 
+auto SoftmaxLayer::backward_from_input(ConstTypedTensorView saved_input, ConstSpan<float> grad_output, Span<float> grad_input) noexcept -> Status
+{
+    EDGEIST_RETURN_IF_ERROR(validate_typed_tensor(saved_input, "softmax backward saved input invalid"));
+    const auto n = saved_input.elements;
+    if (n == 0U) {
+        return make_status(ErrorCode::InvalidArgument, "softmax backward input is empty");
+    }
+    if (grad_output.data() == nullptr || grad_input.data() == nullptr) {
+        return make_status(ErrorCode::NullPointer, "softmax backward span is null");
+    }
+    EDGEIST_RETURN_IF_ERROR(require_span_size(grad_output.size(), n, "softmax grad_output too small"));
+    EDGEIST_RETURN_IF_ERROR(require_span_size(grad_input.size(), n, "softmax grad_input too small"));
+
+    // Recompute y exactly as forward() does so fp32 runs see the same values.
+    float max_value = -std::numeric_limits<float>::infinity();
+    for (std::size_t i = 0; i < n; ++i) {
+        float value = 0.0F;
+        EDGEIST_RETURN_IF_ERROR(read_typed_value(saved_input, i, value));
+        max_value = std::max(max_value, value);
+    }
+    float sum = 0.0F;
+    for (std::size_t i = 0; i < n; ++i) {
+        float value = 0.0F;
+        EDGEIST_RETURN_IF_ERROR(read_typed_value(saved_input, i, value));
+        sum += std::exp(value - max_value);
+    }
+    if (!std::isfinite(sum) || sum <= 0.0F) {
+        return make_status(ErrorCode::NumericError, "softmax normalization failed");
+    }
+    float dot = 0.0F;
+    for (std::size_t i = 0; i < n; ++i) {
+        float value = 0.0F;
+        EDGEIST_RETURN_IF_ERROR(read_typed_value(saved_input, i, value));
+        const float y = std::exp(value - max_value) / sum;
+        grad_input[i] = y;
+        dot += y * grad_output[i];
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        grad_input[i] = grad_input[i] * (grad_output[i] - dot);
+    }
+    return Status::success();
+}
+
 } // namespace edgeist::layers

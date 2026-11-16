@@ -20,6 +20,10 @@ enum class ErrorCode : std::uint8_t {
     DisabledFeature,
     NotInitialized,
     NumericError,
+    Timeout,
+    TransportError,
+    ProtocolError,
+    ChecksumMismatch,
 };
 
 struct Status {
@@ -68,6 +72,14 @@ struct Status {
         return "NotInitialized";
     case ErrorCode::NumericError:
         return "NumericError";
+    case ErrorCode::Timeout:
+        return "Timeout";
+    case ErrorCode::TransportError:
+        return "TransportError";
+    case ErrorCode::ProtocolError:
+        return "ProtocolError";
+    case ErrorCode::ChecksumMismatch:
+        return "ChecksumMismatch";
     }
     return "Unknown";
 }

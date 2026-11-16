@@ -11,6 +11,7 @@ add_library(edgeist_runtime STATIC
     src/layers/max_pool2d_layer.cpp
     src/layers/relu_layer.cpp
     src/layers/softmax_layer.cpp
+    src/losses.cpp
     src/memory.cpp
     src/model_format.cpp
     src/model_runtime.cpp

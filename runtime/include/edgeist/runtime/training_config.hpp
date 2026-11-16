@@ -25,9 +25,26 @@ enum class StorageKind : std::uint8_t {
     External,
 };
 
+// Loss applied to the model output during training.
+//
+// CrossEntropy               expects probabilities: the model must end in Softmax.
+// SoftmaxCrossEntropy        expects logits: the model must not end in Softmax.
+// SigmoidBinaryCrossEntropy  expects logits: the model must not end in Softmax.
+// MeanSquaredError           accepts any output.
+//
+// ModelRuntime::init rejects a mismatch with InvalidArgument when a training
+// mode is selected. See losses.hpp for formulas and reductions.
+enum class LossKind : std::uint8_t {
+    CrossEntropy = 0,
+    SoftmaxCrossEntropy,
+    MeanSquaredError,
+    SigmoidBinaryCrossEntropy,
+};
+
 struct TrainingConfig {
     RuntimeMode mode { RuntimeMode::InferenceOnly };
     OptimizerKind optimizer { OptimizerKind::Sgd };
+    LossKind loss { LossKind::CrossEntropy };
     StorageKind trainable_storage { StorageKind::Sram };
     NumericDataType inference_data_type { NumericDataType::Float32 };
     NumericDataType training_data_type { NumericDataType::Float32 };

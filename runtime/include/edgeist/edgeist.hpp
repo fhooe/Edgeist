@@ -1,6 +1,7 @@
 #pragma once
 
 #include "edgeist/runtime/layers.hpp"
+#include "edgeist/runtime/losses.hpp"
 #include "edgeist/runtime/memory.hpp"
 #include "edgeist/runtime/model_format.hpp"
 #include "edgeist/runtime/model_runtime.hpp"

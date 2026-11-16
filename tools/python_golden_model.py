@@ -217,6 +217,389 @@ def network_train(params: list[float], steps: int = 3, dtype: str = "fp32") -> t
     return losses, params, final_output
 
 
+
+# ---------------------------------------------------------------------------
+# Generic reference network used by the loss, partition and distributed cases.
+#
+# Layers are plain dicts. Parameters and sample data come from small integer
+# formulas whose results are exact multiples of 1/64, so the C++ tests can
+# rebuild bit-identical float32 inputs without sharing a file.
+# ---------------------------------------------------------------------------
+
+
+def exact_params(count: int, seed: int) -> list[float]:
+    return [float(((i * 37 + seed * 11 + 7) % 41) - 20) / 64.0 for i in range(count)]
+
+
+def exact_inputs(count: int, sample: int) -> list[float]:
+    return [float(((i * 29 + sample * 13 + 5) % 33) - 16) / 16.0 for i in range(count)]
+
+
+def make_net(spec: list[tuple]) -> list[dict]:
+    """Build layers from tuples; every parameter block gets its own seed."""
+    layers: list[dict] = []
+    seed = 1
+    for item in spec:
+        kind = item[0]
+        if kind == "linear":
+            _, n_in, n_out = item
+            layers.append({"type": kind, "in": n_in, "out": n_out,
+                           "w": exact_params(n_in * n_out, seed), "b": exact_params(n_out, seed + 1)})
+            seed += 2
+        elif kind == "conv2d":
+            _, cin, cout, h, w, k, pad, stride = item
+            oh = (h + 2 * pad - k) // stride + 1
+            ow = (w + 2 * pad - k) // stride + 1
+            layers.append({"type": kind, "cin": cin, "cout": cout, "h": h, "w_in": w, "k": k, "pad": pad,
+                           "stride": stride, "oh": oh, "ow": ow,
+                           "w": exact_params(cout * cin * k * k, seed), "b": exact_params(cout, seed + 1)})
+            seed += 2
+        elif kind == "maxpool2d":
+            _, c, h, w, k, stride = item
+            layers.append({"type": kind, "c": c, "h": h, "w_in": w, "k": k, "stride": stride,
+                           "oh": (h - k) // stride + 1, "ow": (w - k) // stride + 1})
+        elif kind == "dropout":
+            layers.append({"type": kind, "n": item[1], "rate": item[2]})
+        elif kind in ("relu", "softmax", "flatten"):
+            layers.append({"type": kind, "n": item[1]})
+        else:
+            raise ValueError(kind)
+    return layers
+
+
+def net_trainable(layers: list[dict]) -> list[float]:
+    """Trainable image order used by the C++ test builder: weights then bias, per layer."""
+    out: list[float] = []
+    for layer in layers:
+        if "w" in layer:
+            out += layer["w"] + layer["b"]
+    return out
+
+
+class DropoutRng:
+    """Mirror of the runtime's LCG (dropout_layer.cpp)."""
+
+    def __init__(self, seed: int = 0xC0FFEE) -> None:
+        self.state = seed
+
+    def next(self) -> float:
+        self.state = (self.state * 1664525 + 1013904223) & 0xFFFFFFFF
+        return float(self.state >> 8) * (1.0 / 16777216.0)
+
+
+def layer_forward(layer: dict, x: list[float], cache: dict, rng: DropoutRng | None) -> list[float]:
+    kind = layer["type"]
+    if kind == "linear":
+        return linear(x, layer["w"], layer["b"], layer["in"], layer["out"])
+    if kind == "relu":
+        return [v if v > 0.0 else 0.0 for v in x]
+    if kind == "softmax":
+        return softmax(x)
+    if kind == "flatten":
+        return list(x)
+    if kind == "dropout":
+        if rng is None:
+            return list(x)
+        scale = 1.0 / (1.0 - layer["rate"])
+        mask = [rng.next() >= layer["rate"] for _ in x]
+        cache["mask"] = mask
+        return [v * scale if keep else 0.0 for v, keep in zip(x, mask)]
+    if kind == "conv2d":
+        cin, cout, h, w, k = layer["cin"], layer["cout"], layer["h"], layer["w_in"], layer["k"]
+        pad, stride, oh, ow = layer["pad"], layer["stride"], layer["oh"], layer["ow"]
+        out = [0.0] * (cout * oh * ow)
+        for oc in range(cout):
+            for oy in range(oh):
+                for ox in range(ow):
+                    acc = layer["b"][oc]
+                    for ic in range(cin):
+                        for ky in range(k):
+                            for kx in range(k):
+                                iy = oy * stride + ky - pad
+                                ix = ox * stride + kx - pad
+                                if iy < 0 or ix < 0 or iy >= h or ix >= w:
+                                    continue
+                                acc += x[(ic * h + iy) * w + ix] * layer["w"][((oc * cin + ic) * k + ky) * k + kx]
+                    out[(oc * oh + oy) * ow + ox] = acc
+        return out
+    if kind == "maxpool2d":
+        c, h, w, k, stride, oh, ow = layer["c"], layer["h"], layer["w_in"], layer["k"], layer["stride"], layer["oh"], layer["ow"]
+        out = [0.0] * (c * oh * ow)
+        argmax = [0] * (c * oh * ow)
+        for ch in range(c):
+            for oy in range(oh):
+                for ox in range(ow):
+                    best = -math.inf
+                    best_idx = 0
+                    for ky in range(k):
+                        for kx in range(k):
+                            idx = (ch * h + oy * stride + ky) * w + ox * stride + kx
+                            if x[idx] > best:
+                                best = x[idx]
+                                best_idx = idx
+                    out[(ch * oh + oy) * ow + ox] = best
+                    argmax[(ch * oh + oy) * ow + ox] = best_idx
+        cache["argmax"] = argmax
+        return out
+    raise ValueError(kind)
+
+
+def layer_backward(layer: dict, x: list[float], g: list[float], cache: dict, grads: dict | None, fused_softmax: bool) -> list[float]:
+    """Return dL/dx; accumulate parameter gradients into grads when given."""
+    kind = layer["type"]
+    if kind == "linear":
+        n_in, n_out = layer["in"], layer["out"]
+        gx = [0.0] * n_in
+        for o in range(n_out):
+            if grads is not None:
+                grads["b"][o] += g[o]
+            for i in range(n_in):
+                if grads is not None:
+                    grads["w"][o * n_in + i] += g[o] * x[i]
+                gx[i] += g[o] * layer["w"][o * n_in + i]
+        return gx
+    if kind == "relu":
+        return [gv if xv > 0.0 else 0.0 for xv, gv in zip(x, g)]
+    if kind == "softmax":
+        if fused_softmax:
+            return list(g)
+        y = softmax(x)
+        dot = sum(yv * gv for yv, gv in zip(y, g))
+        return [yv * (gv - dot) for yv, gv in zip(y, g)]
+    if kind == "flatten":
+        return list(g)
+    if kind == "dropout":
+        scale = 1.0 / (1.0 - layer["rate"])
+        return [gv * scale if keep else 0.0 for gv, keep in zip(g, cache["mask"])]
+    if kind == "conv2d":
+        cin, cout, h, w, k = layer["cin"], layer["cout"], layer["h"], layer["w_in"], layer["k"]
+        pad, stride, oh, ow = layer["pad"], layer["stride"], layer["oh"], layer["ow"]
+        gx = [0.0] * (cin * h * w)
+        for oc in range(cout):
+            for oy in range(oh):
+                for ox in range(ow):
+                    go = g[(oc * oh + oy) * ow + ox]
+                    if grads is not None:
+                        grads["b"][oc] += go
+                    for ic in range(cin):
+                        for ky in range(k):
+                            for kx in range(k):
+                                iy = oy * stride + ky - pad
+                                ix = ox * stride + kx - pad
+                                if iy < 0 or ix < 0 or iy >= h or ix >= w:
+                                    continue
+                                ii = (ic * h + iy) * w + ix
+                                wi = ((oc * cin + ic) * k + ky) * k + kx
+                                if grads is not None:
+                                    grads["w"][wi] += go * x[ii]
+                                gx[ii] += go * layer["w"][wi]
+        return gx
+    if kind == "maxpool2d":
+        gx = [0.0] * (layer["c"] * layer["h"] * layer["w_in"])
+        for i, idx in enumerate(cache["argmax"]):
+            gx[idx] += g[i]
+        return gx
+    raise ValueError(kind)
+
+
+def loss_value(kind: str, pred: list[float], target: list[float]) -> float:
+    n = len(pred)
+    if kind == "ce":
+        return -sum(t * math.log(min(max(p, 1e-7), 1.0)) for p, t in zip(pred, target))
+    if kind == "softmax_ce":
+        m = max(pred)
+        log_sum = math.log(sum(math.exp(z - m) for z in pred))
+        return -sum(t * ((z - m) - log_sum) for z, t in zip(pred, target))
+    if kind == "mse":
+        return sum((y - t) ** 2 for y, t in zip(pred, target)) / n
+    if kind == "sigmoid_bce":
+        return sum(max(z, 0.0) - z * t + math.log1p(math.exp(-abs(z))) for z, t in zip(pred, target)) / n
+    raise ValueError(kind)
+
+
+def sigmoid(z: float) -> float:
+    if z >= 0.0:
+        return 1.0 / (1.0 + math.exp(-z))
+    e = math.exp(z)
+    return e / (1.0 + e)
+
+
+def loss_gradient(kind: str, pred: list[float], target: list[float]) -> list[float]:
+    n = len(pred)
+    if kind == "ce":  # fused with the final softmax: gradient at its input
+        return [p - t for p, t in zip(pred, target)]
+    if kind == "softmax_ce":
+        return [p - t for p, t in zip(softmax(pred), target)]
+    if kind == "mse":
+        return [2.0 * (y - t) / n for y, t in zip(pred, target)]
+    if kind == "sigmoid_bce":
+        return [(sigmoid(z) - t) / n for z, t in zip(pred, target)]
+    raise ValueError(kind)
+
+
+def net_forward(layers: list[dict], x: list[float], rng: DropoutRng | None = None) -> tuple[list[float], list[list[float]], list[dict]]:
+    inputs: list[list[float]] = []
+    caches: list[dict] = []
+    for layer in layers:
+        inputs.append(x)
+        cache: dict = {}
+        x = layer_forward(layer, x, cache, rng)
+        caches.append(cache)
+    return x, inputs, caches
+
+
+def zero_grads(layers: list[dict]) -> list[dict | None]:
+    return [{"w": [0.0] * len(l["w"]), "b": [0.0] * len(l["b"])} if "w" in l else None for l in layers]
+
+
+class Optimizer:
+    def __init__(self, kind: str, layers: list[dict], lr: float, momentum: float = 0.9,
+                 beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8) -> None:
+        self.kind, self.lr, self.momentum, self.beta1, self.beta2, self.eps = kind, lr, momentum, beta1, beta2, eps
+        self.m = zero_grads(layers)
+        self.v = zero_grads(layers)
+        self.trained_samples = 0
+
+    def apply(self, layers: list[dict], grads: list[dict | None], batch: int) -> None:
+        t = max(1, self.trained_samples // batch)
+        b1c = 1.0 - self.beta1 ** t
+        b2c = 1.0 - self.beta2 ** t
+        for li, layer in enumerate(layers):
+            if grads[li] is None:
+                continue
+            for key in ("w", "b"):
+                for i, g_sum in enumerate(grads[li][key]):
+                    g = g_sum / batch
+                    if self.kind == "sgd":
+                        layer[key][i] -= self.lr * g
+                    elif self.kind == "momentum":
+                        self.m[li][key][i] = self.momentum * self.m[li][key][i] + g
+                        layer[key][i] -= self.lr * self.m[li][key][i]
+                    else:
+                        self.m[li][key][i] = self.beta1 * self.m[li][key][i] + (1.0 - self.beta1) * g
+                        self.v[li][key][i] = self.beta2 * self.v[li][key][i] + (1.0 - self.beta2) * g * g
+                        layer[key][i] -= self.lr * (self.m[li][key][i] / b1c) / (math.sqrt(self.v[li][key][i] / b2c) + self.eps)
+
+
+def net_train(layers: list[dict], samples: list[tuple[list[float], list[float]]], loss_kind: str, optimizer: Optimizer,
+              batch: int, rng: DropoutRng | None = None) -> list[float]:
+    """Micro-batch training; returns the per-sample losses in presentation order."""
+    losses: list[float] = []
+    fused = loss_kind == "ce"
+    for start in range(0, len(samples), batch):
+        grads = zero_grads(layers)
+        chunk = samples[start:start + batch]
+        for x, target in chunk:
+            pred, inputs, caches = net_forward(layers, x, rng)
+            losses.append(loss_value(loss_kind, pred, target))
+            g = loss_gradient(loss_kind, pred, target)
+            for li in range(len(layers) - 1, -1, -1):
+                g = layer_backward(layers[li], inputs[li], g, caches[li], grads[li],
+                                   fused and li == len(layers) - 1)
+            optimizer.trained_samples += 1
+        optimizer.apply(layers, grads, len(chunk))
+    return losses
+
+
+def exact_targets(count: int, sample: int, mode: str) -> list[float]:
+    if mode == "one_hot":
+        return [1.0 if i == sample % count else 0.0 for i in range(count)]
+    if mode == "binary":
+        return [float((sample + i) % 2) for i in range(count)]
+    return [float(((i * 7 + sample * 3) % 9) - 4) / 8.0 for i in range(count)]
+
+
+def training_case(spec: list[tuple], loss_kind: str, target_mode: str, opt_kind: str, lr: float, batch: int,
+                  sample_count: int, dropout: bool = False) -> dict[str, Iterable[float] | float]:
+    layers = make_net(spec)
+    n_in = len(net_forward(layers, [0.0] * input_elements(spec))[1][0])
+    n_out = len(net_forward(layers, [0.0] * n_in)[0])
+    samples = [(exact_inputs(n_in, s), exact_targets(n_out, s, target_mode)) for s in range(sample_count)]
+    optimizer = Optimizer(opt_kind, layers, lr)
+    rng = DropoutRng() if dropout else None
+    losses = net_train(layers, samples, loss_kind, optimizer, batch, rng)
+    final_output, _, _ = net_forward(layers, samples[0][0])
+    return {"losses": losses, "final_trainable": net_trainable(layers), "final_output": final_output}
+
+
+def input_elements(spec: list[tuple]) -> int:
+    first = spec[0]
+    if first[0] == "linear":
+        return first[1]
+    if first[0] == "conv2d":
+        return first[1] * first[3] * first[4]
+    return first[1]
+
+
+REGRESSION_MLP = [("linear", 3, 4), ("relu", 4), ("linear", 4, 2)]
+BINARY_MLP = [("linear", 3, 4), ("relu", 4), ("linear", 4, 1)]
+SOFTMAX_MLP = [("linear", 2, 3), ("relu", 3), ("linear", 3, 2), ("softmax", 2)]
+
+
+def case_losses() -> dict[str, Iterable[float] | float]:
+    logits = [0.5, -1.25, 2.0, 0.25]
+    one_hot = [0.0, 0.0, 1.0, 0.0]
+    soft = [0.125, 0.25, 0.5, 0.125]
+    probs = softmax(logits)
+    mse_target = [1.0, 0.0, 0.0, 0.5]
+    bce_target = [1.0, 0.0, 1.0, 0.0]
+    extreme_logits = [1000.0, 0.0, -1000.0]
+    extreme_target = [0.0, 1.0, 0.0]
+    extreme_bce_logits = [100.0, -100.0, 40.0, -40.0]
+    extreme_bce_target = [0.0, 1.0, 1.0, 0.0]
+    return {
+        "ce_value": loss_value("ce", probs, one_hot),
+        "ce_gradient": loss_gradient("ce", probs, one_hot),
+        "softmax_ce_value": loss_value("softmax_ce", logits, one_hot),
+        "softmax_ce_gradient": loss_gradient("softmax_ce", logits, one_hot),
+        "softmax_ce_soft_value": loss_value("softmax_ce", logits, soft),
+        "softmax_ce_soft_gradient": loss_gradient("softmax_ce", logits, soft),
+        "softmax_ce_extreme_value": loss_value("softmax_ce", extreme_logits, extreme_target),
+        "softmax_ce_extreme_gradient": loss_gradient("softmax_ce", extreme_logits, extreme_target),
+        "mse_value": loss_value("mse", logits, mse_target),
+        "mse_gradient": loss_gradient("mse", logits, mse_target),
+        "sigmoid_bce_value": loss_value("sigmoid_bce", logits, bce_target),
+        "sigmoid_bce_gradient": loss_gradient("sigmoid_bce", logits, bce_target),
+        "sigmoid_bce_extreme_value": loss_value("sigmoid_bce", extreme_bce_logits, extreme_bce_target),
+        "sigmoid_bce_extreme_gradient": loss_gradient("sigmoid_bce", extreme_bce_logits, extreme_bce_target),
+    }
+
+
+def case_softmax_jvp() -> dict[str, Iterable[float] | float]:
+    logits = [1.0, 2.0, 3.0]
+    grad_out = [0.25, -0.5, 0.75]
+    layer = {"type": "softmax", "n": 3}
+    return {"grad_input": layer_backward(layer, logits, grad_out, {}, None, False)}
+
+
+def case_mse_regression_training() -> dict[str, Iterable[float] | float]:
+    return training_case(REGRESSION_MLP, "mse", "regression", "sgd", 0.05, 2, 8)
+
+
+def case_bce_binary_training() -> dict[str, Iterable[float] | float]:
+    return training_case(BINARY_MLP, "sigmoid_bce", "binary", "sgd", 0.05, 2, 8)
+
+
+def case_mse_softmax_training() -> dict[str, Iterable[float] | float]:
+    return training_case(SOFTMAX_MLP, "mse", "one_hot", "sgd", 0.05, 2, 8)
+
+
+def case_softmax_ce_logits_training() -> dict[str, Iterable[float] | float]:
+    # Same network as full_training without the Softmax layer: logits + softmax-CE
+    # must train exactly like probabilities + fused cross-entropy.
+    layers = [
+        {"type": "linear", "in": 2, "out": 3, "w": NETWORK_INITIAL[0:6], "b": NETWORK_INITIAL[6:9]},
+        {"type": "relu", "n": 3},
+        {"type": "linear", "in": 3, "out": 2, "w": NETWORK_INITIAL[9:15], "b": NETWORK_INITIAL[15:17]},
+    ]
+    layers = [dict(l, **{k: list(v) for k, v in l.items() if isinstance(v, list)}) for l in layers]
+    optimizer = Optimizer("sgd", layers, NETWORK_LR)
+    losses = net_train(layers, [(NETWORK_X, NETWORK_Y)] * 3, "softmax_ce", optimizer, 1)
+    logits, _, _ = net_forward(layers, NETWORK_X)
+    return {"losses": losses, "final_trainable": net_trainable(layers), "final_output": logits,
+            "final_probabilities": softmax(logits)}
+
+
 def case_softmax() -> dict[str, Iterable[float] | float]:
     logits = [1.0, 2.0, 3.0]
     probs = softmax(logits)
@@ -325,6 +708,12 @@ CASES = {
     "network_forward": case_network_forward,
     "full_training": case_full_training,
     "memory": case_memory,
+    "losses": case_losses,
+    "softmax_jvp": case_softmax_jvp,
+    "mse_regression_training": case_mse_regression_training,
+    "bce_binary_training": case_bce_binary_training,
+    "mse_softmax_training": case_mse_softmax_training,
+    "softmax_ce_logits_training": case_softmax_ce_logits_training,
 }
 
 

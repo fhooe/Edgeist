@@ -1,6 +1,7 @@
 #include "edgeist/runtime/model_runtime.hpp"
 
 #include "edgeist/runtime/layers.hpp"
+#include "edgeist/runtime/losses.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -129,6 +130,28 @@ auto ModelRuntime::init(ModelView view, StorageBackend& trainable_storage, Scrat
     }
     if (trainable_storage_->size() < view_.info().trainable_bytes) {
         return make_status(ErrorCode::StorageError, "trainable storage is smaller than validated trainable image");
+    }
+    if (config_.mode != RuntimeMode::InferenceOnly) {
+        const bool ends_in_softmax = view_.info().layers.back().id == LayerId::Softmax;
+        switch (config_.loss) {
+        case LossKind::CrossEntropy:
+            if (!ends_in_softmax) {
+                return make_status(ErrorCode::InvalidArgument,
+                    "LossKind::CrossEntropy expects probabilities: the model must end in a Softmax layer (use SoftmaxCrossEntropy for logits)");
+            }
+            break;
+        case LossKind::SoftmaxCrossEntropy:
+        case LossKind::SigmoidBinaryCrossEntropy:
+            if (ends_in_softmax) {
+                return make_status(ErrorCode::InvalidArgument,
+                    "SoftmaxCrossEntropy and SigmoidBinaryCrossEntropy expect logits: the model must not end in a Softmax layer");
+            }
+            break;
+        case LossKind::MeanSquaredError:
+            break;
+        default:
+            return make_status(ErrorCode::InvalidArgument, "unknown loss kind");
+        }
     }
 
     for (const auto& layer : view_.info().layers) {
@@ -543,12 +566,12 @@ auto ModelRuntime::train_sample(ConstSpan<float> input, ConstSpan<float> expecte
         return make_status(ErrorCode::BufferTooSmall, "expected output too small");
     }
     float loss = 0.0F;
-    EDGEIST_RETURN_IF_ERROR(layers::CrossEntropyLoss::loss(ConstSpan<float>(prediction.data(), out_elems), expected_output, loss));
+    EDGEIST_RETURN_IF_ERROR(losses::value(config_.loss, ConstSpan<float>(prediction.data(), out_elems), expected_output, loss));
     if (loss_out != nullptr) {
         *loss_out = loss;
     }
     stats_.last_loss = loss;
-    EDGEIST_RETURN_IF_ERROR(layers::CrossEntropyLoss::gradient(ConstSpan<float>(prediction.data(), out_elems), expected_output,
+    EDGEIST_RETURN_IF_ERROR(losses::gradient(config_.loss, ConstSpan<float>(prediction.data(), out_elems), expected_output,
         Span<float>(grad_a_.data(), out_elems)));
     EDGEIST_RETURN_IF_ERROR(apply_gradient_precision(Span<float>(grad_a_.data(), out_elems), config_.training_data_type, config_.quantization.gradient_scale));
 
@@ -565,7 +588,12 @@ auto ModelRuntime::train_sample(ConstSpan<float> input, ConstSpan<float> expecte
 
         switch (layer.id) {
         case LayerId::Softmax:
-            std::copy(current_grad.begin(), current_grad.begin() + out_size, dst.begin());
+            if (idx + 1U == view_.info().layers.size() && config_.loss == LossKind::CrossEntropy) {
+                // Fused Softmax + cross-entropy: losses::gradient already returned p - t at the logits.
+                std::copy(current_grad.begin(), current_grad.begin() + out_size, dst.begin());
+            } else {
+                EDGEIST_RETURN_IF_ERROR(layers::SoftmaxLayer::backward_from_input(saved, current_grad, dst));
+            }
             break;
         case LayerId::ReLU:
             EDGEIST_RETURN_IF_ERROR(layers::ReLULayer::backward(saved, current_grad, dst));

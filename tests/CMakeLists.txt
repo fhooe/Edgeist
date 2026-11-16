@@ -1,16 +1,40 @@
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
-add_executable(edgeist_runtime_tests
-    test_runtime.cpp
-)
+# Adds a test executable that links the runtime and knows where the Python golden model lives.
+# Extra libraries can be passed after the LIBS keyword.
+function(edgeist_add_test name)
+    cmake_parse_arguments(ARG "" "" "LIBS" ${ARGN})
+    add_executable(${name} ${ARG_UNPARSED_ARGUMENTS})
+    target_link_libraries(${name} PRIVATE edgeist::runtime ${ARG_LIBS})
+    target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(${name} PRIVATE
+        EDGEIST_PYTHON_EXECUTABLE="${Python3_EXECUTABLE}"
+        EDGEIST_PYTHON_GOLDEN_MODEL="${PROJECT_SOURCE_DIR}/tools/python_golden_model.py"
+    )
+    edgeist_apply_common_options(${name})
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
 
-target_link_libraries(edgeist_runtime_tests PRIVATE edgeist::runtime)
-target_include_directories(edgeist_runtime_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(edgeist_runtime_tests PRIVATE
-    EDGEIST_PYTHON_EXECUTABLE="${Python3_EXECUTABLE}"
-    EDGEIST_PYTHON_GOLDEN_MODEL="${PROJECT_SOURCE_DIR}/tools/python_golden_model.py"
-)
-edgeist_apply_common_options(edgeist_runtime_tests)
+# The original runtime test binary exercises training entry points unconditionally,
+# so it is only built when training is compiled in (as before: the inference-only
+# preset never built it).
+if(EDGEIST_ENABLE_TRAINING)
+    add_executable(edgeist_runtime_tests
+        test_runtime.cpp
+    )
 
-add_test(NAME edgeist_runtime_tests COMMAND edgeist_runtime_tests)
+    target_link_libraries(edgeist_runtime_tests PRIVATE edgeist::runtime)
+    target_include_directories(edgeist_runtime_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(edgeist_runtime_tests PRIVATE
+        EDGEIST_PYTHON_EXECUTABLE="${Python3_EXECUTABLE}"
+        EDGEIST_PYTHON_GOLDEN_MODEL="${PROJECT_SOURCE_DIR}/tools/python_golden_model.py"
+    )
+    edgeist_apply_common_options(edgeist_runtime_tests)
+
+    add_test(NAME edgeist_runtime_tests COMMAND edgeist_runtime_tests)
+endif()
 add_test(NAME edgeist_python_golden_model COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/python_golden_model.py --case all)
+
+# Tests below compile in both configurations; training cases are guarded with
+# EDGEIST_ENABLE_TRAINING inside the sources.
+edgeist_add_test(edgeist_loss_tests test_losses.cpp)

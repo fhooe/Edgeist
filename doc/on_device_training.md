@@ -20,6 +20,38 @@ Supported modes:
 - **LastLayerTraining:** only the last parameterized layer is updated.
 - **FrozenLayerTraining:** layers before `frozen_prefix_layers` are excluded from updates.
 
+## Loss functions
+
+`TrainingConfig::loss` selects the loss used by `train_sample`. The default is
+`LossKind::CrossEntropy`, which is what the runtime always used before the
+option existed.
+
+| `LossKind` | Model output it expects | Value for one sample | Gradient handed to the last layer |
+| --- | --- | --- | --- |
+| `CrossEntropy` | probabilities; model **must** end in `Softmax` | `-sum_i t_i log(clamp(p_i, 1e-7, 1))` | `p - t` at the Softmax input (fused) |
+| `SoftmaxCrossEntropy` | logits; model must **not** end in `Softmax` | `-sum_i t_i log_softmax(z)_i` | `softmax(z) - t` |
+| `SigmoidBinaryCrossEntropy` | logits; model must **not** end in `Softmax` | `(1/n) sum_i max(z_i,0) - z_i t_i + log1p(exp(-abs(z_i)))` | `(sigmoid(z) - t) / n` |
+| `MeanSquaredError` | anything | `(1/n) sum_i (y_i - t_i)^2` | `2 (y - t) / n` |
+
+- `ModelRuntime::init` returns `InvalidArgument` when a training mode is
+  selected and the model does not end the way the loss expects. Inference-only
+  initialisation ignores the loss.
+- Reductions follow the pre-v2 `loss_function.h`: MSE and sigmoid-BCE average
+  over the `n` output elements, both cross-entropies sum over the classes.
+  Averaging over a micro-batch still happens in `apply_updates`.
+- The logit losses are numerically stable: the maximum logit is subtracted
+  before `exp`, and sigmoid-BCE uses the `max(z,0) - z t + log1p(exp(-|z|))`
+  form. Unlike the old code, `SoftmaxCrossEntropy` does not clip the
+  probability at `1e-12`; log-sum-exp is finite for any finite logits.
+- `loss_out` and `RuntimeStats::last_loss` report the selected loss.
+- `Softmax` backward: the pass-through shortcut is used only for a final
+  `Softmax` combined with `CrossEntropy`. In every other position or with every
+  other loss the layer applies the Jacobian-vector product
+  `dx_i = y_i (g_i - sum_j g_j y_j)`.
+
+The kernels are available directly through `edgeist/runtime/losses.hpp`
+(`losses::value`, `losses::gradient`, `parse_loss_kind`).
+
 ## Optimizers
 
 The runtime includes:
