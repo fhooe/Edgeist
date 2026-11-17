@@ -2,6 +2,7 @@
 # Chip-independent; transports live in their own libraries below.
 add_library(edgeist_distributed STATIC
     src/node.cpp
+    src/peer_table.cpp
     src/protocol.cpp
 )
 add_library(edgeist::distributed ALIAS edgeist_distributed)
@@ -18,4 +19,13 @@ if(EDGEIST_HOST_BUILD)
     target_include_directories(edgeist_transport_host_loopback PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/transports/host_loopback/include)
     target_link_libraries(edgeist_transport_host_loopback PUBLIC edgeist::distributed Threads::Threads)
     edgeist_apply_common_options(edgeist_transport_host_loopback)
+
+    if(UNIX)
+        # One process per node over BSD sockets.
+        add_library(edgeist_transport_posix_tcp STATIC transports/posix_tcp/posix_tcp.cpp)
+        add_library(edgeist::transport_posix_tcp ALIAS edgeist_transport_posix_tcp)
+        target_include_directories(edgeist_transport_posix_tcp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/transports/posix_tcp/include)
+        target_link_libraries(edgeist_transport_posix_tcp PUBLIC edgeist::distributed)
+        edgeist_apply_common_options(edgeist_transport_posix_tcp)
+    endif()
 endif()

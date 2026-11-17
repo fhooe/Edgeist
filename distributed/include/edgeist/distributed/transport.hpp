@@ -9,8 +9,9 @@
 //
 // Connection roles are fixed by the node indices: for every pair of nodes the
 // one with the lower index listens and the one with the higher index connects.
-// The connecting side then identifies itself with its node index, so a node is
-// recognised by what it says, not by the address it comes from.
+// The connecting side then sends its hello and the listening side answers with
+// its own, so a node is recognised by what it says, not by the address it comes
+// from, and both sides notice a peer table that does not match.
 
 #include <array>
 #include <cstddef>
@@ -27,7 +28,7 @@ inline constexpr NodeIndex kMaxNodes = 16;
 inline constexpr NodeIndex kNoNode = 0xFF;
 inline constexpr std::uint32_t kWaitForever = 0xFFFFFFFFU;
 
-// Sent by the connecting node right after the connection is up: "EGHI" + node index + count.
+// Exchanged right after a connection is up: "EGHI", node index, node count, protocol version, 0.
 inline constexpr std::uint32_t kHelloMagic = 0x49484745U;
 inline constexpr std::size_t kHelloBytes = 8;
 

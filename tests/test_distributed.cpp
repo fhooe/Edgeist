@@ -4,6 +4,7 @@
 
 #include "edgeist/distributed/host_loopback.hpp"
 #include "edgeist/distributed/node.hpp"
+#include "edgeist/distributed/peer_table.hpp"
 
 #include <memory>
 #include <thread>
@@ -33,6 +34,7 @@ struct Device {
     edgeist::ScratchArena arena;
     edgeist::SramStorage storage;
     edgeist::ModelRuntime runtime;
+    std::size_t flash_sectors;
     edgeist::SimulatedFlashDriver flash;
     edgeist::CheckpointManager checkpoints;
     LoopbackTransport transport;
@@ -43,7 +45,8 @@ struct Device {
         , scratch(1U << 20U)
         , arena(ByteSpan(scratch.data(), scratch.size()))
         , storage(ByteSpan(sram.data(), sram.size()))
-        , flash(16U * 256U, 256U, 16U)
+        , flash_sectors(std::max<std::size_t>(16U, 2U * ((built.trainable.size() + 2U * edgeist::kCheckpointHeaderBytes + 255U) / 256U)))
+        , flash(flash_sectors * 256U, 256U, 16U)
         , checkpoints(flash, ConstByteSpan(factory.data(), factory.size()),
               edgeist::model_fingerprint(ConstByteSpan(built.model.data(), built.model.size())))
         , transport(hub, index)
@@ -248,6 +251,51 @@ void test_frame_encoding_and_validation()
     EXPECT_EQ(training_config_hash(config), base);
 }
 
+void test_peer_table_text()
+{
+    const std::string text = "# cluster of three\n"
+                             "0 192.168.1.10:47000\r\n"
+                             "\n"
+                             "  1\t192.168.1.11:47001   # second board\n"
+                             "2 10.0.0.255:65535";
+    std::array<Peer, kMaxNodes> peers {};
+    std::size_t count = 0;
+    EXPECT_OK(parse_peer_table(ConstSpan<char>(text.data(), text.size()), Span<Peer>(peers), count));
+    EXPECT_EQ(count, 3U);
+    EXPECT_EQ(peers[0].node, 0U);
+    EXPECT_TRUE((peers[0].endpoint.ipv4 == std::array<std::uint8_t, 4> { 192, 168, 1, 10 }));
+    EXPECT_EQ(peers[0].endpoint.port, 47000U);
+    EXPECT_EQ(peers[1].node, 1U);
+    EXPECT_EQ(peers[1].endpoint.port, 47001U);
+    EXPECT_TRUE((peers[2].endpoint.ipv4 == std::array<std::uint8_t, 4> { 10, 0, 0, 255 }));
+    EXPECT_EQ(peers[2].endpoint.port, 65535U);
+    EXPECT_OK(validate_cluster(ClusterConfig { 2, ConstSpan<Peer>(peers.data(), count) }));
+
+    for (const std::string bad : {
+             "",                          // no node at all
+             "# only a comment\n",
+             "1 127.0.0.1:5000\n",        // must start at node 0
+             "0 127.0.0.1:5000\n2 127.0.0.1:5002\n", // gap
+             "0 127.0.0.1:5000\n0 127.0.0.1:5001\n", // duplicate
+             "0 127.0.0.1\n",             // no port
+             "0 127.0.0.1:0\n",           // port 0
+             "0 127.0.0.1:70000\n",       // port out of range
+             "0 127.0.0.256:5000\n",      // octet out of range
+             "0 127.0.1:5000\n",          // three octets
+             "0 localhost:5000\n",        // names are not resolved
+             "0 127.0.0.1:5000 extra\n",
+             "0127.0.0.1:5000\n",
+             "x 127.0.0.1:5000\n" }) {
+        EXPECT_CODE(parse_peer_table(ConstSpan<char>(bad.data(), bad.size()), Span<Peer>(peers), count), ErrorCode::InvalidArgument);
+    }
+    const std::string two = "0 127.0.0.1:5000\n1 127.0.0.1:5001\n";
+    EXPECT_CODE(parse_peer_table(ConstSpan<char>(two.data(), two.size()), Span<Peer>(peers.data(), 1), count), ErrorCode::InvalidArgument);
+    Endpoint endpoint;
+    const std::string address = "127.0.0.1:47000";
+    EXPECT_OK(parse_endpoint(ConstSpan<char>(address.data(), address.size()), endpoint));
+    EXPECT_EQ(endpoint.port, 47000U);
+}
+
 void test_node_configuration_is_validated()
 {
     const auto built = build_model(kMlp);
@@ -375,6 +423,8 @@ void test_session_handshake_rejects_mismatched_nodes()
         EXPECT_TRUE(!worker.session_active());
         EXPECT_EQ(coordinator.stats().last_error_origin, 1U);
         EXPECT_EQ(worker.stats().errors_reported, 1U);
+        EXPECT_CODE(worker.stats().last_request_error, ErrorCode::InvalidArgument);
+        EXPECT_TRUE(worker.stats().last_request_error.message.find("partition table") != std::string_view::npos);
     }
     {
         // A worker that holds another model.
@@ -612,6 +662,42 @@ void test_single_node_cluster_and_partial_sync()
     }
 }
 
+void test_weight_sync_between_nodes_with_different_buffer_sizes()
+{
+    // Node 0 owns a wide layer (large activations, 4816 bytes of parameters); node 1 only
+    // handles a few values per message. Weight chunks must fit the smaller node's buffer.
+    const std::vector<LayerSpec> wide_first { linear(300, 4), relu(4), linear(4, 3), softmax(3) };
+    auto setup = setup_for(wide_first, edgeist::OptimizerKind::Sgd, 0.05F);
+    setup.samples = 4;
+    const auto single = run_single_device_training(setup);
+    Cluster cluster(wide_first, make_training_config(setup), { 0, 1 });
+    cluster.start();
+    EXPECT_OK(cluster.coordinator.start_session());
+    const auto result = run_distributed_training(cluster, setup);
+    expect_vectors_close(result.losses, single.losses, 0.0, "wide-first losses");
+    EXPECT_OK(cluster.coordinator.commit());
+    for (std::size_t node = 0; node < 2; ++node) {
+        expect_vectors_close(cluster.sram_floats(node), single.final_trainable, 0.0, "wide-first SRAM image of node " + std::to_string(node));
+        expect_vectors_close(floats_from_bytes(cluster.committed_image(node)), single.final_trainable, 0.0,
+            "wide-first checkpoint of node " + std::to_string(node));
+    }
+
+    // A replaced worker gets the whole image through the same chunks.
+    EXPECT_OK(cluster.coordinator.end_session());
+    cluster.stop();
+    auto& device = *cluster.devices[1];
+    EXPECT_OK(device.flash.erase(0, device.flash_sectors));
+    EXPECT_OK(device.checkpoints.init());
+    EXPECT_OK(device.checkpoints.load_latest(ByteSpan(device.sram.data(), device.sram.size())));
+    cluster.start();
+    EXPECT_OK(cluster.coordinator.start_session());
+    EXPECT_EQ(cluster.coordinator.generation(), 2U);
+    expect_vectors_close(cluster.sram_floats(1), single.final_trainable, 0.0, "wide-first repaired worker");
+    EXPECT_OK(cluster.coordinator.end_session());
+    cluster.stop();
+    EXPECT_EQ(cluster.workers[0]->stats().errors_reported, 0U);
+}
+
 void test_corrupted_frame_aborts_the_batch_and_training_recovers()
 {
     const auto setup = setup_for(kMlp, edgeist::OptimizerKind::Sgd, 0.05F);
@@ -847,7 +933,7 @@ void test_diverged_generations_are_repaired()
     // Node 1 is replaced by a board with empty flash; the coordinator lost its flash content as well.
     for (const std::size_t node : { std::size_t { 0 }, std::size_t { 1 } }) {
         auto& device = *cluster.devices[node];
-        EXPECT_OK(device.flash.erase(0, 16));
+        EXPECT_OK(device.flash.erase(0, device.flash_sectors));
         EXPECT_OK(device.checkpoints.init());
         EXPECT_OK(device.checkpoints.load_latest(ByteSpan(device.sram.data(), device.sram.size())));
         EXPECT_TRUE(device.sram == device.factory);
@@ -873,6 +959,7 @@ void test_diverged_generations_are_repaired()
 int main()
 {
     RUN_TEST(test_frame_encoding_and_validation);
+    RUN_TEST(test_peer_table_text);
     RUN_TEST(test_node_configuration_is_validated);
     RUN_TEST(test_distributed_inference_matches_single_device);
     RUN_TEST(test_session_handshake_rejects_mismatched_nodes);
@@ -880,6 +967,7 @@ int main()
 #if EDGEIST_ENABLE_TRAINING
     RUN_TEST(test_distributed_training_matches_single_device_and_python);
     RUN_TEST(test_single_node_cluster_and_partial_sync);
+    RUN_TEST(test_weight_sync_between_nodes_with_different_buffer_sizes);
     RUN_TEST(test_corrupted_frame_aborts_the_batch_and_training_recovers);
     RUN_TEST(test_node_failure_mid_batch_keeps_committed_weights);
     RUN_TEST(test_failed_update_forces_a_rollback);

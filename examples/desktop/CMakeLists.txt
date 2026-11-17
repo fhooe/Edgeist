@@ -1,9 +1,11 @@
-add_executable(edgeist-desktop
-    src/main.cpp
-    src/mnist_dataset.cpp
-)
-target_link_libraries(edgeist-desktop PRIVATE edgeist::runtime)
-target_include_directories(edgeist-desktop PRIVATE include)
+# Reader for the packed MNIST record format; also used by examples/distributed_host.
+add_library(edgeist_example_mnist STATIC src/mnist_dataset.cpp)
+target_include_directories(edgeist_example_mnist PUBLIC include)
+target_link_libraries(edgeist_example_mnist PUBLIC edgeist::runtime)
+edgeist_apply_common_options(edgeist_example_mnist)
+
+add_executable(edgeist-desktop src/main.cpp)
+target_link_libraries(edgeist-desktop PRIVATE edgeist_example_mnist)
 target_compile_definitions(edgeist-desktop PRIVATE EDGEIST_DESKTOP_VERSION="${PROJECT_VERSION}")
 edgeist_apply_common_options(edgeist-desktop)
 

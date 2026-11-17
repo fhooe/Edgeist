@@ -39,23 +39,35 @@ struct BufferPlan {
     return Status::success();
 }
 
-[[nodiscard]] auto plan_buffers(const std::array<PartitionRange, kMaxNodes>& ranges, std::size_t count, NodeIndex self) noexcept -> BufferPlan
+// Largest payload node `node` ever sends or receives, apart from weight chunks.
+[[nodiscard]] auto payload_capacity(const std::array<PartitionRange, kMaxNodes>& ranges, std::size_t count, std::size_t node) noexcept -> std::size_t
 {
-    BufferPlan plan;
-    const auto& own = ranges[self];
-    plan.in_elements = own.input_elements;
-    plan.out_elements = own.output_elements;
-    plan.target_elements = ranges[count - 1U].output_elements;
-    const auto widest = std::max(plan.in_elements, plan.out_elements);
-    const auto payload = std::max({
-        kTrainFixedBytes + kFloatBytes * (widest + plan.target_elements),
+    const auto widest = std::max(ranges[node].input_elements, ranges[node].output_elements);
+    const auto target_elements = ranges[count - 1U].output_elements;
+    return std::max({
+        kTrainFixedBytes + kFloatBytes * (widest + target_elements),
         kBackwardFixedBytes + kFloatBytes * widest,
-        kInferenceFixedBytes + kFloatBytes * std::max(widest, plan.target_elements),
+        kInferenceFixedBytes + kFloatBytes * std::max(widest, target_elements),
         kTrainableFixedBytes + kMinChunkBytes,
         kStartSessionBytes,
     });
+}
+
+[[nodiscard]] auto plan_buffers(const std::array<PartitionRange, kMaxNodes>& ranges, std::size_t count, NodeIndex self) noexcept -> BufferPlan
+{
+    BufferPlan plan;
+    plan.in_elements = ranges[self].input_elements;
+    plan.out_elements = ranges[self].output_elements;
+    plan.target_elements = ranges[count - 1U].output_elements;
+    const auto payload = payload_capacity(ranges, count, self);
     plan.frame_bytes = kFrameHeaderBytes + payload;
-    plan.chunk_bytes = payload - kTrainableFixedBytes;
+    // A weight chunk must fit the frame buffer of every node, and all nodes must agree
+    // on its size without negotiating: the smallest buffer in the cluster decides.
+    std::size_t smallest = payload;
+    for (std::size_t node = 0; node < count; ++node) {
+        smallest = std::min(smallest, payload_capacity(ranges, count, node));
+    }
+    plan.chunk_bytes = smallest - kTrainableFixedBytes;
     return plan;
 }
 
@@ -680,6 +692,7 @@ auto Worker::step(std::uint32_t timeout_ms, bool& link_event) noexcept -> Status
     if (status.code == ErrorCode::ChecksumMismatch) {
         // The frame was read completely, so the stream is still aligned: tell the sender.
         link_event = false;
+        stats_.last_request_error = status;
         send_error(peer, header.sequence, status, header.type);
         return status;
     }
@@ -691,6 +704,7 @@ auto Worker::step(std::uint32_t timeout_ms, bool& link_event) noexcept -> Status
     relay_origin_ = kNoNode;
     status = dispatch(peer, header);
     if (!status.ok()) {
+        stats_.last_request_error = status;
         send_error(peer, header.sequence, status, header.type);
     }
     return status;

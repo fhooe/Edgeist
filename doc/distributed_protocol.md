@@ -71,9 +71,12 @@ A receiver rejects a frame with
   `Error` frame and keeps serving.
 
 Each node sizes its single frame buffer at `Node::init()` from the partition
-table (largest of: its input or output activation plus the model output, one
-weight chunk of at least 256 bytes). `Node::arena_bytes()` returns the amount
-taken from the `ScratchArena`. Nothing is allocated afterwards.
+table (largest of: its input or output activation plus the model output, a
+256-byte weight chunk). `Node::arena_bytes()` returns the amount taken from the
+`ScratchArena`. Nothing is allocated afterwards. Nodes with wide layers
+therefore have larger buffers than nodes with narrow ones; a node never sends a
+peer more than that peer's buffer holds, because activation sizes follow from
+the partition table and weight chunks have one cluster-wide size (below).
 
 ## Messages
 
@@ -190,7 +193,10 @@ that worker's layers (`ReadTrainable`/`TrainableData`) into node 0's trainable
 image. With `NodeConfig::sync_full_image` (default) it then writes to every
 worker the blocks that worker does not own (`WriteTrainable`), so each board
 holds the complete trained model, as the old `UpdateFlash` did. Ranges larger
-than one chunk are split.
+than one chunk are split. The chunk size is the payload capacity of the
+smallest frame buffer in the cluster minus the 8-byte range header (at least
+256 bytes); every node derives it from the partition table, so it needs no
+negotiation.
 
 ## Checkpoint commit
 
@@ -302,6 +308,9 @@ network stack inside `recv`/`poll_any`.
 `tests/test_distributed.cpp` (CTest `edgeist_distributed_tests`) runs every
 worker on its own thread over the in-process `host_loopback` transport, which
 can corrupt or drop one chosen frame and disconnect a node.
+`tests/test_posix_tcp.cpp` runs the same protocol over real TCP sockets on
+`127.0.0.1`, and the CTest `edgeist_distributed_host_demo` runs it across three
+processes (`examples/distributed_host`).
 
 * frame encoding, CRC, magic, sender and size checks, hello and peer-table
   helpers;
@@ -316,6 +325,8 @@ can corrupt or drop one chosen frame and disconnect a node.
   the single-device parameters;
 * handshake refusal for another model, another training configuration and
   another partition table;
+* weight synchronisation and repair between nodes whose frame buffers differ
+  in size;
 * corrupted frame, node failure in the middle of a batch, failed update with
   forced rollback;
 * power loss on a worker's flash during Prepare (nobody switches), lost
