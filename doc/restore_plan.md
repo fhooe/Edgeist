@@ -172,7 +172,10 @@ Each phase ends green on `host-debug`, `host-release`, `asan`, `ubsan` and
     sector alignment.
 22. **Flash ECC errors are survivable.** A read of a half-programmed quad-word can
     raise an NMI on the STM32H5; the firmware routes it to the flash driver, which
-    clears the flag and lets the CRC checks reject the slot.
+    clears the flag and reports the read as failed. `CheckpointManager` treats a
+    header, marker or payload it cannot read as an invalid slot (the first
+    version returned the read error from `init()`, which would have stopped
+    every boot after such a power loss).
 23. **One MAC address per board**, derived from the device UID. The restored code
     gave every board the same address.
 24. **The WIZnet ioLibrary is the copy the old firmware used**, not a newer

@@ -151,7 +151,11 @@ auto CheckpointManager::scan_slot(std::size_t index, Slot& slot) const noexcept 
     slot = Slot {};
     const auto base = index * slot_bytes_;
     std::array<std::byte, kCheckpointHeaderBytes> header {};
-    EDGEIST_RETURN_IF_ERROR(flash_->read(base, ByteSpan(header.data(), header.size())));
+    if (!flash_->read(base, ByteSpan(header.data(), header.size())).ok()) {
+        // Unreadable header (flash with ECC reports a half-programmed word as a read error):
+        // the slot holds no usable checkpoint and is erased by the next commit that uses it.
+        return Status::success();
+    }
     const auto header_crc = crc32(ConstByteSpan(header.data(), kOffHeaderCrc));
     if (get_u32(header.data() + kOffMagic) != kCheckpointMagic
         || get_u16(header.data() + kOffVersion) != kCheckpointFormatVersion
@@ -171,7 +175,9 @@ auto CheckpointManager::scan_slot(std::size_t index, Slot& slot) const noexcept 
 
     std::array<std::byte, kCheckpointMarkerBytes> marker {};
     std::array<std::byte, kCheckpointMarkerBytes> expected {};
-    EDGEIST_RETURN_IF_ERROR(flash_->read(base + marker_offset_, ByteSpan(marker.data(), marker.size())));
+    if (!flash_->read(base + marker_offset_, ByteSpan(marker.data(), marker.size())).ok()) {
+        return Status::success(); // unreadable marker: the commit was cut off while writing it
+    }
     encode_marker(expected.data(), slot.sequence, slot.header_crc);
     const bool marked = std::memcmp(marker.data(), expected.data(), marker.size()) == 0;
     const bool unmarked = std::all_of(marker.begin(), marker.end(), [this](std::byte b) { return b == geometry_.erased_value; });

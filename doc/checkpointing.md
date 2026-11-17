@@ -115,7 +115,7 @@ previous checkpoint.
 | --- | --- |
 | *valid* | header CRC, magic, version, fingerprint, payload length and offsets match; payload CRC matches; marker complete |
 | *prepared* | as above, but the marker block is still fully erased |
-| *invalid* | anything else, including a partially written marker |
+| *invalid* | anything else, including a partially written marker and a header, marker or payload the driver cannot read |
 
 - `load_latest()` uses the *valid* slot with the highest sequence. It re-checks
   the payload CRC on the copy and falls back to the other slot and then to the
@@ -129,6 +129,11 @@ previous checkpoint.
   checkpoint or the new one. `tests/test_checkpoint.cpp` checks this by cutting
   power after every single erased or programmed byte of a commit, for several
   geometries.
+- A read error from the driver is not an error of `init()` or `load_latest()`.
+  Flash with ECC per program word reports a word whose programming was cut off
+  as unreadable; the slot is then treated as invalid and becomes usable again
+  when the next commit erases it
+  (`test_unreadable_flash_words_do_not_block_recovery`).
 
 Sequence numbers are 32-bit and only grow; they would wrap after about four
 billion commits, far beyond flash endurance.

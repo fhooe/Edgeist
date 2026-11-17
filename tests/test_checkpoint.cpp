@@ -421,6 +421,119 @@ void test_power_loss_at_every_byte_of_a_commit()
     }
 }
 
+// Flash with ECC per program word (STM32H5): a word whose programming was cut off cannot
+// be read at all until its sector is erased. Reads that touch such a word fail.
+class EccFlash final : public edgeist::FlashDriver {
+public:
+    explicit EccFlash(edgeist::SimulatedFlashDriver& inner)
+        : inner_(inner)
+    {
+    }
+    void damage(std::size_t offset, std::size_t bytes)
+    {
+        bad_first_ = offset;
+        bad_last_ = offset + bytes;
+    }
+    [[nodiscard]] auto damaged() const -> bool { return bad_last_ > bad_first_; }
+
+    [[nodiscard]] auto geometry() const noexcept -> edgeist::FlashGeometry override { return inner_.geometry(); }
+    [[nodiscard]] auto erase(std::size_t first_sector, std::size_t sector_count) noexcept -> edgeist::Status override
+    {
+        const auto sector = inner_.geometry().sector_bytes;
+        if (first_sector * sector <= bad_first_ && bad_last_ <= (first_sector + sector_count) * sector) {
+            bad_first_ = bad_last_ = 0; // erasing repairs the word
+        }
+        return inner_.erase(first_sector, sector_count);
+    }
+    [[nodiscard]] auto program(std::size_t offset, ConstByteSpan data) noexcept -> edgeist::Status override { return inner_.program(offset, data); }
+    [[nodiscard]] auto read(std::size_t offset, ByteSpan destination) const noexcept -> edgeist::Status override
+    {
+        if (offset < bad_last_ && bad_first_ < offset + destination.size()) {
+            return edgeist::make_status(ErrorCode::StorageError, "ECC error");
+        }
+        return inner_.read(offset, destination);
+    }
+
+private:
+    edgeist::SimulatedFlashDriver& inner_;
+    std::size_t bad_first_ { 0 };
+    std::size_t bad_last_ { 0 };
+};
+
+void test_unreadable_flash_words_do_not_block_recovery()
+{
+    const auto factory = make_image(600, 1);
+    const auto first = make_image(600, 2);
+    const auto second = make_image(600, 3);
+    const auto fingerprint = 0x1234ABCDU;
+    edgeist::SimulatedFlashDriver raw(8U * 256U, 256U, 16U);
+    EccFlash flash(raw);
+    std::vector<std::byte> loaded(factory.size());
+    edgeist::CheckpointInfo info;
+    {
+        edgeist::CheckpointManager manager(flash, ConstByteSpan(factory.data(), factory.size()), fingerprint);
+        EXPECT_OK(manager.init());
+        EXPECT_OK(manager.commit(ConstByteSpan(first.data(), first.size()))); // slot A, generation 1
+        EXPECT_OK(manager.commit(ConstByteSpan(second.data(), second.size()))); // slot B, generation 2
+    }
+    const auto slot_bytes = raw.geometry().size_bytes / 2U;
+
+    // The header of the newest slot (B) is unreadable: boot must still work and use slot A.
+    flash.damage(slot_bytes + 16U, 16U);
+    {
+        edgeist::CheckpointManager manager(flash, ConstByteSpan(factory.data(), factory.size()), fingerprint);
+        EXPECT_OK(manager.init());
+        EXPECT_OK(manager.load_latest(ByteSpan(loaded.data(), loaded.size()), &info));
+        EXPECT_EQ(info.sequence, 1U);
+        EXPECT_TRUE(loaded == first);
+        // The next commit goes to the damaged slot; erasing it makes it usable again.
+        EXPECT_OK(manager.commit(ConstByteSpan(second.data(), second.size()), &info));
+        EXPECT_EQ(info.sequence, 2U);
+        EXPECT_TRUE(!flash.damaged());
+    }
+
+    // The commit marker of the newest slot is unreadable: same outcome.
+    {
+        edgeist::CheckpointManager manager(flash, ConstByteSpan(factory.data(), factory.size()), fingerprint);
+        EXPECT_OK(manager.init());
+        EXPECT_EQ(manager.latest().sequence, 2U);
+    }
+    flash.damage(slot_bytes + edgeist::kCheckpointHeaderBytes, 16U);
+    {
+        edgeist::CheckpointManager manager(flash, ConstByteSpan(factory.data(), factory.size()), fingerprint);
+        EXPECT_OK(manager.init());
+        EXPECT_OK(manager.load_latest(ByteSpan(loaded.data(), loaded.size()), &info));
+        EXPECT_EQ(info.sequence, 1U);
+        EXPECT_TRUE(loaded == first);
+    }
+
+    // Both slots unreadable: the factory image is used, and committing still works.
+    flash.damage(0U, slot_bytes + edgeist::kCheckpointHeaderBytes + 16U);
+    {
+        edgeist::CheckpointManager manager(flash, ConstByteSpan(factory.data(), factory.size()), fingerprint);
+        EXPECT_OK(manager.init());
+        EXPECT_OK(manager.load_latest(ByteSpan(loaded.data(), loaded.size()), &info));
+        EXPECT_TRUE(info.source == edgeist::CheckpointSource::Factory);
+        EXPECT_TRUE(loaded == factory);
+    }
+
+    // An unreadable word in the payload of the newest slot.
+    {
+        edgeist::SimulatedFlashDriver raw2(8U * 256U, 256U, 16U);
+        EccFlash flash2(raw2);
+        edgeist::CheckpointManager writer(flash2, ConstByteSpan(factory.data(), factory.size()), fingerprint);
+        EXPECT_OK(writer.init());
+        EXPECT_OK(writer.commit(ConstByteSpan(first.data(), first.size())));
+        EXPECT_OK(writer.commit(ConstByteSpan(second.data(), second.size())));
+        flash2.damage(slot_bytes + 2U * 256U, 16U);
+        edgeist::CheckpointManager manager(flash2, ConstByteSpan(factory.data(), factory.size()), fingerprint);
+        EXPECT_OK(manager.init());
+        EXPECT_OK(manager.load_latest(ByteSpan(loaded.data(), loaded.size()), &info));
+        EXPECT_EQ(info.sequence, 1U);
+        EXPECT_TRUE(loaded == first);
+    }
+}
+
 void test_two_phase_prepare_finalize()
 {
     const auto factory = make_image(250, 0);
@@ -624,6 +737,7 @@ int main()
     RUN_TEST(test_corrupted_checkpoint_falls_back);
     RUN_TEST(test_fingerprint_mismatch_is_rejected);
     RUN_TEST(test_power_loss_at_every_byte_of_a_commit);
+    RUN_TEST(test_unreadable_flash_words_do_not_block_recovery);
     RUN_TEST(test_two_phase_prepare_finalize);
     RUN_TEST(test_map_latest_for_execute_in_place);
     RUN_TEST(test_trainable_storage_kind_is_enforced);
