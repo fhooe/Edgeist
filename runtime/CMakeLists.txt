@@ -1,4 +1,5 @@
 add_library(edgeist_runtime STATIC
+    src/checkpoint.cpp
     src/layers/adaptive_avg_pool1d_layer.cpp
     src/layers/adaptive_avg_pool2d_layer.cpp
     src/layers/batch_norm_layer.cpp
@@ -17,6 +18,7 @@ add_library(edgeist_runtime STATIC
     src/model_runtime.cpp
     src/numeric.cpp
     src/optimizers.cpp
+    src/simulated_flash.cpp
     src/storage.cpp
 )
 

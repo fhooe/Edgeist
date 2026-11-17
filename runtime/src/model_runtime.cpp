@@ -131,6 +131,23 @@ auto ModelRuntime::init(ModelView view, StorageBackend& trainable_storage, Scrat
     if (trainable_storage_->size() < view_.info().trainable_bytes) {
         return make_status(ErrorCode::StorageError, "trainable storage is smaller than validated trainable image");
     }
+    switch (config_.trainable_storage) {
+    case StorageKind::Flash:
+        if (config_.mode != RuntimeMode::InferenceOnly) {
+            return make_status(ErrorCode::InvalidArgument,
+                "StorageKind::Flash is read-only: train on an SRAM copy (CheckpointManager::load_latest) and persist it with commit()");
+        }
+        break;
+    case StorageKind::Sram:
+    case StorageKind::External:
+        if (config_.mode != RuntimeMode::InferenceOnly && view_.info().trainable_bytes != 0U
+            && trainable_storage_->writable_data(0U, view_.info().trainable_bytes) == nullptr) {
+            return make_status(ErrorCode::StorageError, "training needs writable trainable storage; the given backend is read-only");
+        }
+        break;
+    default:
+        return make_status(ErrorCode::InvalidArgument, "unknown trainable storage kind");
+    }
     if (config_.mode != RuntimeMode::InferenceOnly) {
         const bool ends_in_softmax = view_.info().layers.back().id == LayerId::Softmax;
         switch (config_.loss) {

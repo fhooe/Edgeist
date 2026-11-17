@@ -1,0 +1,170 @@
+# Checkpointing retrained weights
+
+Edgeist keeps the NMCF model format unchanged. Retrained weights are persisted
+in a separate *checkpoint container* managed by `edgeist::CheckpointManager`
+(`runtime/include/edgeist/runtime/checkpoint.hpp`). The manager talks to flash
+through the chip-independent `FlashDriver` interface.
+
+## Memory roles
+
+| Image | Where | Written by | Purpose |
+| --- | --- | --- | --- |
+| NMCF fixed image | read-only flash | build | model structure and frozen parameters |
+| Factory trainable image | read-only flash | build | original weights, always available |
+| Checkpoint slot A / B | reserved flash sectors | `CheckpointManager` | newest and previous retrained weights |
+| SRAM working copy | SRAM | training | the only image training ever modifies |
+
+Training always runs on the SRAM copy (`SramStorage`). Flash is touched only by
+`commit()`. This restores what the pre-v2 `inferenceFlash` / `inferenceSram`
+split offered: the original weights stay untouched and can be restored at any
+time.
+
+```cpp
+edgeist::CheckpointManager checkpoints(flash_driver, factory_image, edgeist::model_fingerprint(model_image));
+EDGEIST_RETURN_IF_ERROR(checkpoints.init());
+EDGEIST_RETURN_IF_ERROR(checkpoints.load_latest(sram_image));   // newest valid slot, else factory
+edgeist::SramStorage storage { sram_image };
+// ... runtime.init(view, storage, arena, config); train ...
+EDGEIST_RETURN_IF_ERROR(checkpoints.commit(sram_image));        // erase, program, verify, mark valid
+```
+
+| Call | Effect |
+| --- | --- |
+| `init()` | validates the flash geometry and scans both slots |
+| `load_latest(dst)` | copies the newest valid checkpoint for this model into SRAM, else the factory image |
+| `map_latest(view)` | same selection without a copy, for execute-in-place inference (`StorageKind::Flash`); needs a memory-mapped driver |
+| `restore_factory(dst)` | copies the factory image into SRAM; flash is not modified |
+| `erase_checkpoints()` | erases both slots (oldest first); afterwards `load_latest` returns the factory image |
+| `commit(image)` | `prepare()` + `finalize()` |
+| `prepare(image, sequence)` / `finalize()` / `discard_prepared()` | the two phases used by the distributed commit (see `doc/distributed_protocol.md`) |
+
+To make the factory weights the newest checkpoint again without erasing
+anything, call `restore_factory()` followed by `commit()`.
+
+## Slot layout
+
+The driver covers exactly the checkpoint region. The region is split into two
+equal slots, each a whole number of erase sectors:
+
+```text
+slot_bytes     = (region sectors / 2) * sector_bytes
+marker_offset  = align_up(64, program_bytes)
+payload_offset = marker_offset + align_up(16, program_bytes)
+
++----------------------+ slot start
+| header (64 bytes)    |  programmed once, right after the erase
++----------------------+ marker_offset
+| commit marker (16)   |  programmed last, only after the read-back verify
++----------------------+ payload_offset
+| trainable image      |  payload_bytes, padded to the program granularity
++----------------------+
+| unused               |
++----------------------+ slot start + slot_bytes
+```
+
+Header, marker and payload each start on a program-unit boundary, so every
+program unit is written at most once between two erases. This is required by
+flash with ECC per program word (STM32H5: 128-bit quad-words, STM32H7:
+256-bit flash words).
+
+All integers are little-endian.
+
+### Header (64 bytes)
+
+| Offset | Size | Field | Value |
+| --- | --- | --- | --- |
+| 0 | 4 | magic | `0x50434745` (`"EGCP"`) |
+| 4 | 2 | format version | `1` |
+| 6 | 2 | header size | `64` |
+| 8 | 4 | sequence | monotonic commit counter, never `0` |
+| 12 | 4 | payload length | bytes of the trainable image |
+| 16 | 4 | payload CRC32 | IEEE 802.3 CRC of the payload |
+| 20 | 4 | model fingerprint | CRC32 of the NMCF fixed image |
+| 24 | 4 | payload offset | from the slot start |
+| 28 | 4 | marker offset | from the slot start |
+| 32 | 28 | reserved | `0` |
+| 60 | 4 | header CRC32 | CRC of bytes 0..59 |
+
+### Commit marker (16 bytes)
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | `0x4B4F4745` (`"EGOK"`) |
+| 4 | 4 | sequence (copy) |
+| 8 | 4 | header CRC32 (copy) |
+| 12 | 4 | bitwise complement of the sequence |
+
+## Commit sequence
+
+1. Pick the slot that does not hold the newest valid checkpoint.
+2. Erase the sectors the image needs (always including the first sector, which
+   holds header and marker).
+3. Program the header, then the payload.
+4. Read header and payload back and compare them byte by byte with the data
+   that was written (`ChecksumMismatch` on a difference).
+5. Program the commit marker and read it back.
+
+Only step 5 makes the slot valid. Until then `load_latest()` keeps returning the
+previous checkpoint.
+
+## Recovery rules
+
+`init()` classifies each slot:
+
+| State | Condition |
+| --- | --- |
+| *valid* | header CRC, magic, version, fingerprint, payload length and offsets match; payload CRC matches; marker complete |
+| *prepared* | as above, but the marker block is still fully erased |
+| *invalid* | anything else, including a partially written marker |
+
+- `load_latest()` uses the *valid* slot with the highest sequence. It re-checks
+  the payload CRC on the copy and falls back to the other slot and then to the
+  factory image, so flash that degraded after boot is caught as well.
+- A checkpoint written for another model (different fingerprint) or another
+  trainable-image size is ignored, never loaded.
+- A *prepared* slot is reported through `prepared_sequence()`. A single device
+  ignores it (the next `commit()` erases it). The distributed two-phase commit
+  uses it to roll a half-finished commit forward or to abort it.
+- A power cut at any point of a commit therefore leaves either the previous
+  checkpoint or the new one. `tests/test_checkpoint.cpp` checks this by cutting
+  power after every single erased or programmed byte of a commit, for several
+  geometries.
+
+Sequence numbers are 32-bit and only grow; they would wrap after about four
+billion commits, far beyond flash endurance.
+
+## Wear considerations
+
+- Every commit erases one slot, so the two slots alternate and each sector sees
+  half of the commits. Only the sectors covered by header, marker and image are
+  erased, not the whole slot.
+- With an endurance of 10 000 cycles per sector (STM32H5 data sheet value for
+  the main flash; check the data sheet of your part) the region survives about
+  20 000 commits. Commit after a training round or on request, not after every
+  micro-batch.
+- Size the slots for the trainable image plus `payload_offset`. Larger slots do
+  not wear faster, they only reserve more flash.
+- `erase_checkpoints()` costs one erase per slot; `restore_factory()` costs
+  none.
+
+## `TrainingConfig::trainable_storage`
+
+| Kind | Meaning | Checked by `ModelRuntime::init` | `MemoryReport::trainable_sram_bytes` |
+| --- | --- | --- | --- |
+| `Sram` (default) | writable SRAM working copy from `load_latest()` | training modes need a writable backend (`StorageError` otherwise) | size of the trainable image |
+| `Flash` | read-only image used in place: factory image or `map_latest()` | training modes are rejected with `InvalidArgument` | `0` |
+| `External` | writable memory outside the internal SRAM budget | training modes need a writable backend | `0` |
+
+`total_peak_sram_bytes` keeps its earlier meaning and does not include the
+working copy; add `trainable_sram_bytes` for the complete SRAM budget.
+
+## Drivers
+
+| Driver | Location | Notes |
+| --- | --- | --- |
+| `SimulatedFlashDriver` | `runtime/` | RAM-backed, enforces sector erase, program granularity and program-once semantics; injects power loss with `arm_power_loss(bytes)` / `power_cycle()`; counts erases per sector |
+| `Stm32H5FlashDriver` | `platform/stm32h5/` | STM32H5 internal flash through the HAL (see `doc/stm32h563zi.md`) |
+
+A new board needs a `FlashDriver` with four functions: `geometry()`, `erase()`,
+`program()` and `read()`; `mapped()` is optional. Program granularity must be a
+power of two up to 64 bytes and divide the sector size.

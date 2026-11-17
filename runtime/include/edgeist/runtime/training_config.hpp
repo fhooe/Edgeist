@@ -19,6 +19,13 @@ enum class OptimizerKind : std::uint8_t {
     Adam,
 };
 
+// Where the trainable image handed to ModelRuntime::init lives.
+//
+// Sram      Writable SRAM working copy (CheckpointManager::load_latest). Required for
+//           training; counted in MemoryReport::trainable_sram_bytes.
+// Flash     Read-only image used in place (factory image or CheckpointManager::map_latest).
+//           Inference only: init rejects training modes with InvalidArgument.
+// External  Writable memory outside the internal SRAM budget; training allowed.
 enum class StorageKind : std::uint8_t {
     Sram = 0,
     Flash,

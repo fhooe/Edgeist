@@ -38,3 +38,4 @@ add_test(NAME edgeist_python_golden_model COMMAND ${Python3_EXECUTABLE} ${PROJEC
 # Tests below compile in both configurations; training cases are guarded with
 # EDGEIST_ENABLE_TRAINING inside the sources.
 edgeist_add_test(edgeist_loss_tests test_losses.cpp)
+edgeist_add_test(edgeist_checkpoint_tests test_checkpoint.cpp)

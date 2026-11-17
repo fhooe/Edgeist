@@ -55,6 +55,10 @@ private:
 struct MemoryReport {
     std::size_t model_flash_bytes { 0 };
     std::size_t trainable_storage_bytes { 0 };
+    // SRAM taken by the trainable working copy: trainable_storage_bytes for StorageKind::Sram,
+    // 0 when the image is read in place from flash or lives in external memory.
+    // Not included in total_peak_sram_bytes, which keeps its pre-existing meaning.
+    std::size_t trainable_sram_bytes { 0 };
     std::size_t persistent_sram_bytes { 0 };
     std::size_t activation_scratch_bytes { 0 };
     std::size_t gradient_bytes { 0 };

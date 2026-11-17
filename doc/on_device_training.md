@@ -84,7 +84,30 @@ Trainable weights are accessed through `StorageBackend`:
 - `FlashStorage`: read-only image backend for inference or target flash drivers that stage writes elsewhere;
 - `ExternalMemoryStorage`: host/portable implementation for optional external memory.
 
-Embedded targets should implement a `StorageBackend` wrapper around their actual flash or external-memory driver. Writes should be page-aware and power-failure-safe.
+`TrainingConfig::trainable_storage` declares which of these the runtime is given, and `ModelRuntime::init` enforces it:
+
+| `StorageKind` | Backend | Training | `MemoryReport::trainable_sram_bytes` |
+| --- | --- | --- | --- |
+| `Sram` (default) | writable SRAM working copy | allowed; a read-only backend is rejected with `StorageError` | size of the trainable image |
+| `Flash` | read-only image used in place (factory image or a checkpoint slot) | rejected with `InvalidArgument` | `0` |
+| `External` | writable memory outside the internal SRAM budget | allowed; a read-only backend is rejected with `StorageError` | `0` |
+
+## Persisting retrained weights
+
+Training never writes flash directly. It runs on an SRAM copy, and `CheckpointManager` persists that copy on request:
+
+```cpp
+edgeist::CheckpointManager checkpoints(flash_driver, factory_image, edgeist::model_fingerprint(model_image));
+checkpoints.init();
+checkpoints.load_latest(sram_image);   // newest valid checkpoint for this model, else the factory image
+// ... train on SramStorage { sram_image } ...
+checkpoints.commit(sram_image);        // erase inactive slot, program, read back, mark valid
+checkpoints.restore_factory(sram_image); // the original weights are always available
+```
+
+Two A/B slots keep the previous checkpoint intact until the new one has been verified, so a power cut during a commit leaves either the old or the new weights. A header with CRC32, sequence number and model fingerprint prevents loading damaged data or weights that belong to another model. The container layout, recovery rules and wear considerations are in [`checkpointing.md`](checkpointing.md).
+
+Embedded targets implement the four-function `FlashDriver` interface for their flash (`platform/stm32h5` for the STM32H5 family); hosts and tests use `SimulatedFlashDriver`, which can inject a power loss at any byte.
 
 ## Runtime allocation policy
 
@@ -108,7 +131,7 @@ Use `FrozenLayerTraining` with a frozen convolutional stem and trainable dense h
 
 ### High endurance concern
 
-Avoid direct per-step flash writes. Accumulate updates in SRAM and checkpoint to flash periodically with wear leveling and a verified header/checksum.
+Avoid direct per-step flash writes. Accumulate updates in SRAM and call `CheckpointManager::commit()` periodically; the two slots alternate, and every commit is verified by read-back before it is marked valid.
 
 ### External memory available
 

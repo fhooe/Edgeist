@@ -27,6 +27,7 @@ auto MemoryReport::to_json() const -> std::string
     os << "{\n"
        << "  \"model_flash_bytes\": " << model_flash_bytes << ",\n"
        << "  \"trainable_storage_bytes\": " << trainable_storage_bytes << ",\n"
+       << "  \"trainable_sram_bytes\": " << trainable_sram_bytes << ",\n"
        << "  \"persistent_sram_bytes\": " << persistent_sram_bytes << ",\n"
        << "  \"activation_scratch_bytes\": " << activation_scratch_bytes << ",\n"
        << "  \"gradient_bytes\": " << gradient_bytes << ",\n"
@@ -44,6 +45,7 @@ auto MemoryPlanner::estimate(const ModelInfo& info, const TrainingConfig& config
     report = {};
     report.model_flash_bytes = info.model_bytes;
     report.trainable_storage_bytes = info.trainable_bytes;
+    report.trainable_sram_bytes = config.trainable_storage == StorageKind::Sram ? info.trainable_bytes : 0U;
     report.inference_element_bytes = numeric_data_type_bytes(config.inference_data_type);
     report.training_element_bytes = numeric_data_type_bytes(config.training_data_type);
 
