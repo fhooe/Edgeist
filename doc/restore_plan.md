@@ -37,9 +37,9 @@ behavioural reference only; nothing is copied from their hot paths.
 | `edgeist::distributed` | `Transport`, wire protocol, `Coordinator`, `Worker` | host + MCU |
 | `edgeist::transport_host_loopback` | in-process transport with fault injection | host |
 | `edgeist::transport_posix_tcp` | TCP over BSD sockets | host (Linux/macOS) |
-| `edgeist::transport_lwip_tcp` | lwIP raw-API TCP, cooperative polling | MCU (+ host loopback-netif test) |
-| `edgeist::transport_w5500` | WIZnet socket layer behind `SpiBus`/`ChipSelect` | MCU + host compile check |
-| `edgeist::platform_stm32h5` | HAL flash driver, DWT timing | MCU |
+| `edgeist_add_lwip_tcp_transport()` | lwIP raw-API TCP, cooperative polling; one library per lwIP configuration | MCU, and the host test over lwIP's loopback interface |
+| `edgeist::transport_w5500` | WIZnet socket layer behind `SpiBus`/`ChipSelect` | compiled in every host and MCU build |
+| `edgeist::platform_stm32h5` | HAL flash driver, DWT timing; sector arithmetic header-only and host-tested | MCU |
 
 ### New executables / presets
 
@@ -147,3 +147,100 @@ behavioural reference only; nothing is copied from their hot paths.
 
 Each phase ends green on `host-debug`, `host-release`, `asan`, `ubsan` and
 `inference-only`.
+
+## 6. Decisions taken during implementation
+
+17. **Weight chunks have one cluster-wide size**, derived from the smallest frame
+    buffer in the cluster. The first version let the coordinator use its own
+    buffer size, which overran a worker with narrower layers; the multi-process
+    demo found it and `test_weight_sync_between_nodes_with_different_buffer_sizes`
+    keeps it fixed.
+18. **lwIP is vendored unmodified.** The pre-v2 copy had `TCP_TMR_INTERVAL` set to
+    `0.5` in `lwip/priv/tcp_priv.h`, presumably against the delay of small
+    request/reply messages. The transport disables Nagle on its connections
+    instead, and the host test runs the protocol over the unmodified stack.
+19. **The lwIP transport is tested on the host**, single-threaded, against the same
+    lwIP sources with a loopback interface. `connect()` is split into
+    `start_connect()` and `connect_step()` for that purpose (and for firmware that
+    wants to keep its main loop running while peers appear).
+20. **Board settings are CMake cache variables** (`EDGEIST_BOARD_*`), turned into a
+    generated header. A cluster node always uses the static address of its entry
+    in the peer list; DHCP with static fall-back applies to a stand-alone board.
+21. **Checkpoint region of the NUCLEO-H563ZI:** 128 KiB at `0x081D0000` (bank 2,
+    sectors 104 to 119), below the last eight sectors, which the STM32H563 can use
+    as high-cycle data area. The linker script exports the bounds and asserts
+    sector alignment.
+22. **Flash ECC errors are survivable.** A read of a half-programmed quad-word can
+    raise an NMI on the STM32H5; the firmware routes it to the flash driver, which
+    clears the flag and lets the CRC checks reject the slot.
+23. **One MAC address per board**, derived from the device UID. The restored code
+    gave every board the same address.
+24. **The WIZnet ioLibrary is the copy the old firmware used**, not a newer
+    upstream release: it is the version that is known to have worked with the
+    project's boards. Its `connect` macro is undefined inside the transport.
+25. **The W5500 transport listens on one port** with as many sockets as there are
+    higher-indexed peers and identifies each peer by its hello, which makes it
+    wire-compatible with `posix_tcp` and `lwip_tcp`. The old layer used one port
+    per peer.
+26. **Firmware console without floating-point `printf`**: values are printed as
+    fixed-point integers, so newlib-nano's default `printf` is enough.
+27. **`EDGEIST_ENABLE_RTTI`** was added next to `EDGEIST_ENABLE_EXCEPTIONS`; the
+    cross toolchain file passes `-fno-exceptions -fno-rtti` to every C++ file and
+    CI checks the compile commands of the library sources for both flags.
+
+## 7. Parity of the desktop application (F6)
+
+Same model (`examples/mnist_training/model.hex`, `Linear(784,10)` + `Softmax`,
+zero-initialised weights), same packed MNIST files (`tools/pack_mnist_idx.py
+--seed 0`), SGD, learning rate 0.001, batch 64, one epoch:
+
+| Program | Accuracy before | Accuracy after | Loss after |
+| --- | ---: | ---: | --- |
+| pre-v2 `examples/desktop` (`ee2dd89`) | 9.80 % | 70.77 % | 2.01109 (softmax cross-entropy applied to probabilities) |
+| `edgeist-desktop` (this branch) | 9.80 % | 78.87 % | 1.57268 (cross-entropy) |
+
+The requirement was "new accuracy ≥ old accuracy − 1 percentage point"; the new
+program is 8.1 points higher. The difference has two known causes in the old
+program: its Softmax backward pass subtracted the target from the incoming loss
+gradient a second time (decision 4), and its loop dropped the last partial
+batch. An independent NumPy re-implementation of both update rules reproduces
+both numbers. The old program had to be built with a zero-filling allocator and
+4 KiB of slack per allocation to run at all (uninitialised `m_inputData`, and a
+heap overflow in `Model::train()`); its sources were not changed.
+
+## 8. What is not verified, and how it was approximated
+
+No Arm GNU toolchain and no board were available while this work was done.
+
+| Item | Done instead |
+| --- | --- |
+| `stm32h563zi-*` presets with `arm-none-eabi-gcc` | The CI job `firmware` builds them. Locally the whole firmware (HAL, lwIP, runtime, application, all configurations) was compiled for Cortex-M33 with clang 18, newlib headers and libc++ headers, and linked with lld against the board's linker script with only C library, math and C++ runtime symbols left unresolved. That check found two real errors (wrong `FlashDriver` override signatures), which are fixed. It does not replace the GCC build. |
+| Firmware on a NUCLEO-H563ZI | Nothing was run on hardware. HAL flash calls, ECC/NMI handling, Ethernet bring-up, the console and all timings are untested. |
+| Two boards over Ethernet | The same coordinator/worker code and the same lwIP sources pass the host tests; the board set-up was only compiled. |
+| W5500 transport | Compiled for host and Cortex-M33. No simulator and no hardware run; `doc/transports.md` has the manual test. |
+| STM32CubeMX regeneration | The `.ioc` was not opened; the edits outside `USER CODE` blocks are listed in `doc/stm32h563zi.md`. |
+
+## 9. Findings in existing code
+
+Not changed unless a restored feature needed it.
+
+- `TrainingConfig::deterministic_math`, `allow_init_allocation` and
+  `keep_loss_and_optimizer_fp32` are never read by the runtime.
+- `MemoryPlanner` does not count the max-pool argmax buffer in inference-only
+  mode although the runtime allocates it.
+- `ModelInfo` and `ModelRuntime` use `std::vector` for their per-layer tables, so
+  `validate_model()` and `init()` need a heap on a microcontroller (the firmware
+  reserves 16 KiB).
+- On the two-layer MNIST model the v2 runtime needs roughly eight to ten times
+  the wall-clock time of the pre-v2 loop for one epoch on the host (11.8 s
+  against about 1.5 s).
+- Pre-v2 firmware: every board used the same MAC address (`MX_ETH_Init()`
+  overwrote the one in `ethernetif.c`, which had the multicast bit set and
+  pointed to a stack variable); the lwIP heap was pinned to `0x20084000` without
+  the linker knowing; the vendored HAL had no UART module although the code
+  called `printf`; `BSP_LED_On()` was used without `BSP_LED_Init()`. These are
+  fixed in the restored firmware because the new features depend on them.
+- Pre-v2 desktop application: the defects named in section 7.
+- The five-record file `examples/mnist_training/mnist_train_all_random.bin` is a
+  fixture; accuracies measured on it say nothing about a model.
+
