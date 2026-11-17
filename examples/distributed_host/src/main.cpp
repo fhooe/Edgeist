@@ -232,7 +232,7 @@ auto load_dataset(const std::string& path, std::size_t classes) -> MnistDataset
 // What a run produces; the same structure is filled by the cluster and by the single-process reference.
 struct RunResult {
     std::vector<float> outputs_before; // model outputs for the test set, before training
-    std::vector<float> losses;         // loss of every training sample, in order
+    std::vector<float> losses; // loss of every training sample, in order
     std::vector<float> outputs_after;
 };
 

@@ -10,65 +10,79 @@ namespace edgeist {
 
 namespace {
 
-// Half-byte table for the reflected polynomial 0xEDB88320: 64 bytes of flash instead of 1 KiB.
-constexpr std::array<std::uint32_t, 16> kCrcNibbleTable {
-    0x00000000U, 0x1DB71064U, 0x3B6E20C8U, 0x26D930ACU, 0x76DC4190U, 0x6B6B51F4U, 0x4DB26158U, 0x5005713CU,
-    0xEDB88320U, 0xF00F9344U, 0xD6D6A3E8U, 0xCB61B38CU, 0x9B64C2B0U, 0x86D3D2D4U, 0xA00AE278U, 0xBDBDF21CU,
-};
+    // Half-byte table for the reflected polynomial 0xEDB88320: 64 bytes of flash instead of 1 KiB.
+    constexpr std::array<std::uint32_t, 16> kCrcNibbleTable {
+        0x00000000U,
+        0x1DB71064U,
+        0x3B6E20C8U,
+        0x26D930ACU,
+        0x76DC4190U,
+        0x6B6B51F4U,
+        0x4DB26158U,
+        0x5005713CU,
+        0xEDB88320U,
+        0xF00F9344U,
+        0xD6D6A3E8U,
+        0xCB61B38CU,
+        0x9B64C2B0U,
+        0x86D3D2D4U,
+        0xA00AE278U,
+        0xBDBDF21CU,
+    };
 
-constexpr std::size_t kChunkBytes = 128;
+    constexpr std::size_t kChunkBytes = 128;
 
-// Header field offsets (little-endian). See doc/checkpointing.md.
-constexpr std::size_t kOffMagic = 0;
-constexpr std::size_t kOffVersion = 4;
-constexpr std::size_t kOffHeaderBytes = 6;
-constexpr std::size_t kOffSequence = 8;
-constexpr std::size_t kOffPayloadBytes = 12;
-constexpr std::size_t kOffPayloadCrc = 16;
-constexpr std::size_t kOffFingerprint = 20;
-constexpr std::size_t kOffPayloadOffset = 24;
-constexpr std::size_t kOffMarkerOffset = 28;
-constexpr std::size_t kOffHeaderCrc = 60;
+    // Header field offsets (little-endian). See doc/checkpointing.md.
+    constexpr std::size_t kOffMagic = 0;
+    constexpr std::size_t kOffVersion = 4;
+    constexpr std::size_t kOffHeaderBytes = 6;
+    constexpr std::size_t kOffSequence = 8;
+    constexpr std::size_t kOffPayloadBytes = 12;
+    constexpr std::size_t kOffPayloadCrc = 16;
+    constexpr std::size_t kOffFingerprint = 20;
+    constexpr std::size_t kOffPayloadOffset = 24;
+    constexpr std::size_t kOffMarkerOffset = 28;
+    constexpr std::size_t kOffHeaderCrc = 60;
 
-auto put_u16(std::byte* p, std::uint16_t v) noexcept -> void
-{
-    p[0] = static_cast<std::byte>(v & 0xFFU);
-    p[1] = static_cast<std::byte>((v >> 8U) & 0xFFU);
-}
-
-auto put_u32(std::byte* p, std::uint32_t v) noexcept -> void
-{
-    for (std::size_t i = 0; i < 4U; ++i) {
-        p[i] = static_cast<std::byte>((v >> (8U * i)) & 0xFFU);
+    auto put_u16(std::byte* p, std::uint16_t v) noexcept -> void
+    {
+        p[0] = static_cast<std::byte>(v & 0xFFU);
+        p[1] = static_cast<std::byte>((v >> 8U) & 0xFFU);
     }
-}
 
-[[nodiscard]] auto get_u16(const std::byte* p) noexcept -> std::uint16_t
-{
-    return static_cast<std::uint16_t>(static_cast<std::uint16_t>(p[0]) | static_cast<std::uint16_t>(static_cast<std::uint16_t>(p[1]) << 8U));
-}
-
-[[nodiscard]] auto get_u32(const std::byte* p) noexcept -> std::uint32_t
-{
-    std::uint32_t v = 0;
-    for (std::size_t i = 0; i < 4U; ++i) {
-        v |= static_cast<std::uint32_t>(p[i]) << (8U * i);
+    auto put_u32(std::byte* p, std::uint32_t v) noexcept -> void
+    {
+        for (std::size_t i = 0; i < 4U; ++i) {
+            p[i] = static_cast<std::byte>((v >> (8U * i)) & 0xFFU);
+        }
     }
-    return v;
-}
 
-auto encode_marker(std::byte* out, std::uint32_t sequence, std::uint32_t header_crc) noexcept -> void
-{
-    put_u32(out, kCheckpointMarkerMagic);
-    put_u32(out + 4, sequence);
-    put_u32(out + 8, header_crc);
-    put_u32(out + 12, ~sequence);
-}
+    [[nodiscard]] auto get_u16(const std::byte* p) noexcept -> std::uint16_t
+    {
+        return static_cast<std::uint16_t>(static_cast<std::uint16_t>(p[0]) | static_cast<std::uint16_t>(static_cast<std::uint16_t>(p[1]) << 8U));
+    }
 
-[[nodiscard]] auto is_power_of_two(std::size_t value) noexcept -> bool
-{
-    return value != 0U && (value & (value - 1U)) == 0U;
-}
+    [[nodiscard]] auto get_u32(const std::byte* p) noexcept -> std::uint32_t
+    {
+        std::uint32_t v = 0;
+        for (std::size_t i = 0; i < 4U; ++i) {
+            v |= static_cast<std::uint32_t>(p[i]) << (8U * i);
+        }
+        return v;
+    }
+
+    auto encode_marker(std::byte* out, std::uint32_t sequence, std::uint32_t header_crc) noexcept -> void
+    {
+        put_u32(out, kCheckpointMarkerMagic);
+        put_u32(out + 4, sequence);
+        put_u32(out + 8, header_crc);
+        put_u32(out + 12, ~sequence);
+    }
+
+    [[nodiscard]] auto is_power_of_two(std::size_t value) noexcept -> bool
+    {
+        return value != 0U && (value & (value - 1U)) == 0U;
+    }
 
 } // namespace
 

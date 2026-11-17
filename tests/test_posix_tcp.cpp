@@ -274,7 +274,8 @@ void test_protocol_over_tcp_matches_single_device()
         devices.push_back(std::make_unique<Device>(built));
         auto& device = *devices.back();
         EXPECT_OK(device.runtime.init(edgeist::ModelView { ConstByteSpan(built.model.data(), built.model.size()),
-                ConstByteSpan(built.trainable.data(), built.trainable.size()) }, device.storage, device.arena, config, table[i]));
+                                          ConstByteSpan(built.trainable.data(), built.trainable.size()) },
+            device.storage, device.arena, config, table[i]));
         const ByteSpan image(device.sram.data(), device.sram.size());
         if (i == 0) {
             EXPECT_OK(coordinator.init(*mesh.nodes[0], device.runtime, image, node_config, device.arena));

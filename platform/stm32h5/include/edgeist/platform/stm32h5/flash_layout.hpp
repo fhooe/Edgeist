@@ -14,9 +14,9 @@ namespace edgeist::platform::stm32h5 {
 inline constexpr std::size_t kQuadWordBytes = 16; // FLASH_TYPEPROGRAM_QUADWORD programs 128 bits
 
 struct FlashLayout {
-    std::uint32_t base { 0 };             // FLASH_BASE
-    std::uint32_t bank_bytes { 0 };       // FLASH_BANK_SIZE
-    std::uint32_t sector_bytes { 0 };     // FLASH_SECTOR_SIZE
+    std::uint32_t base { 0 }; // FLASH_BASE
+    std::uint32_t bank_bytes { 0 }; // FLASH_BANK_SIZE
+    std::uint32_t sector_bytes { 0 }; // FLASH_SECTOR_SIZE
     std::uint32_t sectors_per_bank { 0 }; // FLASH_SECTOR_NB
 };
 

@@ -17,77 +17,77 @@ namespace edgeist::distributed {
 namespace {
 
 #if defined(MSG_NOSIGNAL)
-constexpr int kSendFlags = MSG_NOSIGNAL; // a closed peer must give EPIPE, not SIGPIPE
+    constexpr int kSendFlags = MSG_NOSIGNAL; // a closed peer must give EPIPE, not SIGPIPE
 #else
-constexpr int kSendFlags = 0;
+    constexpr int kSendFlags = 0;
 #endif
 
-constexpr int kRetryDelayMs = 50;
+    constexpr int kRetryDelayMs = 50;
 
-[[nodiscard]] auto now_ms() noexcept -> std::uint64_t
-{
-    timespec ts {};
-    (void)::clock_gettime(CLOCK_MONOTONIC, &ts);
-    return static_cast<std::uint64_t>(ts.tv_sec) * 1000U + static_cast<std::uint64_t>(ts.tv_nsec) / 1000000U;
-}
-
-// Milliseconds until the deadline as a poll(2) timeout: -1 waits forever, 0 only checks.
-[[nodiscard]] auto remaining_ms(std::uint64_t deadline_ms, bool forever) noexcept -> int
-{
-    if (forever) {
-        return -1;
+    [[nodiscard]] auto now_ms() noexcept -> std::uint64_t
+    {
+        timespec ts {};
+        (void)::clock_gettime(CLOCK_MONOTONIC, &ts);
+        return static_cast<std::uint64_t>(ts.tv_sec) * 1000U + static_cast<std::uint64_t>(ts.tv_nsec) / 1000000U;
     }
-    const auto now = now_ms();
-    if (now >= deadline_ms) {
-        return 0;
-    }
-    const auto left = deadline_ms - now;
-    return left > static_cast<std::uint64_t>(INT_MAX) ? INT_MAX : static_cast<int>(left);
-}
 
-// Waits for `events` on one socket. Success with the returned events, Timeout, or TransportError.
-[[nodiscard]] auto wait_socket(int fd, short events, int timeout_ms, short& revents) noexcept -> Status
-{
-    for (;;) {
-        pollfd entry { fd, events, 0 };
-        const int ready = ::poll(&entry, 1, timeout_ms);
-        if (ready > 0) {
-            revents = entry.revents;
-            return Status::success();
+    // Milliseconds until the deadline as a poll(2) timeout: -1 waits forever, 0 only checks.
+    [[nodiscard]] auto remaining_ms(std::uint64_t deadline_ms, bool forever) noexcept -> int
+    {
+        if (forever) {
+            return -1;
         }
-        if (ready == 0) {
-            return make_status(ErrorCode::Timeout, "socket did not become ready in time");
+        const auto now = now_ms();
+        if (now >= deadline_ms) {
+            return 0;
         }
-        if (errno != EINTR) {
-            return make_status(ErrorCode::TransportError, "poll() failed");
-        }
+        const auto left = deadline_ms - now;
+        return left > static_cast<std::uint64_t>(INT_MAX) ? INT_MAX : static_cast<int>(left);
     }
-}
 
-auto configure_stream(int fd) noexcept -> void
-{
-    const int flags = ::fcntl(fd, F_GETFL, 0);
-    if (flags >= 0) {
-        (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    // Waits for `events` on one socket. Success with the returned events, Timeout, or TransportError.
+    [[nodiscard]] auto wait_socket(int fd, short events, int timeout_ms, short& revents) noexcept -> Status
+    {
+        for (;;) {
+            pollfd entry { fd, events, 0 };
+            const int ready = ::poll(&entry, 1, timeout_ms);
+            if (ready > 0) {
+                revents = entry.revents;
+                return Status::success();
+            }
+            if (ready == 0) {
+                return make_status(ErrorCode::Timeout, "socket did not become ready in time");
+            }
+            if (errno != EINTR) {
+                return make_status(ErrorCode::TransportError, "poll() failed");
+            }
+        }
     }
-    const int one = 1;
-    // Frames are small request/reply messages: do not wait to coalesce them.
-    (void)::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+
+    auto configure_stream(int fd) noexcept -> void
+    {
+        const int flags = ::fcntl(fd, F_GETFL, 0);
+        if (flags >= 0) {
+            (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+        }
+        const int one = 1;
+        // Frames are small request/reply messages: do not wait to coalesce them.
+        (void)::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 #if defined(SO_NOSIGPIPE)
-    (void)::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+        (void)::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
-}
+    }
 
-[[nodiscard]] auto to_sockaddr(const Endpoint& endpoint) noexcept -> sockaddr_in
-{
-    sockaddr_in address {};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(endpoint.port);
-    const std::uint32_t host_order = (static_cast<std::uint32_t>(endpoint.ipv4[0]) << 24U) | (static_cast<std::uint32_t>(endpoint.ipv4[1]) << 16U)
-        | (static_cast<std::uint32_t>(endpoint.ipv4[2]) << 8U) | static_cast<std::uint32_t>(endpoint.ipv4[3]);
-    address.sin_addr.s_addr = htonl(host_order);
-    return address;
-}
+    [[nodiscard]] auto to_sockaddr(const Endpoint& endpoint) noexcept -> sockaddr_in
+    {
+        sockaddr_in address {};
+        address.sin_family = AF_INET;
+        address.sin_port = htons(endpoint.port);
+        const std::uint32_t host_order = (static_cast<std::uint32_t>(endpoint.ipv4[0]) << 24U) | (static_cast<std::uint32_t>(endpoint.ipv4[1]) << 16U)
+            | (static_cast<std::uint32_t>(endpoint.ipv4[2]) << 8U) | static_cast<std::uint32_t>(endpoint.ipv4[3]);
+        address.sin_addr.s_addr = htonl(host_order);
+        return address;
+    }
 
 } // namespace
 

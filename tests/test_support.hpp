@@ -48,12 +48,43 @@ inline auto status_text(edgeist::Status status) -> std::string
     return std::string(edgeist::to_string(status.code)) + ": " + std::string(status.message);
 }
 
-#define EXPECT_TRUE(expr) do { if (!(expr)) ::testsupport::fail(#expr, __FILE__, __LINE__); } while (false)
-#define EXPECT_EQ(a, b) do { auto _a = (a); auto _b = (b); if (!(_a == _b)) ::testsupport::fail(#a " == " #b, __FILE__, __LINE__, std::to_string(_a) + " vs " + std::to_string(_b)); } while (false)
-#define EXPECT_NEAR(a, b, tol) do { auto _a = static_cast<double>(a); auto _b = static_cast<double>(b); if (!(std::fabs(_a - _b) <= static_cast<double>(tol))) ::testsupport::fail(#a " ~= " #b, __FILE__, __LINE__, std::to_string(_a) + " vs " + std::to_string(_b)); } while (false)
-#define EXPECT_OK(expr) do { const ::edgeist::Status _s = (expr); if (!_s.ok()) ::testsupport::fail(#expr " is ok", __FILE__, __LINE__, ::testsupport::status_text(_s)); } while (false)
-#define EXPECT_CODE(expr, expected) do { const ::edgeist::Status _s = (expr); if (_s.code != (expected)) ::testsupport::fail(#expr " returns " #expected, __FILE__, __LINE__, ::testsupport::status_text(_s)); } while (false)
-#define RUN_TEST(fn) do { std::cout << "[ RUN      ] " #fn "\n"; fn(); std::cout << "[     DONE ] " #fn "\n"; } while (false)
+#define EXPECT_TRUE(expr)                                   \
+    do {                                                    \
+        if (!(expr))                                        \
+            ::testsupport::fail(#expr, __FILE__, __LINE__); \
+    } while (false)
+#define EXPECT_EQ(a, b)                                                                                              \
+    do {                                                                                                             \
+        auto _a = (a);                                                                                               \
+        auto _b = (b);                                                                                               \
+        if (!(_a == _b))                                                                                             \
+            ::testsupport::fail(#a " == " #b, __FILE__, __LINE__, std::to_string(_a) + " vs " + std::to_string(_b)); \
+    } while (false)
+#define EXPECT_NEAR(a, b, tol)                                                                                       \
+    do {                                                                                                             \
+        auto _a = static_cast<double>(a);                                                                            \
+        auto _b = static_cast<double>(b);                                                                            \
+        if (!(std::fabs(_a - _b) <= static_cast<double>(tol)))                                                       \
+            ::testsupport::fail(#a " ~= " #b, __FILE__, __LINE__, std::to_string(_a) + " vs " + std::to_string(_b)); \
+    } while (false)
+#define EXPECT_OK(expr)                                                                              \
+    do {                                                                                             \
+        const ::edgeist::Status _s = (expr);                                                         \
+        if (!_s.ok())                                                                                \
+            ::testsupport::fail(#expr " is ok", __FILE__, __LINE__, ::testsupport::status_text(_s)); \
+    } while (false)
+#define EXPECT_CODE(expr, expected)                                                                               \
+    do {                                                                                                          \
+        const ::edgeist::Status _s = (expr);                                                                      \
+        if (_s.code != (expected))                                                                                \
+            ::testsupport::fail(#expr " returns " #expected, __FILE__, __LINE__, ::testsupport::status_text(_s)); \
+    } while (false)
+#define RUN_TEST(fn)                           \
+    do {                                       \
+        std::cout << "[ RUN      ] " #fn "\n"; \
+        fn();                                  \
+        std::cout << "[     DONE ] " #fn "\n"; \
+    } while (false)
 
 inline auto finish(const char* suite) -> int
 {
@@ -185,7 +216,9 @@ inline auto exact_inputs(std::size_t count, std::size_t sample) -> std::vector<f
     return out;
 }
 
-enum class TargetMode { OneHot, Binary, Regression };
+enum class TargetMode { OneHot,
+    Binary,
+    Regression };
 
 inline auto exact_targets(std::size_t count, std::size_t sample, TargetMode mode) -> std::vector<float>
 {
@@ -209,7 +242,13 @@ inline auto exact_targets(std::size_t count, std::size_t sample, TargetMode mode
 // --- NMCF test model builder ---------------------------------------------------
 
 struct LayerSpec {
-    enum class Kind { Linear, ReLU, Softmax, Flatten, Conv2d, MaxPool2d, Dropout };
+    enum class Kind { Linear,
+        ReLU,
+        Softmax,
+        Flatten,
+        Conv2d,
+        MaxPool2d,
+        Dropout };
     Kind kind { Kind::Linear };
     std::uint32_t a { 0 }; // linear: in      | unary: n | conv: cin | pool: channels | dropout: n
     std::uint32_t b { 0 }; // linear: out     |          | conv: cout| pool: h
@@ -218,7 +257,7 @@ struct LayerSpec {
     std::uint32_t e { 0 }; //                              conv: k   | pool: stride
     std::uint32_t f { 0 }; //                              conv: pad
     std::uint32_t g { 1 }; //                              conv: stride
-    float rate { 0.0F };   // dropout rate
+    float rate { 0.0F }; // dropout rate
 };
 
 inline auto linear(std::uint32_t in, std::uint32_t out) -> LayerSpec { return { LayerSpec::Kind::Linear, in, out }; }
@@ -404,7 +443,7 @@ inline auto build_model(const std::vector<LayerSpec>& specs, edgeist::DataEncodi
         case LayerSpec::Kind::Flatten: {
             UnaryHeader h {};
             h.id = static_cast<std::uint8_t>(s.kind == LayerSpec::Kind::ReLU ? LayerId::ReLU
-                    : (s.kind == LayerSpec::Kind::Softmax ? LayerId::Softmax : LayerId::Flatten));
+                                                                             : (s.kind == LayerSpec::Kind::Softmax ? LayerId::Softmax : LayerId::Flatten));
             h.layerNr = layer_nr;
             h.dimensionInputX = s.a;
             h.dimensionOutputX = s.a;
@@ -512,7 +551,8 @@ struct LocalPartition {
         , storage(edgeist::ByteSpan(trainable.data(), trainable.size()))
     {
         EXPECT_OK(runtime.init(edgeist::ModelView { edgeist::ConstByteSpan(built.model.data(), built.model.size()),
-                edgeist::ConstByteSpan(built.trainable.data(), built.trainable.size()) }, storage, arena, config, partition));
+                                   edgeist::ConstByteSpan(built.trainable.data(), built.trainable.size()) },
+            storage, arena, config, partition));
     }
 };
 

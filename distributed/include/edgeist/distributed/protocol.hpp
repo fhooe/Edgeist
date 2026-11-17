@@ -34,13 +34,13 @@ inline constexpr std::size_t kFrameHeaderBytes = 20;
 enum class MessageType : std::uint8_t {
     // Session (legacy Start_Training / end of the command loop)
     StartSession = 0x01, // coordinator -> worker
-    SessionAck = 0x02,   // worker -> coordinator
-    EndSession = 0x03,   // coordinator -> worker, answered with Ack
+    SessionAck = 0x02, // worker -> coordinator
+    EndSession = 0x03, // coordinator -> worker, answered with Ack
 
     // Data path along the chain 0 -> 1 -> ... -> N-1 and back (legacy Train / Backward)
-    Train = 0x10,           // activations + expected output
-    Backward = 0x11,        // loss + gradient at the sender's input
-    Inference = 0x12,       // activations
+    Train = 0x10, // activations + expected output
+    Backward = 0x11, // loss + gradient at the sender's input
+    Inference = 0x12, // activations
     InferenceResult = 0x13, // model output, relayed back to node 0
 
     // Batch control (legacy initGradients / Update(batchsize))
@@ -67,15 +67,15 @@ enum class MessageType : std::uint8_t {
 // Payload sizes without their variable part.
 inline constexpr std::size_t kStartSessionBytes = 20;
 inline constexpr std::size_t kSessionAckBytes = 8;
-inline constexpr std::size_t kTrainFixedBytes = 12;     // rng state, activation count, target count
-inline constexpr std::size_t kBackwardFixedBytes = 12;  // loss, rng state, gradient count
-inline constexpr std::size_t kInferenceFixedBytes = 4;  // value count
+inline constexpr std::size_t kTrainFixedBytes = 12; // rng state, activation count, target count
+inline constexpr std::size_t kBackwardFixedBytes = 12; // loss, rng state, gradient count
+inline constexpr std::size_t kInferenceFixedBytes = 4; // value count
 inline constexpr std::size_t kUpdateBytes = 4;
-inline constexpr std::size_t kAckBytes = 8;             // acknowledged type, value
-inline constexpr std::size_t kErrorBytes = 8;           // error code, origin node, failed type
-inline constexpr std::size_t kTrainableFixedBytes = 8;  // offset, length
-inline constexpr std::size_t kSequenceBytes = 4;        // Prepare / Commit
-inline constexpr std::size_t kAbortBytes = 4;           // flags
+inline constexpr std::size_t kAckBytes = 8; // acknowledged type, value
+inline constexpr std::size_t kErrorBytes = 8; // error code, origin node, failed type
+inline constexpr std::size_t kTrainableFixedBytes = 8; // offset, length
+inline constexpr std::size_t kSequenceBytes = 4; // Prepare / Commit
+inline constexpr std::size_t kAbortBytes = 4; // flags
 
 inline constexpr std::uint32_t kSessionFlagTraining = 1U << 0U;
 inline constexpr std::uint32_t kAbortFlagRollback = 1U << 0U; // reload weights from the last committed checkpoint

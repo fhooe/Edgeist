@@ -26,7 +26,7 @@ struct PartitionConfig {
 
 enum class ForwardMode : std::uint8_t {
     Inference = 0, // inference data type, nothing is retained
-    Training = 1,  // training data type, activations/masks are retained for the backward pass
+    Training = 1, // training data type, activations/masks are retained for the backward pass
 };
 
 struct PartitionRange {

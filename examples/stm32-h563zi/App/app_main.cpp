@@ -60,8 +60,8 @@ constexpr std::size_t kRecordBytes = kPixels * sizeof(float) + 1U;
 constexpr std::size_t kMaxClasses = 64;
 
 // All working memory of the application. Nothing else is allocated after start-up.
-alignas(16) std::array<std::byte, EDGEIST_BOARD_ARENA_BYTES> g_arena;        // activations, gradients, optimizer state, frame buffer
-alignas(16) std::array<std::byte, EDGEIST_BOARD_TRAINABLE_BYTES> g_weights;  // SRAM working copy of the trainable image
+alignas(16) std::array<std::byte, EDGEIST_BOARD_ARENA_BYTES> g_arena; // activations, gradients, optimizer state, frame buffer
+alignas(16) std::array<std::byte, EDGEIST_BOARD_TRAINABLE_BYTES> g_weights; // SRAM working copy of the trainable image
 alignas(4) std::array<float, kPixels> g_input;
 std::array<float, kMaxClasses> g_output;
 std::array<float, kMaxClasses> g_target;

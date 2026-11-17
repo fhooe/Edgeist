@@ -70,7 +70,11 @@ public:
     [[nodiscard]] auto available(NodeIndex peer) const noexcept -> std::size_t { return peer < count_ ? links_[peer].used : 0U; }
 
     // Used by the lwIP callbacks in lwip_tcp.cpp.
-    enum class LinkState : std::uint8_t { Idle, Connecting, AwaitHello, Up, Lost };
+    enum class LinkState : std::uint8_t { Idle,
+        Connecting,
+        AwaitHello,
+        Up,
+        Lost };
     struct Link {
         ::tcp_pcb* pcb { nullptr };
         std::byte* ring { nullptr };
@@ -79,10 +83,10 @@ public:
         std::size_t used { 0 };
         std::uint32_t retry_at_ms { 0 }; // valid while wait_retry is set
         LinkState state { LinkState::Idle };
-        bool wait_retry { false };       // the last connection attempt failed; try again at retry_at_ms
+        bool wait_retry { false }; // the last connection attempt failed; try again at retry_at_ms
         bool hello_sent { false };
         bool lost_unreported { false };
-        bool failed { false };           // set by the lwIP callbacks: the attempt or the stream broke
+        bool failed { false }; // set by the lwIP callbacks: the attempt or the stream broke
     };
     // An accepted connection whose hello has not arrived yet.
     struct Pending {

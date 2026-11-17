@@ -14,51 +14,51 @@ namespace edgeist::distributed {
 
 namespace {
 
-// The WIZnet library calls back through plain function pointers: one chip, bound here.
-SpiBus* g_spi = nullptr;
-ChipSelect* g_chip_select = nullptr;
+    // The WIZnet library calls back through plain function pointers: one chip, bound here.
+    SpiBus* g_spi = nullptr;
+    ChipSelect* g_chip_select = nullptr;
 
-void wiz_select(void)
-{
-    g_chip_select->select();
-}
+    void wiz_select(void)
+    {
+        g_chip_select->select();
+    }
 
-void wiz_deselect(void)
-{
-    g_chip_select->deselect();
-}
+    void wiz_deselect(void)
+    {
+        g_chip_select->deselect();
+    }
 
-uint8_t wiz_read_byte(void)
-{
-    std::byte value {};
-    g_spi->transfer(nullptr, &value, 1U);
-    return static_cast<uint8_t>(value);
-}
+    uint8_t wiz_read_byte(void)
+    {
+        std::byte value {};
+        g_spi->transfer(nullptr, &value, 1U);
+        return static_cast<uint8_t>(value);
+    }
 
-void wiz_write_byte(uint8_t value)
-{
-    const auto byte = static_cast<std::byte>(value);
-    g_spi->transfer(&byte, nullptr, 1U);
-}
+    void wiz_write_byte(uint8_t value)
+    {
+        const auto byte = static_cast<std::byte>(value);
+        g_spi->transfer(&byte, nullptr, 1U);
+    }
 
-void wiz_read_burst(uint8_t* buffer, uint16_t length)
-{
-    g_spi->transfer(nullptr, reinterpret_cast<std::byte*>(buffer), length);
-}
+    void wiz_read_burst(uint8_t* buffer, uint16_t length)
+    {
+        g_spi->transfer(nullptr, reinterpret_cast<std::byte*>(buffer), length);
+    }
 
-void wiz_write_burst(uint8_t* buffer, uint16_t length)
-{
-    g_spi->transfer(reinterpret_cast<const std::byte*>(buffer), nullptr, length);
-}
+    void wiz_write_burst(uint8_t* buffer, uint16_t length)
+    {
+        g_spi->transfer(reinterpret_cast<const std::byte*>(buffer), nullptr, length);
+    }
 
-constexpr std::uint8_t kSocketFlags = SF_IO_NONBLOCK | SF_TCP_NODELAY;
-constexpr std::uint32_t kHelloTimeoutMs = 2000;
-constexpr std::uint8_t kW5500Version = 0x04; // VERSIONR of every W5500
+    constexpr std::uint8_t kSocketFlags = SF_IO_NONBLOCK | SF_TCP_NODELAY;
+    constexpr std::uint32_t kHelloTimeoutMs = 2000;
+    constexpr std::uint8_t kW5500Version = 0x04; // VERSIONR of every W5500
 
-[[nodiscard]] auto reached(std::uint32_t now, std::uint32_t deadline) noexcept -> bool
-{
-    return static_cast<std::int32_t>(now - deadline) >= 0;
-}
+    [[nodiscard]] auto reached(std::uint32_t now, std::uint32_t deadline) noexcept -> bool
+    {
+        return static_cast<std::int32_t>(now - deadline) >= 0;
+    }
 
 } // namespace
 

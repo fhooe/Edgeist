@@ -32,7 +32,10 @@ auto const_span(ByteSpan s) -> ConstByteSpan { return ConstByteSpan(s.data(), s.
 // Forwards to a simulated device but hides the memory mapping, like SPI NOR flash would.
 class UnmappedFlash final : public edgeist::FlashDriver {
 public:
-    explicit UnmappedFlash(SimulatedFlashDriver& inner) : inner_(inner) { }
+    explicit UnmappedFlash(SimulatedFlashDriver& inner)
+        : inner_(inner)
+    {
+    }
     [[nodiscard]] auto geometry() const noexcept -> edgeist::FlashGeometry override { return inner_.geometry(); }
     [[nodiscard]] auto erase(std::size_t first, std::size_t count) noexcept -> edgeist::Status override { return inner_.erase(first, count); }
     [[nodiscard]] auto program(std::size_t offset, ConstByteSpan data) noexcept -> edgeist::Status override { return inner_.program(offset, data); }
@@ -63,11 +66,11 @@ void test_simulated_flash_enforces_nor_rules()
     EXPECT_TRUE(geometry.erased_value == std::byte { 0xFF });
 
     const auto data = make_image(32, 1);
-    EXPECT_CODE(flash.program(8, span_of(data)), ErrorCode::InvalidArgument);                  // misaligned offset
+    EXPECT_CODE(flash.program(8, span_of(data)), ErrorCode::InvalidArgument); // misaligned offset
     EXPECT_CODE(flash.program(16, ConstByteSpan(data.data(), 20)), ErrorCode::InvalidArgument); // misaligned length
     EXPECT_CODE(flash.program(1008, span_of(data)), ErrorCode::OutOfBounds);
     EXPECT_OK(flash.program(16, span_of(data)));
-    EXPECT_CODE(flash.program(16, span_of(data)), ErrorCode::StorageError);                     // program once per erase
+    EXPECT_CODE(flash.program(16, span_of(data)), ErrorCode::StorageError); // program once per erase
     EXPECT_CODE(flash.program(32, ConstByteSpan(data.data(), 16)), ErrorCode::StorageError);
 
     std::vector<std::byte> read_back(32);
@@ -241,7 +244,7 @@ void test_corrupted_checkpoint_falls_back()
         SimulatedFlashDriver copy(2048, 256, 16);
         EXPECT_OK(copy.load_image(const_span(flash.image())));
         copy.image()[slot_b + 9U] ^= std::byte { 0x01 }; // sequence field
-        copy.image()[16U] ^= std::byte { 0x01 };          // slot A: stored payload CRC
+        copy.image()[16U] ^= std::byte { 0x01 }; // slot A: stored payload CRC
         CheckpointManager manager(copy, span_of(factory), kFingerprint);
         EXPECT_OK(manager.init());
         EXPECT_OK(manager.load_latest(span_of(loaded), &info));
@@ -402,8 +405,8 @@ void test_power_loss_at_every_byte_of_a_commit()
         { 2048, 256, 16, 250, 2 }, // STM32H5-like quad-word programming, image not a multiple of 16
         { 2048, 256, 16, 250, 0 }, // nothing committed yet: fallback is the factory image
         { 2048, 256, 16, 250, 1 }, // one slot used
-        { 1024, 128, 1, 300, 3 },  // byte-programmable device, several sectors per image
-        { 4096, 512, 32, 96, 2 },  // STM32H7-like 256-bit flash words
+        { 1024, 128, 1, 300, 3 }, // byte-programmable device, several sectors per image
+        { 4096, 512, 32, 96, 2 }, // STM32H7-like 256-bit flash words
     };
     for (const auto& c : cases) {
         const auto result = power_loss_sweep(c.device, c.sector, c.program, c.image, c.before);

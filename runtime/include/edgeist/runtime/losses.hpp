@@ -39,29 +39,29 @@ namespace edgeist {
 
 namespace losses {
 
-// Loss of one sample. `prediction` is the model output, `target` the expected
-// output; `target` must be at least as long as `prediction`.
-//
-// Reductions (same as the pre-v2 loss_function.h):
-//   CrossEntropy               -sum_i t_i * log(clamp(p_i, 1e-7, 1))
-//   SoftmaxCrossEntropy        -sum_i t_i * log_softmax(z)_i              (log-sum-exp, max logit subtracted)
-//   MeanSquaredError           (1/n) * sum_i (y_i - t_i)^2
-//   SigmoidBinaryCrossEntropy  (1/n) * sum_i max(z_i, 0) - z_i * t_i + log1p(exp(-|z_i|))
-//
-// Averaging over a micro-batch is done by ModelRuntime::apply_updates.
-[[nodiscard]] auto value(LossKind kind, ConstSpan<float> prediction, ConstSpan<float> target, float& loss) noexcept -> Status;
+    // Loss of one sample. `prediction` is the model output, `target` the expected
+    // output; `target` must be at least as long as `prediction`.
+    //
+    // Reductions (same as the pre-v2 loss_function.h):
+    //   CrossEntropy               -sum_i t_i * log(clamp(p_i, 1e-7, 1))
+    //   SoftmaxCrossEntropy        -sum_i t_i * log_softmax(z)_i              (log-sum-exp, max logit subtracted)
+    //   MeanSquaredError           (1/n) * sum_i (y_i - t_i)^2
+    //   SigmoidBinaryCrossEntropy  (1/n) * sum_i max(z_i, 0) - z_i * t_i + log1p(exp(-|z_i|))
+    //
+    // Averaging over a micro-batch is done by ModelRuntime::apply_updates.
+    [[nodiscard]] auto value(LossKind kind, ConstSpan<float> prediction, ConstSpan<float> target, float& loss) noexcept -> Status;
 
-// Gradient of `value` for one sample, written to `grad` (same length as `prediction`).
-//
-//   SoftmaxCrossEntropy        softmax(z) - t              w.r.t. the logits
-//   MeanSquaredError           2 * (y - t) / n             w.r.t. the prediction
-//   SigmoidBinaryCrossEntropy  (sigmoid(z) - t) / n        w.r.t. the logits
-//   CrossEntropy               p - t                       w.r.t. the logits of the final Softmax
-//
-// CrossEntropy is fused with the Softmax layer that produced `prediction`: the
-// result is already the gradient at the Softmax *input*, so that layer must pass
-// it through unchanged. Every other loss returns the gradient at the model output.
-[[nodiscard]] auto gradient(LossKind kind, ConstSpan<float> prediction, ConstSpan<float> target, Span<float> grad) noexcept -> Status;
+    // Gradient of `value` for one sample, written to `grad` (same length as `prediction`).
+    //
+    //   SoftmaxCrossEntropy        softmax(z) - t              w.r.t. the logits
+    //   MeanSquaredError           2 * (y - t) / n             w.r.t. the prediction
+    //   SigmoidBinaryCrossEntropy  (sigmoid(z) - t) / n        w.r.t. the logits
+    //   CrossEntropy               p - t                       w.r.t. the logits of the final Softmax
+    //
+    // CrossEntropy is fused with the Softmax layer that produced `prediction`: the
+    // result is already the gradient at the Softmax *input*, so that layer must pass
+    // it through unchanged. Every other loss returns the gradient at the model output.
+    [[nodiscard]] auto gradient(LossKind kind, ConstSpan<float> prediction, ConstSpan<float> target, Span<float> grad) noexcept -> Status;
 
 } // namespace losses
 

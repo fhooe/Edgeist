@@ -99,7 +99,8 @@ struct Cluster {
     {
         auto& device = *devices[index];
         return device.runtime.init(edgeist::ModelView { ConstByteSpan(built.model.data(), built.model.size()),
-                ConstByteSpan(built.trainable.data(), built.trainable.size()) }, device.storage, device.arena, config, partitions[index]);
+                                       ConstByteSpan(built.trainable.data(), built.trainable.size()) },
+            device.storage, device.arena, config, partitions[index]);
     }
 
     void start()
@@ -272,17 +273,17 @@ void test_peer_table_text()
     EXPECT_OK(validate_cluster(ClusterConfig { 2, ConstSpan<Peer>(peers.data(), count) }));
 
     for (const std::string bad : {
-             "",                          // no node at all
+             "", // no node at all
              "# only a comment\n",
-             "1 127.0.0.1:5000\n",        // must start at node 0
+             "1 127.0.0.1:5000\n", // must start at node 0
              "0 127.0.0.1:5000\n2 127.0.0.1:5002\n", // gap
              "0 127.0.0.1:5000\n0 127.0.0.1:5001\n", // duplicate
-             "0 127.0.0.1\n",             // no port
-             "0 127.0.0.1:0\n",           // port 0
-             "0 127.0.0.1:70000\n",       // port out of range
-             "0 127.0.0.256:5000\n",      // octet out of range
-             "0 127.0.1:5000\n",          // three octets
-             "0 localhost:5000\n",        // names are not resolved
+             "0 127.0.0.1\n", // no port
+             "0 127.0.0.1:0\n", // port 0
+             "0 127.0.0.1:70000\n", // port out of range
+             "0 127.0.0.256:5000\n", // octet out of range
+             "0 127.0.1:5000\n", // three octets
+             "0 localhost:5000\n", // names are not resolved
              "0 127.0.0.1:5000 extra\n",
              "0127.0.0.1:5000\n",
              "x 127.0.0.1:5000\n" }) {

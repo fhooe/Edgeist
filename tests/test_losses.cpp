@@ -60,7 +60,8 @@ void test_loss_argument_validation()
     EXPECT_CODE(edgeist::losses::value(LossKind::MeanSquaredError, ConstSpan<float>(), ConstSpan<float>(prediction), loss),
         edgeist::ErrorCode::NullPointer);
     EXPECT_CODE(edgeist::losses::gradient(LossKind::MeanSquaredError, ConstSpan<float>(prediction), ConstSpan<float>(prediction),
-        Span<float>(grad.data(), 1)), edgeist::ErrorCode::BufferTooSmall);
+                    Span<float>(grad.data(), 1)),
+        edgeist::ErrorCode::BufferTooSmall);
     EXPECT_CODE(edgeist::losses::value(static_cast<LossKind>(99), ConstSpan<float>(prediction), ConstSpan<float>(prediction), loss),
         edgeist::ErrorCode::InvalidArgument);
 
@@ -194,8 +195,23 @@ void test_softmax_ce_on_logits_equals_fused_cross_entropy_python_golden()
     const auto fused = run_python_case("full_training");
     auto built = build_model({ linear(2, 3), relu(3), linear(3, 2) });
     const std::vector<float> initial {
-        0.2F, -0.1F, -0.3F, 0.4F, 0.1F, 0.2F, 0.0F, 0.1F, -0.1F,
-        0.3F, -0.2F, 0.1F, -0.4F, 0.2F, 0.5F, 0.0F, 0.0F,
+        0.2F,
+        -0.1F,
+        -0.3F,
+        0.4F,
+        0.1F,
+        0.2F,
+        0.0F,
+        0.1F,
+        -0.1F,
+        0.3F,
+        -0.2F,
+        0.1F,
+        -0.4F,
+        0.2F,
+        0.5F,
+        0.0F,
+        0.0F,
     };
     std::memcpy(built.trainable.data(), initial.data(), initial.size() * sizeof(float));
 

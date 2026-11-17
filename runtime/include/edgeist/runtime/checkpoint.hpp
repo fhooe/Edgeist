@@ -26,11 +26,11 @@ namespace edgeist {
 [[nodiscard]] auto model_fingerprint(ConstByteSpan nmcf_fixed_image) noexcept -> std::uint32_t;
 
 struct FlashGeometry {
-    std::size_t base_address { 0 };   // absolute address of offset 0 (informational; 0 for simulated flash)
-    std::size_t size_bytes { 0 };     // size of the region handled by the driver
-    std::size_t sector_bytes { 0 };   // erase granularity
-    std::size_t program_bytes { 0 };  // program granularity; offsets and lengths must be multiples of it
-    std::byte erased_value { 0xFF };  // value of every byte after an erase
+    std::size_t base_address { 0 }; // absolute address of offset 0 (informational; 0 for simulated flash)
+    std::size_t size_bytes { 0 }; // size of the region handled by the driver
+    std::size_t sector_bytes { 0 }; // erase granularity
+    std::size_t program_bytes { 0 }; // program granularity; offsets and lengths must be multiples of it
+    std::byte erased_value { 0xFF }; // value of every byte after an erase
 };
 
 // Chip-independent flash access. Offsets are relative to the start of the
@@ -52,7 +52,7 @@ public:
     }
 };
 
-inline constexpr std::uint32_t kCheckpointMagic = 0x50434745U;       // "EGCP"
+inline constexpr std::uint32_t kCheckpointMagic = 0x50434745U; // "EGCP"
 inline constexpr std::uint32_t kCheckpointMarkerMagic = 0x4B4F4745U; // "EGOK"
 inline constexpr std::uint16_t kCheckpointFormatVersion = 1;
 inline constexpr std::size_t kCheckpointHeaderBytes = 64;
@@ -67,7 +67,7 @@ enum class CheckpointSource : std::uint8_t {
 
 struct CheckpointInfo {
     CheckpointSource source { CheckpointSource::Factory };
-    std::uint32_t sequence { 0 };       // 0 for the factory image, otherwise the monotonic commit counter
+    std::uint32_t sequence { 0 }; // 0 for the factory image, otherwise the monotonic commit counter
     std::uint32_t payload_bytes { 0 };
 };
 
@@ -133,7 +133,9 @@ public:
 private:
     static constexpr std::size_t kNoSlot = 2;
 
-    enum class SlotState : std::uint8_t { Invalid, Prepared, Valid };
+    enum class SlotState : std::uint8_t { Invalid,
+        Prepared,
+        Valid };
 
     struct Slot {
         SlotState state { SlotState::Invalid };

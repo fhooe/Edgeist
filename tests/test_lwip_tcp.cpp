@@ -37,7 +37,7 @@ int g_background_depth = 0;
 
 void stack_poll(void*)
 {
-    netif_poll_all();     // deliver packets queued on the loopback interface
+    netif_poll_all(); // deliver packets queued on the loopback interface
     sys_check_timeouts(); // TCP timers
     if (g_background && g_background_depth < 8) {
         ++g_background_depth;
@@ -214,10 +214,11 @@ void test_connect_failures()
     std::vector<std::byte> storage(TCP_WND);
     const ClusterConfig cluster0 { 0, ConstSpan<Peer>(pair.peers.data(), pair.peers.size()) };
     LwipTcpTransport node;
-    EXPECT_CODE(node.init(cluster0, LwipTcpHooks {}, ByteSpan(storage.data(), storage.size())), ErrorCode::InvalidArgument);          // no hooks
+    EXPECT_CODE(node.init(cluster0, LwipTcpHooks {}, ByteSpan(storage.data(), storage.size())), ErrorCode::InvalidArgument); // no hooks
     EXPECT_CODE(node.init(cluster0, LwipTcpHooks { stack_poll, clock_ms, nullptr }, ByteSpan(storage.data(), 100)), ErrorCode::BufferTooSmall);
     EXPECT_CODE(node.init(ClusterConfig { 2, ConstSpan<Peer>(pair.peers.data(), pair.peers.size()) }, LwipTcpHooks { stack_poll, clock_ms, nullptr },
-        ByteSpan(storage.data(), storage.size())), ErrorCode::InvalidArgument);
+                    ByteSpan(storage.data(), storage.size())),
+        ErrorCode::InvalidArgument);
 
     // The other node never starts: the listener times out, the connecting node keeps retrying until its timeout.
     EXPECT_CODE(pair.nodes[0]->connect(150), ErrorCode::Timeout);
@@ -250,7 +251,7 @@ void test_connect_failures()
     };
     EXPECT_CODE(large.connect(1000), ErrorCode::ProtocolError); // sees node 0's hello with another node count
     g_background = nullptr;
-    EXPECT_OK(small_status);            // node 0 turns the stranger away and keeps listening
+    EXPECT_OK(small_status); // node 0 turns the stranger away and keeps listening
     EXPECT_TRUE(!small.connected(1));
     small.close();
 }
@@ -300,7 +301,8 @@ void test_protocol_over_lwip_matches_single_device()
         devices.push_back(std::make_unique<Device>(built));
         auto& device = *devices.back();
         EXPECT_OK(device.runtime.init(edgeist::ModelView { ConstByteSpan(built.model.data(), built.model.size()),
-                ConstByteSpan(built.trainable.data(), built.trainable.size()) }, device.storage, device.arena, config, table[i]));
+                                          ConstByteSpan(built.trainable.data(), built.trainable.size()) },
+            device.storage, device.arena, config, table[i]));
         const ByteSpan image(device.sram.data(), device.sram.size());
         if (i == 0) {
             EXPECT_OK(coordinator.init(*mesh.nodes[0], device.runtime, image, node_config, device.arena));

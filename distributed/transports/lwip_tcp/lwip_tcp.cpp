@@ -11,137 +11,137 @@ namespace edgeist::distributed {
 
 namespace {
 
-using Link = LwipTcpTransport::Link;
-using Pending = LwipTcpTransport::Pending;
-using LinkState = LwipTcpTransport::LinkState;
+    using Link = LwipTcpTransport::Link;
+    using Pending = LwipTcpTransport::Pending;
+    using LinkState = LwipTcpTransport::LinkState;
 
-constexpr std::uint32_t kHelloTimeoutMs = 2000;
+    constexpr std::uint32_t kHelloTimeoutMs = 2000;
 
-// Wrap-safe "a is at or after b" for 32-bit millisecond clocks.
-[[nodiscard]] auto reached(std::uint32_t now, std::uint32_t deadline) noexcept -> bool
-{
-    return static_cast<std::int32_t>(now - deadline) >= 0;
-}
-
-[[nodiscard]] auto to_ip(const Endpoint& endpoint) noexcept -> ip_addr_t
-{
-    ip_addr_t address;
-    IP_ADDR4(&address, endpoint.ipv4[0], endpoint.ipv4[1], endpoint.ipv4[2], endpoint.ipv4[3]);
-    return address;
-}
-
-// Appends a pbuf chain to the ring. False if it does not fit.
-[[nodiscard]] auto store(Link& link, const pbuf* chain) noexcept -> bool
-{
-    if (chain->tot_len > link.capacity - link.used) {
-        return false;
+    // Wrap-safe "a is at or after b" for 32-bit millisecond clocks.
+    [[nodiscard]] auto reached(std::uint32_t now, std::uint32_t deadline) noexcept -> bool
+    {
+        return static_cast<std::int32_t>(now - deadline) >= 0;
     }
-    for (const pbuf* part = chain; part != nullptr; part = part->next) {
-        const auto* source = static_cast<const std::byte*>(part->payload);
-        std::size_t left = part->len;
-        while (left > 0U) {
-            const std::size_t tail = (link.head + link.used) % link.capacity;
-            const std::size_t run = std::min(left, link.capacity - tail);
-            std::memcpy(link.ring + tail, source, run);
-            source += run;
-            left -= run;
-            link.used += run;
-        }
+
+    [[nodiscard]] auto to_ip(const Endpoint& endpoint) noexcept -> ip_addr_t
+    {
+        ip_addr_t address;
+        IP_ADDR4(&address, endpoint.ipv4[0], endpoint.ipv4[1], endpoint.ipv4[2], endpoint.ipv4[3]);
+        return address;
     }
-    return true;
-}
 
-auto detach(tcp_pcb* pcb) noexcept -> void
-{
-    tcp_arg(pcb, nullptr);
-    tcp_recv(pcb, nullptr);
-    tcp_err(pcb, nullptr);
-    tcp_sent(pcb, nullptr);
-}
-
-// --- lwIP callbacks. They only record what happened; the transport acts on it later. ---
-
-err_t on_link_recv(void* arg, tcp_pcb* pcb, pbuf* data, err_t error)
-{
-    auto* link = static_cast<Link*>(arg);
-    if (link == nullptr) {
-        if (data != nullptr) {
-            pbuf_free(data);
+    // Appends a pbuf chain to the ring. False if it does not fit.
+    [[nodiscard]] auto store(Link& link, const pbuf* chain) noexcept -> bool
+    {
+        if (chain->tot_len > link.capacity - link.used) {
+            return false;
         }
+        for (const pbuf* part = chain; part != nullptr; part = part->next) {
+            const auto* source = static_cast<const std::byte*>(part->payload);
+            std::size_t left = part->len;
+            while (left > 0U) {
+                const std::size_t tail = (link.head + link.used) % link.capacity;
+                const std::size_t run = std::min(left, link.capacity - tail);
+                std::memcpy(link.ring + tail, source, run);
+                source += run;
+                left -= run;
+                link.used += run;
+            }
+        }
+        return true;
+    }
+
+    auto detach(tcp_pcb* pcb) noexcept -> void
+    {
+        tcp_arg(pcb, nullptr);
+        tcp_recv(pcb, nullptr);
+        tcp_err(pcb, nullptr);
+        tcp_sent(pcb, nullptr);
+    }
+
+    // --- lwIP callbacks. They only record what happened; the transport acts on it later. ---
+
+    err_t on_link_recv(void* arg, tcp_pcb* pcb, pbuf* data, err_t error)
+    {
+        auto* link = static_cast<Link*>(arg);
+        if (link == nullptr) {
+            if (data != nullptr) {
+                pbuf_free(data);
+            }
+            return ERR_OK;
+        }
+        if (data == nullptr || error != ERR_OK) {
+            // The peer closed the connection (or lwIP reports a receive error).
+            if (data != nullptr) {
+                pbuf_free(data);
+            }
+            link->failed = true;
+            return ERR_OK;
+        }
+        if (!store(*link, data)) {
+            return ERR_MEM; // lwIP keeps the data and offers it again; the window stays closed meanwhile
+        }
+        pbuf_free(data);
+        LWIP_UNUSED_ARG(pcb);
         return ERR_OK;
     }
-    if (data == nullptr || error != ERR_OK) {
-        // The peer closed the connection (or lwIP reports a receive error).
-        if (data != nullptr) {
-            pbuf_free(data);
+
+    void on_link_error(void* arg, err_t error)
+    {
+        // lwIP has already freed the pcb.
+        auto* link = static_cast<Link*>(arg);
+        if (link != nullptr) {
+            link->pcb = nullptr;
+            link->failed = true;
         }
-        link->failed = true;
+        LWIP_UNUSED_ARG(error);
+    }
+
+    err_t on_connected(void* arg, tcp_pcb* pcb, err_t error)
+    {
+        auto* link = static_cast<Link*>(arg);
+        if (link != nullptr && error == ERR_OK && link->state == LinkState::Connecting) {
+            link->state = LinkState::AwaitHello;
+        }
+        LWIP_UNUSED_ARG(pcb);
         return ERR_OK;
     }
-    if (!store(*link, data)) {
-        return ERR_MEM; // lwIP keeps the data and offers it again; the window stays closed meanwhile
-    }
-    pbuf_free(data);
-    LWIP_UNUSED_ARG(pcb);
-    return ERR_OK;
-}
 
-void on_link_error(void* arg, err_t error)
-{
-    // lwIP has already freed the pcb.
-    auto* link = static_cast<Link*>(arg);
-    if (link != nullptr) {
-        link->pcb = nullptr;
-        link->failed = true;
-    }
-    LWIP_UNUSED_ARG(error);
-}
-
-err_t on_connected(void* arg, tcp_pcb* pcb, err_t error)
-{
-    auto* link = static_cast<Link*>(arg);
-    if (link != nullptr && error == ERR_OK && link->state == LinkState::Connecting) {
-        link->state = LinkState::AwaitHello;
-    }
-    LWIP_UNUSED_ARG(pcb);
-    return ERR_OK;
-}
-
-err_t on_pending_recv(void* arg, tcp_pcb* pcb, pbuf* data, err_t error)
-{
-    auto* pending = static_cast<Pending*>(arg);
-    if (pending == nullptr || data == nullptr || error != ERR_OK) {
-        if (data != nullptr) {
-            pbuf_free(data);
+    err_t on_pending_recv(void* arg, tcp_pcb* pcb, pbuf* data, err_t error)
+    {
+        auto* pending = static_cast<Pending*>(arg);
+        if (pending == nullptr || data == nullptr || error != ERR_OK) {
+            if (data != nullptr) {
+                pbuf_free(data);
+            }
+            if (pending != nullptr) {
+                pending->failed = true;
+            }
+            return ERR_OK;
         }
+        // A node sends nothing but its hello until it has seen ours.
+        if (data->tot_len > pending->hello.size() - pending->received) {
+            pbuf_free(data);
+            pending->failed = true;
+            return ERR_OK;
+        }
+        const auto length = data->tot_len;
+        (void)pbuf_copy_partial(data, pending->hello.data() + pending->received, length, 0);
+        pending->received += length;
+        tcp_recved(pcb, length);
+        pbuf_free(data);
+        return ERR_OK;
+    }
+
+    void on_pending_error(void* arg, err_t error)
+    {
+        auto* pending = static_cast<Pending*>(arg);
         if (pending != nullptr) {
+            pending->pcb = nullptr;
             pending->failed = true;
         }
-        return ERR_OK;
+        LWIP_UNUSED_ARG(error);
     }
-    // A node sends nothing but its hello until it has seen ours.
-    if (data->tot_len > pending->hello.size() - pending->received) {
-        pbuf_free(data);
-        pending->failed = true;
-        return ERR_OK;
-    }
-    const auto length = data->tot_len;
-    (void)pbuf_copy_partial(data, pending->hello.data() + pending->received, length, 0);
-    pending->received += length;
-    tcp_recved(pcb, length);
-    pbuf_free(data);
-    return ERR_OK;
-}
-
-void on_pending_error(void* arg, err_t error)
-{
-    auto* pending = static_cast<Pending*>(arg);
-    if (pending != nullptr) {
-        pending->pcb = nullptr;
-        pending->failed = true;
-    }
-    LWIP_UNUSED_ARG(error);
-}
 
 } // namespace
 

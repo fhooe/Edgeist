@@ -25,8 +25,8 @@ void test_region_validation()
     EXPECT_TRUE(!region_valid(kH563, 0x081D1000U, 0x20000U)); // not on a sector boundary
     EXPECT_TRUE(!region_valid(kH563, 0x081D0000U, 0x1F000U)); // length not a multiple of a sector
     EXPECT_TRUE(!region_valid(kH563, 0x081F0000U, 0x20000U)); // runs past the end of bank 2
-    EXPECT_TRUE(!region_valid(kH563, 0x07FFE000U, 0x2000U));  // below the flash
-    EXPECT_TRUE(!region_valid(kH563, 0xFFFFE000U, 0x4000U));  // address arithmetic must not wrap
+    EXPECT_TRUE(!region_valid(kH563, 0x07FFE000U, 0x2000U)); // below the flash
+    EXPECT_TRUE(!region_valid(kH563, 0xFFFFE000U, 0x4000U)); // address arithmetic must not wrap
 }
 
 void test_erase_planning()

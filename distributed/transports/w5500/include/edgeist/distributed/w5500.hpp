@@ -55,8 +55,8 @@ struct W5500Hooks {
 };
 
 struct W5500Options {
-    std::uint32_t send_timeout_ms { 5000 };   // how long send() waits for space in the chip's TX buffer
-    std::uint32_t retry_interval_ms { 250 };  // pause between connection attempts to a peer that is not listening yet
+    std::uint32_t send_timeout_ms { 5000 }; // how long send() waits for space in the chip's TX buffer
+    std::uint32_t retry_interval_ms { 250 }; // pause between connection attempts to a peer that is not listening yet
 };
 
 // Eight hardware sockets, one per peer.
@@ -89,7 +89,11 @@ public:
 private:
     static constexpr std::uint8_t kNoSocket = 0xFF;
     static constexpr std::size_t kSockets = 8;
-    enum class SocketState : std::uint8_t { Closed, Listening, Connecting, AwaitHello, Up };
+    enum class SocketState : std::uint8_t { Closed,
+        Listening,
+        Connecting,
+        AwaitHello,
+        Up };
 
     [[nodiscard]] auto now() const noexcept -> std::uint32_t { return hooks_.now_ms(hooks_.context); }
     [[nodiscard]] auto open_listener(std::uint8_t sn) noexcept -> Status;
@@ -100,9 +104,9 @@ private:
     auto lose(NodeIndex peer) noexcept -> void;
 
     std::array<Endpoint, kMaxNodes> endpoints_ {};
-    std::array<std::uint8_t, kMaxNodes> socket_of_ {};    // hardware socket of each connected peer
+    std::array<std::uint8_t, kMaxNodes> socket_of_ {}; // hardware socket of each connected peer
     std::array<SocketState, kSockets> state_ {};
-    std::array<NodeIndex, kSockets> target_ {};           // outgoing sockets: the peer being connected to
+    std::array<NodeIndex, kSockets> target_ {}; // outgoing sockets: the peer being connected to
     std::array<std::uint32_t, kSockets> retry_at_ms_ {};
     std::array<bool, kSockets> wait_retry_ {};
     std::array<bool, kMaxNodes> lost_unreported_ {};

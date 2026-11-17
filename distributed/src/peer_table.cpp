@@ -4,26 +4,26 @@ namespace edgeist::distributed {
 
 namespace {
 
-[[nodiscard]] auto is_space(char c) noexcept -> bool
-{
-    return c == ' ' || c == '\t' || c == '\r';
-}
-
-// Reads a decimal number of at most `max_value`. Returns false if there is no digit or the value is too large.
-[[nodiscard]] auto read_number(ConstSpan<char> text, std::size_t& at, std::uint32_t max_value, std::uint32_t& value) noexcept -> bool
-{
-    const auto start = at;
-    std::uint32_t result = 0;
-    while (at < text.size() && text[at] >= '0' && text[at] <= '9') {
-        result = result * 10U + static_cast<std::uint32_t>(text[at] - '0');
-        if (result > max_value) {
-            return false;
-        }
-        ++at;
+    [[nodiscard]] auto is_space(char c) noexcept -> bool
+    {
+        return c == ' ' || c == '\t' || c == '\r';
     }
-    value = result;
-    return at != start;
-}
+
+    // Reads a decimal number of at most `max_value`. Returns false if there is no digit or the value is too large.
+    [[nodiscard]] auto read_number(ConstSpan<char> text, std::size_t& at, std::uint32_t max_value, std::uint32_t& value) noexcept -> bool
+    {
+        const auto start = at;
+        std::uint32_t result = 0;
+        while (at < text.size() && text[at] >= '0' && text[at] <= '9') {
+            result = result * 10U + static_cast<std::uint32_t>(text[at] - '0');
+            if (result > max_value) {
+                return false;
+            }
+            ++at;
+        }
+        value = result;
+        return at != start;
+    }
 
 } // namespace
 

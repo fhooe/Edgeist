@@ -10,30 +10,30 @@ namespace edgeist::platform::stm32h5 {
 
 namespace {
 
-volatile std::uint32_t g_ecc_errors = 0;
+    volatile std::uint32_t g_ecc_errors = 0;
 
-[[nodiscard]] auto device_layout() noexcept -> FlashLayout
-{
-    // FLASH_BANK_SIZE reads the flash size register of the chip, so this is not a constant expression.
-    return FlashLayout { FLASH_BASE, FLASH_BANK_SIZE, FLASH_SECTOR_SIZE, FLASH_SECTOR_NB };
-}
-
-// With the SWAP_BANK option bit set, bank 2 is mapped at the lower addresses.
-[[nodiscard]] auto hal_bank(bool second_bank) noexcept -> std::uint32_t
-{
-    const bool swapped = READ_BIT(FLASH->OPTSR_CUR, FLASH_OPTSR_SWAP_BANK) != 0U;
-    return (second_bank != swapped) ? FLASH_BANK_2 : FLASH_BANK_1;
-}
-
-// Flash is read through the instruction cache as well; drop what it holds for the area just changed.
-auto invalidate_cache() noexcept -> void
-{
-#if defined(HAL_ICACHE_MODULE_ENABLED)
-    if (HAL_ICACHE_IsEnabled() != 0U) {
-        (void)HAL_ICACHE_Invalidate();
+    [[nodiscard]] auto device_layout() noexcept -> FlashLayout
+    {
+        // FLASH_BANK_SIZE reads the flash size register of the chip, so this is not a constant expression.
+        return FlashLayout { FLASH_BASE, FLASH_BANK_SIZE, FLASH_SECTOR_SIZE, FLASH_SECTOR_NB };
     }
+
+    // With the SWAP_BANK option bit set, bank 2 is mapped at the lower addresses.
+    [[nodiscard]] auto hal_bank(bool second_bank) noexcept -> std::uint32_t
+    {
+        const bool swapped = READ_BIT(FLASH->OPTSR_CUR, FLASH_OPTSR_SWAP_BANK) != 0U;
+        return (second_bank != swapped) ? FLASH_BANK_2 : FLASH_BANK_1;
+    }
+
+    // Flash is read through the instruction cache as well; drop what it holds for the area just changed.
+    auto invalidate_cache() noexcept -> void
+    {
+#if defined(HAL_ICACHE_MODULE_ENABLED)
+        if (HAL_ICACHE_IsEnabled() != 0U) {
+            (void)HAL_ICACHE_Invalidate();
+        }
 #endif
-}
+    }
 
 } // namespace
 

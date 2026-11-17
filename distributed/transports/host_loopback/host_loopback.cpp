@@ -7,12 +7,12 @@ namespace edgeist::distributed {
 
 namespace {
 
-using Clock = std::chrono::steady_clock;
+    using Clock = std::chrono::steady_clock;
 
-[[nodiscard]] auto deadline_after(std::uint32_t timeout_ms) noexcept -> Clock::time_point
-{
-    return Clock::now() + std::chrono::milliseconds(timeout_ms);
-}
+    [[nodiscard]] auto deadline_after(std::uint32_t timeout_ms) noexcept -> Clock::time_point
+    {
+        return Clock::now() + std::chrono::milliseconds(timeout_ms);
+    }
 
 } // namespace
 

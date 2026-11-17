@@ -160,16 +160,16 @@ auto get_f32_array(const std::byte* p, Span<float> values) noexcept -> void
 
 namespace {
 
-auto write_header(std::byte* out, const FrameHeader& header) noexcept -> void
-{
-    put_u32(out, kFrameMagic);
-    out[4] = static_cast<std::byte>(kProtocolVersion);
-    out[5] = static_cast<std::byte>(header.type);
-    out[6] = static_cast<std::byte>(header.sender);
-    out[7] = std::byte { 0 };
-    put_u32(out + 8, header.sequence);
-    put_u32(out + 12, header.payload_bytes);
-}
+    auto write_header(std::byte* out, const FrameHeader& header) noexcept -> void
+    {
+        put_u32(out, kFrameMagic);
+        out[4] = static_cast<std::byte>(kProtocolVersion);
+        out[5] = static_cast<std::byte>(header.type);
+        out[6] = static_cast<std::byte>(header.sender);
+        out[7] = std::byte { 0 };
+        put_u32(out + 8, header.sequence);
+        put_u32(out + 12, header.payload_bytes);
+    }
 
 } // namespace
 

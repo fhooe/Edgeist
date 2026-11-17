@@ -279,7 +279,8 @@ void test_partition_config_is_validated()
     edgeist::SramStorage storage { edgeist::ByteSpan(trainable.data(), trainable.size()) };
     edgeist::ModelRuntime runtime;
     EXPECT_CODE(runtime.init(edgeist::ModelView { edgeist::ConstByteSpan(built.model.data(), built.model.size()),
-            edgeist::ConstByteSpan(built.trainable.data(), built.trainable.size()) }, storage, arena, edgeist::TrainingConfig {}, PartitionConfig { 5, 3 }),
+                                 edgeist::ConstByteSpan(built.trainable.data(), built.trainable.size()) },
+                    storage, arena, edgeist::TrainingConfig {}, PartitionConfig { 5, 3 }),
         ErrorCode::InvalidArgument);
 
     // Parameter blocks of a range: layer 2 (Linear 8->6) owns weights and bias, layer 3 (ReLU) nothing.

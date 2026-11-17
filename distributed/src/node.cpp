@@ -8,86 +8,86 @@ namespace edgeist::distributed {
 
 namespace {
 
-constexpr std::size_t kMinChunkBytes = 256;
-constexpr std::size_t kFloatBytes = sizeof(float);
+    constexpr std::size_t kMinChunkBytes = 256;
+    constexpr std::size_t kFloatBytes = sizeof(float);
 
-struct BufferPlan {
-    std::size_t frame_bytes { 0 };
-    std::size_t chunk_bytes { 0 };
-    std::size_t in_elements { 0 };
-    std::size_t out_elements { 0 };
-    std::size_t target_elements { 0 };
-};
+    struct BufferPlan {
+        std::size_t frame_bytes { 0 };
+        std::size_t chunk_bytes { 0 };
+        std::size_t in_elements { 0 };
+        std::size_t out_elements { 0 };
+        std::size_t target_elements { 0 };
+    };
 
-[[nodiscard]] auto resolve_table(const ModelInfo& info, ConstSpan<PartitionConfig> partitions,
-    std::array<PartitionRange, kMaxNodes>& ranges) noexcept -> Status
-{
-    if (partitions.data() == nullptr || partitions.empty() || partitions.size() > kMaxNodes) {
-        return make_status(ErrorCode::InvalidArgument, "partition table needs one entry per node (1 to 16 nodes)");
-    }
-    std::size_t expected_first = 0;
-    for (std::size_t i = 0; i < partitions.size(); ++i) {
-        EDGEIST_RETURN_IF_ERROR(resolve_partition(info, partitions[i], ranges[i]));
-        if (ranges[i].first != expected_first) {
-            return make_status(ErrorCode::InvalidArgument, "partitions must be contiguous and start at layer 0");
+    [[nodiscard]] auto resolve_table(const ModelInfo& info, ConstSpan<PartitionConfig> partitions,
+        std::array<PartitionRange, kMaxNodes>& ranges) noexcept -> Status
+    {
+        if (partitions.data() == nullptr || partitions.empty() || partitions.size() > kMaxNodes) {
+            return make_status(ErrorCode::InvalidArgument, "partition table needs one entry per node (1 to 16 nodes)");
         }
-        expected_first = ranges[i].last;
+        std::size_t expected_first = 0;
+        for (std::size_t i = 0; i < partitions.size(); ++i) {
+            EDGEIST_RETURN_IF_ERROR(resolve_partition(info, partitions[i], ranges[i]));
+            if (ranges[i].first != expected_first) {
+                return make_status(ErrorCode::InvalidArgument, "partitions must be contiguous and start at layer 0");
+            }
+            expected_first = ranges[i].last;
+        }
+        if (!ranges[partitions.size() - 1U].owns_last_layer) {
+            return make_status(ErrorCode::InvalidArgument, "the last partition must end at the last layer of the model");
+        }
+        return Status::success();
     }
-    if (!ranges[partitions.size() - 1U].owns_last_layer) {
-        return make_status(ErrorCode::InvalidArgument, "the last partition must end at the last layer of the model");
+
+    // Largest payload node `node` ever sends or receives, apart from weight chunks.
+    [[nodiscard]] auto payload_capacity(const std::array<PartitionRange, kMaxNodes>& ranges, std::size_t count, std::size_t node) noexcept -> std::size_t
+    {
+        const auto widest = std::max(ranges[node].input_elements, ranges[node].output_elements);
+        const auto target_elements = ranges[count - 1U].output_elements;
+        return std::max({
+            kTrainFixedBytes + kFloatBytes * (widest + target_elements),
+            kBackwardFixedBytes + kFloatBytes * widest,
+            kInferenceFixedBytes + kFloatBytes * std::max(widest, target_elements),
+            kTrainableFixedBytes + kMinChunkBytes,
+            kStartSessionBytes,
+        });
     }
-    return Status::success();
-}
 
-// Largest payload node `node` ever sends or receives, apart from weight chunks.
-[[nodiscard]] auto payload_capacity(const std::array<PartitionRange, kMaxNodes>& ranges, std::size_t count, std::size_t node) noexcept -> std::size_t
-{
-    const auto widest = std::max(ranges[node].input_elements, ranges[node].output_elements);
-    const auto target_elements = ranges[count - 1U].output_elements;
-    return std::max({
-        kTrainFixedBytes + kFloatBytes * (widest + target_elements),
-        kBackwardFixedBytes + kFloatBytes * widest,
-        kInferenceFixedBytes + kFloatBytes * std::max(widest, target_elements),
-        kTrainableFixedBytes + kMinChunkBytes,
-        kStartSessionBytes,
-    });
-}
-
-[[nodiscard]] auto plan_buffers(const std::array<PartitionRange, kMaxNodes>& ranges, std::size_t count, NodeIndex self) noexcept -> BufferPlan
-{
-    BufferPlan plan;
-    plan.in_elements = ranges[self].input_elements;
-    plan.out_elements = ranges[self].output_elements;
-    plan.target_elements = ranges[count - 1U].output_elements;
-    const auto payload = payload_capacity(ranges, count, self);
-    plan.frame_bytes = kFrameHeaderBytes + payload;
-    // A weight chunk must fit the frame buffer of every node, and all nodes must agree
-    // on its size without negotiating: the smallest buffer in the cluster decides.
-    std::size_t smallest = payload;
-    for (std::size_t node = 0; node < count; ++node) {
-        smallest = std::min(smallest, payload_capacity(ranges, count, node));
+    [[nodiscard]] auto plan_buffers(const std::array<PartitionRange, kMaxNodes>& ranges, std::size_t count, NodeIndex self) noexcept -> BufferPlan
+    {
+        BufferPlan plan;
+        plan.in_elements = ranges[self].input_elements;
+        plan.out_elements = ranges[self].output_elements;
+        plan.target_elements = ranges[count - 1U].output_elements;
+        const auto payload = payload_capacity(ranges, count, self);
+        plan.frame_bytes = kFrameHeaderBytes + payload;
+        // A weight chunk must fit the frame buffer of every node, and all nodes must agree
+        // on its size without negotiating: the smallest buffer in the cluster decides.
+        std::size_t smallest = payload;
+        for (std::size_t node = 0; node < count; ++node) {
+            smallest = std::min(smallest, payload_capacity(ranges, count, node));
+        }
+        plan.chunk_bytes = smallest - kTrainableFixedBytes;
+        return plan;
     }
-    plan.chunk_bytes = smallest - kTrainableFixedBytes;
-    return plan;
-}
 
-[[nodiscard]] auto error_code_from_wire(std::uint32_t value) noexcept -> ErrorCode
-{
-    if (value == 0U || value > static_cast<std::uint32_t>(ErrorCode::ChecksumMismatch)) {
-        return ErrorCode::ProtocolError;
+    [[nodiscard]] auto error_code_from_wire(std::uint32_t value) noexcept -> ErrorCode
+    {
+        if (value == 0U || value > static_cast<std::uint32_t>(ErrorCode::ChecksumMismatch)) {
+            return ErrorCode::ProtocolError;
+        }
+        return static_cast<ErrorCode>(value);
     }
-    return static_cast<ErrorCode>(value);
-}
 
-[[nodiscard]] auto as_const(ByteSpan bytes) noexcept -> ConstByteSpan
-{
-    return ConstByteSpan(bytes.data(), bytes.size());
-}
+    [[nodiscard]] auto as_const(ByteSpan bytes) noexcept -> ConstByteSpan
+    {
+        return ConstByteSpan(bytes.data(), bytes.size());
+    }
 
-[[nodiscard]] auto as_const(Span<float> values) noexcept -> ConstSpan<float>
-{
-    return ConstSpan<float>(values.data(), values.size());
-}
+    [[nodiscard]] auto as_const(Span<float> values) noexcept -> ConstSpan<float>
+    {
+        return ConstSpan<float>(values.data(), values.size());
+    }
 
 } // namespace
 

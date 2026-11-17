@@ -52,10 +52,10 @@ struct NodeConfig {
 struct NodeStats {
     std::uint32_t frames_sent { 0 };
     std::uint32_t frames_received { 0 };
-    std::uint32_t errors_reported { 0 };  // Error frames this node sent
-    std::uint32_t remote_errors { 0 };    // Error frames this node received
+    std::uint32_t errors_reported { 0 }; // Error frames this node sent
+    std::uint32_t remote_errors { 0 }; // Error frames this node received
     NodeIndex last_error_origin { kNoNode }; // node named by the last Error frame received
-    Status last_request_error {};         // worker: why it last answered a request with Error
+    Status last_request_error {}; // worker: why it last answered a request with Error
 };
 
 class Node {
