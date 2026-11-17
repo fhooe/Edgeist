@@ -81,7 +81,8 @@ behavioural reference only; nothing is copied from their hot paths.
    activations flow node 0 → 1 → … → N-1, gradients flow back. Node 0 is the
    coordinator; control messages are sent by node 0 to every worker.
 8. **Connection roles**: for every pair the lower node index listens and the
-   higher one connects, then identifies itself with a `Hello` frame. This
+   higher one connects; both sides then exchange an 8-byte hello (magic, node
+   index, node count, protocol version). This
    replaces the parity-based `ServerOrClient` scheme.
 9. **Dropout stays bit-identical when distributed**: the dropout RNG state
    travels with the activations, so the masks equal the single-device run.
@@ -92,6 +93,27 @@ behavioural reference only; nothing is copied from their hot paths.
 11. **UART console**: the vendored HAL subset at `ee2dd89` had no UART module.
     `stm32h5xx_hal_uart*.{c,h}` of the same HAL release are added so the BSP
     COM port (ST-LINK VCP, USART3) can carry `printf`.
+12. **Floats on the wire, encoded weights in the image.** Activations,
+    gradients and targets are sent as little-endian `float32` for every model
+    encoding; weight synchronisation moves the raw bytes of the trainable image.
+13. **"Coordinated commit" is a two-phase commit with one commit point**: the
+    coordinator's own `CheckpointManager::finalize()`. Before it, any failure
+    aborts on all nodes; after it, a node that missed `Commit` is rolled forward
+    by the next `start_session()`. Nodes whose committed generations differ for
+    any other reason are repaired from the node with the newest generation.
+14. **A failed micro-batch never changes weights.** Weights only change in
+    `apply_updates()`. If that step fails on some node, the following `abort()`
+    always reloads the last committed checkpoint on every node, because the
+    nodes may otherwise disagree. Optimizer state is RAM-only (as on a single
+    device) and is not rolled back.
+15. **Workers never halt on an error** (the old firmware entered `while(1);`).
+    A failed request is answered with an `Error` frame that names the node where
+    the failure originated; losing a chain neighbour does not end a worker's
+    serve loop, so the coordinator can still abort or end the session.
+16. **Per-request sequence numbers** chosen by the coordinator are echoed by
+    every reply; a worker refuses a number that does not increase. This makes
+    replays and late replies detectable without a retransmission layer (the
+    transport is reliable and ordered by contract).
 
 ## 4. Test strategy
 

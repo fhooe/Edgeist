@@ -72,6 +72,8 @@ public:
     auto set_dropout_rng_state(std::uint32_t state) noexcept -> void { rng_state_ = state; }
 
     [[nodiscard]] auto stats() const noexcept -> const RuntimeStats& { return stats_; }
+    [[nodiscard]] auto model_view() const noexcept -> const ModelView& { return view_; }
+    [[nodiscard]] auto training_config() const noexcept -> const TrainingConfig& { return config_; }
     [[nodiscard]] auto memory_report() const noexcept -> const MemoryReport& { return stats_.memory; }
 
 private:

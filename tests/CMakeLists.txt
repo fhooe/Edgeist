@@ -40,3 +40,4 @@ add_test(NAME edgeist_python_golden_model COMMAND ${Python3_EXECUTABLE} ${PROJEC
 edgeist_add_test(edgeist_loss_tests test_losses.cpp)
 edgeist_add_test(edgeist_checkpoint_tests test_checkpoint.cpp)
 edgeist_add_test(edgeist_partition_tests test_partition.cpp)
+edgeist_add_test(edgeist_distributed_tests test_distributed.cpp LIBS edgeist::distributed edgeist::transport_host_loopback)

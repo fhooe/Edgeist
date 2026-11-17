@@ -17,7 +17,16 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(EdgeistCompilerOptions)
 
+# Host builds get the host transports, examples and tests; a cross build (CMAKE_SYSTEM_NAME
+# "Generic", see cmake/toolchains) gets the chip-independent libraries and the board firmware.
+if(CMAKE_CROSSCOMPILING)
+    set(EDGEIST_HOST_BUILD OFF)
+else()
+    set(EDGEIST_HOST_BUILD ON)
+endif()
+
 add_subdirectory(runtime)
+add_subdirectory(distributed)
 
 if(EDGEIST_BUILD_EXAMPLES)
     add_subdirectory(examples/desktop)
