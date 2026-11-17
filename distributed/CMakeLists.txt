@@ -40,3 +40,26 @@ function(edgeist_add_lwip_tcp_transport target lwip_target)
     target_link_libraries(${target} PUBLIC edgeist::distributed PRIVATE ${lwip_target})
     edgeist_apply_common_options(${target})
 endfunction()
+
+# w5500 (WIZnet W5500 over SPI, the network interface of the pre-v2 boards). The WIZnet
+# ioLibrary in third_party/ is third-party code: built without the Edgeist warning flags.
+# Nothing in this repository links the library into a program: it is compiled in every
+# build (host and firmware) so that it cannot rot, and is used by boards with a W5500.
+# The WIZnet library defines C functions named socket(), connect(), close(), ...; do not
+# link it into a host program that also uses the operating system's sockets.
+if(CMAKE_C_COMPILER_LOADED AND NOT MSVC)
+    set(_wiznet ${PROJECT_SOURCE_DIR}/third_party/wiznet_iolibrary/Ethernet)
+    add_library(edgeist_wiznet_iolibrary STATIC
+        ${_wiznet}/src/socket.c
+        ${_wiznet}/src/w5500.c
+        ${_wiznet}/src/wizchip_conf.c
+    )
+    target_include_directories(edgeist_wiznet_iolibrary SYSTEM PUBLIC ${_wiznet}/inc)
+    target_compile_options(edgeist_wiznet_iolibrary PRIVATE -w)
+
+    add_library(edgeist_transport_w5500 STATIC transports/w5500/w5500.cpp)
+    add_library(edgeist::transport_w5500 ALIAS edgeist_transport_w5500)
+    target_include_directories(edgeist_transport_w5500 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/transports/w5500/include)
+    target_link_libraries(edgeist_transport_w5500 PUBLIC edgeist::distributed PRIVATE edgeist_wiznet_iolibrary)
+    edgeist_apply_common_options(edgeist_transport_w5500)
+endif()
