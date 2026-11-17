@@ -260,6 +260,30 @@ inline void append_floats(std::vector<std::byte>& bytes, const std::vector<float
     bytes.insert(bytes.end(), raw, raw + values.size() * sizeof(float));
 }
 
+// Scale that represents exact_params() values (multiples of 1/64) exactly in int8.
+inline constexpr float kTestParamScale = 1.0F / 64.0F;
+
+// Appends parameters in the requested NMCF encoding. exact_params() values are exactly
+// representable as fp16 and, with kTestParamScale, as int8.
+inline void append_params(std::vector<std::byte>& bytes, const std::vector<float>& values, edgeist::DataEncodingId encoding)
+{
+    switch (encoding) {
+    case edgeist::DataEncodingId::Float16:
+        for (const float value : values) {
+            append_struct(bytes, edgeist::float32_to_float16_bits(value));
+        }
+        break;
+    case edgeist::DataEncodingId::Int8:
+        for (const float value : values) {
+            append_struct(bytes, edgeist::quantize_int8(value, kTestParamScale));
+        }
+        break;
+    default:
+        append_floats(bytes, values);
+        break;
+    }
+}
+
 inline auto floats_from_bytes(const std::vector<std::byte>& bytes) -> std::vector<float>
 {
     std::vector<float> out(bytes.size() / sizeof(float));
@@ -267,7 +291,7 @@ inline auto floats_from_bytes(const std::vector<std::byte>& bytes) -> std::vecto
     return out;
 }
 
-inline auto build_model(const std::vector<LayerSpec>& specs) -> BuiltModel
+inline auto build_model(const std::vector<LayerSpec>& specs, edgeist::DataEncodingId encoding = edgeist::DataEncodingId::Float32) -> BuiltModel
 {
     using namespace edgeist;
     BuiltModel built;
@@ -296,13 +320,13 @@ inline auto build_model(const std::vector<LayerSpec>& specs) -> BuiltModel
             h.layerNr = layer_nr;
             h.dimensionInputX = s.a;
             h.dimensionOutputX = s.b;
-            h.dataEncoding = static_cast<std::uint8_t>(DataEncodingId::Float32);
+            h.dataEncoding = static_cast<std::uint8_t>(encoding);
             h.weightsAmountTrainable = s.a * s.b;
             h.biasAmountTrainable = s.b;
             h.offsets.weightsTrainableOffset = static_cast<std::uint32_t>(built.trainable.size());
-            append_floats(built.trainable, exact_params(static_cast<std::size_t>(s.a) * s.b, seed));
+            append_params(built.trainable, exact_params(static_cast<std::size_t>(s.a) * s.b, seed), encoding);
             h.offsets.biasTrainableOffset = static_cast<std::uint32_t>(built.trainable.size());
-            append_floats(built.trainable, exact_params(s.b, seed + 1U));
+            append_params(built.trainable, exact_params(s.b, seed + 1U), encoding);
             seed += 2U;
             append_struct(body, h);
             in_elems = s.a;
@@ -327,14 +351,14 @@ inline auto build_model(const std::vector<LayerSpec>& specs) -> BuiltModel
             h.stride = { static_cast<std::uint8_t>(s.g), static_cast<std::uint8_t>(s.g) };
             h.dilation = { 1, 1 };
             h.groups = 1;
-            h.dataEncoding = static_cast<std::uint8_t>(DataEncodingId::Float32);
+            h.dataEncoding = static_cast<std::uint8_t>(encoding);
             const auto weights = static_cast<std::size_t>(s.b) * s.a * s.e * s.e;
             h.weightsAmountTrainable = static_cast<std::uint32_t>(weights);
             h.biasAmountTrainable = s.b;
             h.offsets.weightsTrainableOffset = static_cast<std::uint32_t>(built.trainable.size());
-            append_floats(built.trainable, exact_params(weights, seed));
+            append_params(built.trainable, exact_params(weights, seed), encoding);
             h.offsets.biasTrainableOffset = static_cast<std::uint32_t>(built.trainable.size());
-            append_floats(built.trainable, exact_params(s.b, seed + 1U));
+            append_params(built.trainable, exact_params(s.b, seed + 1U), encoding);
             seed += 2U;
             append_struct(body, h);
             in_elems = static_cast<std::size_t>(s.a) * s.c * s.d;
@@ -427,24 +451,97 @@ struct TrainSetup {
     float learning_rate { 0.05F };
     std::uint32_t batch { 1 };
     std::size_t samples { 4 };
+    edgeist::RuntimeMode mode { edgeist::RuntimeMode::FullTraining };
+    std::uint32_t frozen_prefix_layers { 0 };
+    edgeist::DataEncodingId encoding { edgeist::DataEncodingId::Float32 };
 };
 
 inline auto make_training_config(const TrainSetup& setup) -> edgeist::TrainingConfig
 {
     edgeist::TrainingConfig config;
-    config.mode = edgeist::RuntimeMode::FullTraining;
+    config.mode = setup.mode;
+    config.frozen_prefix_layers = setup.frozen_prefix_layers;
     config.optimizer = setup.optimizer;
     config.loss = setup.loss;
     config.learning_rate = setup.learning_rate;
     config.micro_batch_size = setup.batch;
+    config.inference_data_type = edgeist::data_encoding_to_numeric_type(setup.encoding);
+    config.training_data_type = config.inference_data_type;
+    config.quantization.weight_scale = kTestParamScale;
+    config.quantization.bias_scale = kTestParamScale;
     return config;
+}
+
+// Raw trainable image as float32 values, whatever the parameter encoding is.
+inline auto decode_trainable(const std::vector<std::byte>& bytes, edgeist::DataEncodingId encoding) -> std::vector<float>
+{
+    std::vector<float> out;
+    switch (encoding) {
+    case edgeist::DataEncodingId::Float16:
+        for (std::size_t i = 0; i + 1U < bytes.size(); i += 2U) {
+            std::uint16_t bits = 0;
+            std::memcpy(&bits, bytes.data() + i, sizeof(bits));
+            out.push_back(edgeist::float16_bits_to_float32(bits));
+        }
+        break;
+    case edgeist::DataEncodingId::Int8:
+        for (const auto b : bytes) {
+            out.push_back(edgeist::dequantize_int8(static_cast<std::int8_t>(b), kTestParamScale));
+        }
+        break;
+    default:
+        out = floats_from_bytes(bytes);
+        break;
+    }
+    return out;
+}
+
+// --- In-process partitions (no transport): one ModelRuntime per layer range ------
+
+struct LocalPartition {
+    std::vector<std::byte> trainable;
+    std::vector<std::byte> scratch;
+    edgeist::ScratchArena arena;
+    edgeist::SramStorage storage;
+    edgeist::ModelRuntime runtime;
+
+    LocalPartition(const BuiltModel& built, const edgeist::TrainingConfig& config, edgeist::PartitionConfig partition)
+        : trainable(built.trainable)
+        , scratch(1U << 20U)
+        , arena(edgeist::ByteSpan(scratch.data(), scratch.size()))
+        , storage(edgeist::ByteSpan(trainable.data(), trainable.size()))
+    {
+        EXPECT_OK(runtime.init(edgeist::ModelView { edgeist::ConstByteSpan(built.model.data(), built.model.size()),
+                edgeist::ConstByteSpan(built.trainable.data(), built.trainable.size()) }, storage, arena, config, partition));
+    }
+};
+
+// Partition table from the first layer of every partition, e.g. {0, 2, 4} for three partitions.
+inline auto make_partitions(const std::vector<std::uint32_t>& starts) -> std::vector<edgeist::PartitionConfig>
+{
+    std::vector<edgeist::PartitionConfig> partitions;
+    for (std::size_t i = 0; i < starts.size(); ++i) {
+        partitions.push_back(edgeist::PartitionConfig { starts[i], i + 1U < starts.size() ? starts[i + 1U] : edgeist::kPartitionEnd });
+    }
+    return partitions;
+}
+
+// Copies the parameter blocks of `range` from one trainable image into another.
+inline void copy_partition_parameters(const edgeist::ModelInfo& info, const edgeist::PartitionRange& range,
+    const std::vector<std::byte>& from, std::vector<std::byte>& to)
+{
+    std::size_t cursor = 0;
+    edgeist::ParameterBlock block;
+    while (edgeist::next_parameter_block(info, range, cursor, block)) {
+        std::memcpy(to.data() + block.offset, from.data() + block.offset, block.bytes);
+    }
 }
 
 #if EDGEIST_ENABLE_TRAINING
 inline auto run_single_device_training(const TrainSetup& setup) -> TrainResult
 {
     TrainResult result;
-    auto built = build_model(setup.spec);
+    auto built = build_model(setup.spec, setup.encoding);
     std::vector<std::byte> scratch(1U << 20U);
     edgeist::ScratchArena arena { edgeist::ByteSpan(scratch.data(), scratch.size()) };
     edgeist::SramStorage storage { edgeist::ByteSpan(built.trainable.data(), built.trainable.size()) };
@@ -466,7 +563,7 @@ inline auto run_single_device_training(const TrainSetup& setup) -> TrainResult
         }
         EXPECT_OK(runtime.apply_updates(static_cast<std::uint32_t>(count)));
     }
-    result.final_trainable = floats_from_bytes(built.trainable);
+    result.final_trainable = decode_trainable(built.trainable, setup.encoding);
     result.final_output.assign(built.output_elements, 0.0F);
     const auto probe = exact_inputs(built.input_elements, 0);
     EXPECT_OK(runtime.inference(edgeist::ConstSpan<float>(probe.data(), probe.size()),

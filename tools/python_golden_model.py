@@ -600,6 +600,37 @@ def case_softmax_ce_logits_training() -> dict[str, Iterable[float] | float]:
             "final_probabilities": softmax(logits)}
 
 
+
+# Networks for the partition / distributed equivalence tests. Splitting a network
+# across devices must not change any number, so the reference is the plain
+# single-network run; tests/test_partition.cpp and tests/test_distributed.cpp
+# split the same layers into 2 and 3 partitions.
+DIST_MLP = [("linear", 6, 8), ("relu", 8), ("linear", 8, 6), ("relu", 6), ("linear", 6, 4), ("softmax", 4)]
+DIST_CONV = [("conv2d", 1, 2, 6, 6, 3, 0, 1), ("relu", 32), ("maxpool2d", 2, 4, 4, 2, 2), ("flatten", 8),
+             ("linear", 8, 3), ("softmax", 3)]
+DIST_DROPOUT = [("linear", 6, 8), ("relu", 8), ("dropout", 8, 0.25), ("linear", 8, 6), ("relu", 6),
+                ("dropout", 6, 0.5), ("linear", 6, 4), ("softmax", 4)]
+
+
+def case_dist_mlp_sgd() -> dict[str, Iterable[float] | float]:
+    return training_case(DIST_MLP, "ce", "one_hot", "sgd", 0.05, 2, 8)
+
+
+def case_dist_mlp_adam() -> dict[str, Iterable[float] | float]:
+    return training_case(DIST_MLP, "ce", "one_hot", "adam", 0.01, 2, 8)
+
+
+def case_dist_conv_sgd() -> dict[str, Iterable[float] | float]:
+    return training_case(DIST_CONV, "ce", "one_hot", "sgd", 0.05, 2, 8)
+
+
+def case_dist_conv_adam() -> dict[str, Iterable[float] | float]:
+    return training_case(DIST_CONV, "ce", "one_hot", "adam", 0.01, 2, 8)
+
+
+def case_dist_dropout_sgd() -> dict[str, Iterable[float] | float]:
+    return training_case(DIST_DROPOUT, "ce", "one_hot", "sgd", 0.05, 2, 8, dropout=True)
+
 def case_softmax() -> dict[str, Iterable[float] | float]:
     logits = [1.0, 2.0, 3.0]
     probs = softmax(logits)
@@ -714,6 +745,11 @@ CASES = {
     "bce_binary_training": case_bce_binary_training,
     "mse_softmax_training": case_mse_softmax_training,
     "softmax_ce_logits_training": case_softmax_ce_logits_training,
+    "dist_mlp_sgd": case_dist_mlp_sgd,
+    "dist_mlp_adam": case_dist_mlp_adam,
+    "dist_conv_sgd": case_dist_conv_sgd,
+    "dist_conv_adam": case_dist_conv_adam,
+    "dist_dropout_sgd": case_dist_dropout_sgd,
 }
 
 

@@ -42,6 +42,13 @@ auto MemoryReport::to_json() const -> std::string
 
 auto MemoryPlanner::estimate(const ModelInfo& info, const TrainingConfig& config, MemoryReport& report) noexcept -> Status
 {
+    return estimate(info, config, PartitionConfig {}, report);
+}
+
+auto MemoryPlanner::estimate(const ModelInfo& info, const TrainingConfig& config, PartitionConfig partition, MemoryReport& report) noexcept -> Status
+{
+    PartitionRange range;
+    EDGEIST_RETURN_IF_ERROR(resolve_partition(info, partition, range));
     report = {};
     report.model_flash_bytes = info.model_bytes;
     report.trainable_storage_bytes = info.trainable_bytes;
@@ -56,7 +63,7 @@ auto MemoryPlanner::estimate(const ModelInfo& info, const TrainingConfig& config
     std::size_t argmax_elements = 0;
     std::size_t dropout_mask_elements = 0;
 
-    for (std::size_t i = 0; i < info.layers.size(); ++i) {
+    for (std::size_t i = range.first; i < range.last; ++i) {
         const auto& layer = info.layers[i];
         std::size_t in_elems = 0;
         std::size_t out_elems = 0;
@@ -88,9 +95,12 @@ auto MemoryPlanner::estimate(const ModelInfo& info, const TrainingConfig& config
 
     if (config.mode == RuntimeMode::LastLayerTraining) {
         gradient_parameter_elements = 0;
-        for (auto it = info.layers.rbegin(); it != info.layers.rend(); ++it) {
-            if (it->has_trainable_params()) {
-                gradient_parameter_elements = it->training_parameter_elements();
+        for (std::size_t idx = info.layers.size(); idx-- > 0;) {
+            if (info.layers[idx].has_trainable_params()) {
+                // Only the partition that owns the last parameterized layer trains it.
+                if (idx >= range.first && idx < range.last) {
+                    gradient_parameter_elements = info.layers[idx].training_parameter_elements();
+                }
                 break;
             }
         }

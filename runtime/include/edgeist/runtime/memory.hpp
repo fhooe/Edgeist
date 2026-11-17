@@ -5,6 +5,7 @@
 #include <string>
 
 #include "edgeist/runtime/model_format.hpp"
+#include "edgeist/runtime/partition.hpp"
 #include "edgeist/runtime/span.hpp"
 #include "edgeist/runtime/status.hpp"
 #include "edgeist/runtime/training_config.hpp"
@@ -74,6 +75,8 @@ struct MemoryReport {
 class MemoryPlanner {
 public:
     [[nodiscard]] static auto estimate(const ModelInfo& info, const TrainingConfig& config, MemoryReport& report) noexcept -> Status;
+    // Same for a runtime that owns only the layer range `partition` (see partition.hpp).
+    [[nodiscard]] static auto estimate(const ModelInfo& info, const TrainingConfig& config, PartitionConfig partition, MemoryReport& report) noexcept -> Status;
 };
 
 } // namespace edgeist

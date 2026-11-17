@@ -76,7 +76,7 @@ constexpr std::size_t npos = std::numeric_limits<std::size_t>::max();
     };
 }
 
-[[nodiscard]] auto mutable_tensor_subview(MutableTypedTensorView tensor, std::size_t offset, std::size_t elements) noexcept -> MutableTypedTensorView
+[[maybe_unused]] [[nodiscard]] auto mutable_tensor_subview(MutableTypedTensorView tensor, std::size_t offset, std::size_t elements) noexcept -> MutableTypedTensorView
 {
     return MutableTypedTensorView {
         tensor.bytes.subspan(typed_tensor_bytes(offset, tensor.type), typed_tensor_bytes(elements, tensor.type)),
@@ -108,8 +108,60 @@ constexpr std::size_t npos = std::numeric_limits<std::size_t>::max();
 
 } // namespace
 
+auto resolve_partition(const ModelInfo& info, PartitionConfig partition, PartitionRange& out) noexcept -> Status
+{
+    const auto layer_count = info.layers.size();
+    const std::size_t first = partition.first_layer;
+    const std::size_t last = partition.last_layer == kPartitionEnd ? layer_count : static_cast<std::size_t>(partition.last_layer);
+    if (layer_count == 0U || first >= last || last > layer_count) {
+        return make_status(ErrorCode::InvalidArgument, "partition must be a non-empty layer range inside the model");
+    }
+    out.first = first;
+    out.last = last;
+    out.whole_model = first == 0U && last == layer_count;
+    out.owns_last_layer = last == layer_count;
+    if (out.whole_model) {
+        EDGEIST_RETURN_IF_ERROR(info.input.elements(out.input_elements));
+        EDGEIST_RETURN_IF_ERROR(info.output.elements(out.output_elements));
+    } else {
+        EDGEIST_RETURN_IF_ERROR(info.layers[first].input_elements(out.input_elements));
+        EDGEIST_RETURN_IF_ERROR(info.layers[last - 1U].output_elements(out.output_elements));
+    }
+    return Status::success();
+}
+
+auto next_parameter_block(const ModelInfo& info, const PartitionRange& range, std::size_t& cursor, ParameterBlock& block) noexcept -> bool
+{
+    const auto layers_in_range = range.last - range.first;
+    while (cursor < 2U * layers_in_range) {
+        const auto layer_index = range.first + cursor / 2U;
+        const bool bias = (cursor % 2U) != 0U;
+        ++cursor;
+        if (layer_index >= info.layers.size()) {
+            return false;
+        }
+        const auto& layer = info.layers[layer_index];
+        const auto element_bytes = data_encoding_bytes(layer.data_encoding);
+        const auto elements = bias ? layer.bias_trainable : layer.weights_trainable;
+        if (elements == 0U) {
+            continue;
+        }
+        block.offset = bias ? layer.offsets.biasTrainableOffset : layer.offsets.weightsTrainableOffset;
+        block.bytes = static_cast<std::size_t>(elements) * element_bytes;
+        block.layer = layer_index;
+        return true;
+    }
+    return false;
+}
+
 auto ModelRuntime::init(ModelView view, StorageBackend& trainable_storage, ScratchArena& arena,
     TrainingConfig config) -> Status
+{
+    return init(std::move(view), trainable_storage, arena, config, PartitionConfig {});
+}
+
+auto ModelRuntime::init(ModelView view, StorageBackend& trainable_storage, ScratchArena& arena,
+    TrainingConfig config, PartitionConfig partition) -> Status
 {
 #if !EDGEIST_ENABLE_TRAINING
     if (config.mode != RuntimeMode::InferenceOnly) {
@@ -122,8 +174,10 @@ auto ModelRuntime::init(ModelView view, StorageBackend& trainable_storage, Scrat
     arena_ = &arena;
     config_ = config;
     initialized_ = false;
+    forward_pending_ = false;
     stats_ = {};
     arena_->reset();
+    EDGEIST_RETURN_IF_ERROR(resolve_partition(view_.info(), partition, range_));
 
     if (config_.mode != RuntimeMode::InferenceOnly && config_.micro_batch_size == 0U) {
         return make_status(ErrorCode::InvalidArgument, "micro_batch_size must be non-zero for training");
@@ -183,7 +237,7 @@ auto ModelRuntime::init(ModelView view, StorageBackend& trainable_storage, Scrat
         }
     }
 
-    EDGEIST_RETURN_IF_ERROR(MemoryPlanner::estimate(view_.info(), config_, stats_.memory));
+    EDGEIST_RETURN_IF_ERROR(MemoryPlanner::estimate(view_.info(), config_, partition, stats_.memory));
 
     std::size_t max_activation_elements = 0;
     std::size_t saved_total_bytes = 0;
@@ -199,7 +253,8 @@ auto ModelRuntime::init(ModelView view, StorageBackend& trainable_storage, Scrat
     argmax_offsets_.assign(view_.info().layers.size(), npos);
     dropout_offsets_.assign(view_.info().layers.size(), npos);
 
-    for (std::size_t i = 0; i < view_.info().layers.size(); ++i) {
+    // Buffers are planned for the owned layer range only.
+    for (std::size_t i = range_.first; i < range_.last; ++i) {
         const auto& layer = view_.info().layers[i];
         max_activation_elements = std::max(max_activation_elements, layer_elements(layer, false));
         max_activation_elements = std::max(max_activation_elements, layer_elements(layer, true));
@@ -241,6 +296,9 @@ auto ModelRuntime::init(ModelView view, StorageBackend& trainable_storage, Scrat
         for (std::size_t idx = view_.info().layers.size(); idx-- > 0;) {
             const auto& layer = view_.info().layers[idx];
             if (layer.has_trainable_params()) {
+                if (idx < range_.first || idx >= range_.last) {
+                    break; // the trained layer belongs to another partition
+                }
                 if (layer.weights_frozen != 0U || layer.bias_frozen != 0U) {
                     return make_status(ErrorCode::UnsupportedLayer, "last-layer training requires a fully trainable last parameter layer");
                 }
@@ -397,10 +455,8 @@ auto ModelRuntime::layer_param_mutable_views(const LayerInfo& layer, ParameterMu
 
 auto ModelRuntime::forward_impl(ConstSpan<float> input, Span<float> output, bool training, ActivationTraceBuffer* trace) noexcept -> Status
 {
-    std::size_t model_input_elements = 0;
-    std::size_t model_output_elements = 0;
-    EDGEIST_RETURN_IF_ERROR(view_.info().input.elements(model_input_elements));
-    EDGEIST_RETURN_IF_ERROR(view_.info().output.elements(model_output_elements));
+    const std::size_t model_input_elements = range_.input_elements;
+    const std::size_t model_output_elements = range_.output_elements;
     if (input.size() < model_input_elements || output.size() < model_output_elements) {
         return make_status(ErrorCode::BufferTooSmall, "model input or output span too small");
     }
@@ -418,7 +474,7 @@ auto ModelRuntime::forward_impl(ConstSpan<float> input, Span<float> output, bool
     ConstTypedTensorView current { const_bytes_from_mutable(current_mut.bytes), execution_type, model_input_elements, config_.quantization.activation_scale };
     ByteSpan* next_buffer = &activation_b_;
 
-    for (std::size_t i = 0; i < view_.info().layers.size(); ++i) {
+    for (std::size_t i = range_.first; i < range_.last; ++i) {
         const auto& layer = view_.info().layers[i];
         const auto in_size = layer_elements(layer, false);
         const auto out_size = layer_elements(layer, true);
@@ -529,6 +585,9 @@ auto ModelRuntime::inference(ConstSpan<float> input, Span<float> output) noexcep
     if (!initialized_) {
         return make_status(ErrorCode::NotInitialized, "runtime not initialized");
     }
+    if (!range_.whole_model) {
+        return make_status(ErrorCode::InvalidArgument, "runtime owns a layer range; use forward_partition");
+    }
     return forward_impl(input, output, false, nullptr);
 }
 
@@ -536,6 +595,9 @@ auto ModelRuntime::inference_with_trace(ConstSpan<float> input, Span<float> outp
 {
     if (!initialized_) {
         return make_status(ErrorCode::NotInitialized, "runtime not initialized");
+    }
+    if (!range_.whole_model) {
+        return make_status(ErrorCode::InvalidArgument, "runtime owns a layer range; use forward_partition");
     }
     return forward_impl(input, output, false, &trace);
 }
@@ -552,6 +614,7 @@ auto ModelRuntime::begin_micro_batch() noexcept -> Status
         return make_status(ErrorCode::DisabledFeature, "training disabled by runtime mode");
     }
     std::fill(gradients_.begin(), gradients_.end(), 0.0F);
+    forward_pending_ = false;
     return Status::success();
 }
 
@@ -563,22 +626,47 @@ auto ModelRuntime::train_sample(ConstSpan<float> input, ConstSpan<float> expecte
     (void)loss_out;
     return make_status(ErrorCode::DisabledFeature, "training was disabled at compile time");
 #else
+    if (!range_.whole_model) {
+        return make_status(ErrorCode::InvalidArgument, "runtime owns a layer range; use forward_partition and backward_partition");
+    }
+    EDGEIST_RETURN_IF_ERROR(require_training_ready());
+    EDGEIST_RETURN_IF_ERROR(forward_impl(input, Span<float>(grad_b_.data(), range_.output_elements), true, nullptr));
+    EDGEIST_RETURN_IF_ERROR(loss_gradient_impl(expected_output, loss_out));
+    return backward_impl(Span<float>());
+#endif
+}
+
+auto ModelRuntime::require_training_ready() const noexcept -> Status
+{
+#if !EDGEIST_ENABLE_TRAINING
+    return make_status(ErrorCode::DisabledFeature, "training was disabled at compile time");
+#else
     if (!initialized_) {
         return make_status(ErrorCode::NotInitialized, "runtime not initialized");
     }
     if (config_.mode == RuntimeMode::InferenceOnly) {
         return make_status(ErrorCode::DisabledFeature, "training disabled by runtime mode");
     }
-    for (const auto& layer : view_.info().layers) {
-        if (!supports_runtime_training(layer.id)) {
+    for (std::size_t i = range_.first; i < range_.last; ++i) {
+        if (!supports_runtime_training(view_.info().layers[i].id)) {
             return make_status(ErrorCode::UnsupportedLayer, "generic runtime training currently supports Linear/ReLU/Flatten/Softmax graphs");
         }
     }
+    return Status::success();
+#endif
+}
 
-    std::size_t out_elems = 0;
-    EDGEIST_RETURN_IF_ERROR(view_.info().output.elements(out_elems));
+// Expects the prediction of the preceding training forward in grad_b_; leaves the loss
+// gradient in grad_a_.
+auto ModelRuntime::loss_gradient_impl(ConstSpan<float> expected_output, float* loss_out) noexcept -> Status
+{
+#if !EDGEIST_ENABLE_TRAINING
+    (void)expected_output;
+    (void)loss_out;
+    return make_status(ErrorCode::DisabledFeature, "training was disabled at compile time");
+#else
+    const std::size_t out_elems = range_.output_elements;
     Span<float> prediction(grad_b_.data(), out_elems);
-    EDGEIST_RETURN_IF_ERROR(forward_impl(input, prediction, true, nullptr));
     if (expected_output.size() < out_elems) {
         return make_status(ErrorCode::BufferTooSmall, "expected output too small");
     }
@@ -590,12 +678,25 @@ auto ModelRuntime::train_sample(ConstSpan<float> input, ConstSpan<float> expecte
     stats_.last_loss = loss;
     EDGEIST_RETURN_IF_ERROR(losses::gradient(config_.loss, ConstSpan<float>(prediction.data(), out_elems), expected_output,
         Span<float>(grad_a_.data(), out_elems)));
-    EDGEIST_RETURN_IF_ERROR(apply_gradient_precision(Span<float>(grad_a_.data(), out_elems), config_.training_data_type, config_.quantization.gradient_scale));
+    return apply_gradient_precision(Span<float>(grad_a_.data(), out_elems), config_.training_data_type, config_.quantization.gradient_scale);
+#endif
+}
 
+// Expects the gradient at the output of the owned range in grad_a_.
+auto ModelRuntime::backward_impl(Span<float> grad_out) noexcept -> Status
+{
+#if !EDGEIST_ENABLE_TRAINING
+    (void)grad_out;
+    return make_status(ErrorCode::DisabledFeature, "training was disabled at compile time");
+#else
+    const std::size_t out_elems = range_.output_elements;
+    if (grad_out.data() != nullptr && grad_out.size() < range_.input_elements) {
+        return make_status(ErrorCode::BufferTooSmall, "partition input gradient span too small");
+    }
     ConstSpan<float> current_grad(grad_a_.data(), out_elems);
     Span<float> next_grad = grad_b_;
 
-    for (std::size_t idx = view_.info().layers.size(); idx-- > 0;) {
+    for (std::size_t idx = range_.last; idx-- > range_.first;) {
         const auto& layer = view_.info().layers[idx];
         const auto in_size = layer_elements(layer, false);
         const auto out_size = layer_elements(layer, true);
@@ -712,8 +813,76 @@ auto ModelRuntime::train_sample(ConstSpan<float> input, ConstSpan<float> expecte
         next_grad = (next_grad.data() == grad_a_.data()) ? grad_b_ : grad_a_;
     }
 
+    if (grad_out.data() != nullptr) {
+        std::copy(current_grad.begin(), current_grad.begin() + range_.input_elements, grad_out.begin());
+    }
     ++stats_.trained_samples;
     return Status::success();
+#endif
+}
+
+auto ModelRuntime::forward_partition(ConstSpan<float> input, Span<float> activation_out, ForwardMode mode) noexcept -> Status
+{
+    if (!initialized_) {
+        return make_status(ErrorCode::NotInitialized, "runtime not initialized");
+    }
+    if (mode == ForwardMode::Inference) {
+        return forward_impl(input, activation_out, false, nullptr);
+    }
+#if !EDGEIST_ENABLE_TRAINING
+    return make_status(ErrorCode::DisabledFeature, "training was disabled at compile time");
+#else
+    EDGEIST_RETURN_IF_ERROR(require_training_ready());
+    if (activation_out.size() < range_.output_elements) {
+        return make_status(ErrorCode::BufferTooSmall, "partition activation output span too small");
+    }
+    forward_pending_ = false;
+    // The output is kept in grad_b_ as well: the last partition evaluates the loss on it.
+    EDGEIST_RETURN_IF_ERROR(forward_impl(input, Span<float>(grad_b_.data(), range_.output_elements), true, nullptr));
+    std::copy(grad_b_.begin(), grad_b_.begin() + range_.output_elements, activation_out.begin());
+    forward_pending_ = true;
+    return Status::success();
+#endif
+}
+
+auto ModelRuntime::backward_partition(ConstSpan<float> grad_in, Span<float> grad_out) noexcept -> Status
+{
+#if !EDGEIST_ENABLE_TRAINING
+    (void)grad_in;
+    (void)grad_out;
+    return make_status(ErrorCode::DisabledFeature, "training was disabled at compile time");
+#else
+    EDGEIST_RETURN_IF_ERROR(require_training_ready());
+    if (!forward_pending_) {
+        return make_status(ErrorCode::InvalidArgument, "backward_partition needs a preceding forward_partition in training mode");
+    }
+    if (grad_in.data() == nullptr || grad_in.size() < range_.output_elements) {
+        return make_status(ErrorCode::BufferTooSmall, "partition output gradient span too small");
+    }
+    forward_pending_ = false;
+    std::copy(grad_in.begin(), grad_in.begin() + range_.output_elements, grad_a_.begin());
+    return backward_impl(grad_out);
+#endif
+}
+
+auto ModelRuntime::loss_backward_partition(ConstSpan<float> expected_output, Span<float> grad_out, float* loss_out) noexcept -> Status
+{
+#if !EDGEIST_ENABLE_TRAINING
+    (void)expected_output;
+    (void)grad_out;
+    (void)loss_out;
+    return make_status(ErrorCode::DisabledFeature, "training was disabled at compile time");
+#else
+    EDGEIST_RETURN_IF_ERROR(require_training_ready());
+    if (!range_.owns_last_layer) {
+        return make_status(ErrorCode::InvalidArgument, "only the partition that owns the last layer computes the loss");
+    }
+    if (!forward_pending_) {
+        return make_status(ErrorCode::InvalidArgument, "loss_backward_partition needs a preceding forward_partition in training mode");
+    }
+    forward_pending_ = false;
+    EDGEIST_RETURN_IF_ERROR(loss_gradient_impl(expected_output, loss_out));
+    return backward_impl(grad_out);
 #endif
 }
 
