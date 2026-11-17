@@ -29,3 +29,14 @@ if(EDGEIST_HOST_BUILD)
         edgeist_apply_common_options(edgeist_transport_posix_tcp)
     endif()
 endif()
+
+# lwip_tcp (bare metal, lwIP raw API) is compiled against the lwIP configuration of the
+# build that uses it: the board firmware, or the host test with a loopback interface.
+#   edgeist_add_lwip_tcp_transport(<target> <lwip library target>)
+set(EDGEIST_LWIP_TCP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/transports/lwip_tcp CACHE INTERNAL "")
+function(edgeist_add_lwip_tcp_transport target lwip_target)
+    add_library(${target} STATIC ${EDGEIST_LWIP_TCP_DIR}/lwip_tcp.cpp)
+    target_include_directories(${target} PUBLIC ${EDGEIST_LWIP_TCP_DIR}/include)
+    target_link_libraries(${target} PUBLIC edgeist::distributed PRIVATE ${lwip_target})
+    edgeist_apply_common_options(${target})
+endfunction()

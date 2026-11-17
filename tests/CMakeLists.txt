@@ -45,3 +45,14 @@ if(TARGET edgeist::transport_posix_tcp)
     find_package(Threads REQUIRED)
     edgeist_add_test(edgeist_posix_tcp_tests test_posix_tcp.cpp LIBS edgeist::transport_posix_tcp Threads::Threads)
 endif()
+
+# lwip_tcp against the vendored lwIP with a loopback interface (needs a C compiler for lwIP).
+if(CMAKE_C_COMPILER_LOADED AND NOT MSVC)
+    edgeist_add_lwip(edgeist_test_lwip PORT_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/lwip_host)
+    edgeist_add_lwip_tcp_transport(edgeist_transport_lwip_tcp_host edgeist_test_lwip)
+    edgeist_add_test(edgeist_lwip_tcp_tests test_lwip_tcp.cpp LIBS edgeist_transport_lwip_tcp_host edgeist_test_lwip)
+endif()
+
+# Host-testable part of the STM32H5 flash driver (header only; the driver itself needs the HAL).
+edgeist_add_test(edgeist_stm32h5_flash_layout_tests test_stm32h5_flash_layout.cpp)
+target_include_directories(edgeist_stm32h5_flash_layout_tests PRIVATE ${PROJECT_SOURCE_DIR}/platform/stm32h5/include)
