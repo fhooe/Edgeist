@@ -1,0 +1,38 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build firmware",
+      "type": "shell",
+      "command": "cmake --preset stm32h563zi-debug && cmake --build --preset stm32h563zi-debug",
+      "options": {
+        "cwd": "${workspaceFolder}/../.."
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "openocd",
+      "type": "shell",
+      "command": "${config:edgeist.openocd}",
+      "isBackground": true,
+      "dependsOn": "build firmware",
+      "args": [
+        "-f",
+        "interface/stlink-dap.cfg",
+        "-c",
+        "transport select dapdirect_swd",
+        "-f",
+        "target/stm32h5x.cfg",
+        "-c",
+        "adapter speed 200",
+        "-c",
+        "program ${workspaceFolder}/../../build/stm32h563zi-debug/examples/stm32-h563zi/edgeist-stm32h563zi.elf"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}

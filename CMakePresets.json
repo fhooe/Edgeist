@@ -52,6 +52,39 @@
         "EDGEIST_ENABLE_TRAINING": "OFF",
         "EDGEIST_BUILD_TESTS": "ON"
       }
+    },
+    {
+      "name": "stm32h563zi-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/arm-none-eabi-gcc.cmake",
+      "cacheVariables": {
+        "EDGEIST_BOARD": "stm32h563zi",
+        "EDGEIST_BUILD_TESTS": "OFF",
+        "EDGEIST_BUILD_EXAMPLES": "OFF",
+        "EDGEIST_ENABLE_EXCEPTIONS": "OFF",
+        "EDGEIST_ENABLE_RTTI": "OFF",
+        "EDGEIST_DETERMINISTIC_MATH": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "stm32h563zi-debug",
+      "inherits": "stm32h563zi-base",
+      "displayName": "NUCLEO-H563ZI firmware, Debug",
+      "binaryDir": "${sourceDir}/build/stm32h563zi-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "stm32h563zi-release",
+      "inherits": "stm32h563zi-base",
+      "displayName": "NUCLEO-H563ZI firmware, Release",
+      "binaryDir": "${sourceDir}/build/stm32h563zi-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     }
   ],
   "buildPresets": [
@@ -74,6 +107,14 @@
     {
       "name": "inference-only",
       "configurePreset": "inference-only"
+    },
+    {
+      "name": "stm32h563zi-debug",
+      "configurePreset": "stm32h563zi-debug"
+    },
+    {
+      "name": "stm32h563zi-release",
+      "configurePreset": "stm32h563zi-release"
     }
   ],
   "testPresets": [

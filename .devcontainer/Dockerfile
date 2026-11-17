@@ -55,6 +55,7 @@ RUN --mount=type=bind,source=requirements.txt,target=/requirements.txt apt-get u
     ninja-build \
     gcc-arm-none-eabi \
     libnewlib-arm-none-eabi \
+    libstdc++-arm-none-eabi-newlib \
     libusb-1.0-0 \
     gdb-multiarch \
     codespell && \

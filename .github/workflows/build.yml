@@ -38,3 +38,66 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }} --parallel
       - name: Test
         run: ctest --preset ${{ matrix.preset }} --output-on-failure
+
+  # Cross build of the NUCLEO-H563ZI firmware with the GNU Arm toolchain. It also proves
+  # that the Edgeist libraries build for a Cortex-M33 without exceptions and RTTI.
+  firmware:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [stm32h563zi-debug, stm32h563zi-release]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Arm GNU toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+          arm-none-eabi-gcc --version
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Libraries build with -fno-exceptions -fno-rtti
+        run: |
+          cmake --build --preset ${{ matrix.preset }} --target edgeist_runtime edgeist_distributed
+          python3 - <<'PY'
+          import json, sys
+          commands = json.load(open("build/${{ matrix.preset }}/compile_commands.json"))
+          libraries = [c for c in commands if "/runtime/src/" in c["file"] or "/distributed/src/" in c["file"]]
+          missing = [c["file"] for c in libraries if "-fno-exceptions" not in c["command"] or "-fno-rtti" not in c["command"]]
+          print(f"{len(libraries)} library sources checked")
+          if not libraries or missing:
+              sys.exit("not compiled with -fno-exceptions -fno-rtti: " + ", ".join(missing))
+          PY
+      - name: Build firmware
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Size report
+        run: |
+          elf=build/${{ matrix.preset }}/examples/stm32-h563zi/edgeist-stm32h563zi.elf
+          {
+            echo "### ${{ matrix.preset }}"
+            echo '```'
+            arm-none-eabi-size "$elf"
+            arm-none-eabi-size -A -d "$elf" | grep -E '^(section|\.isr_vector|\.text|\.rodata|\.data|\.bss|\._user_heap_stack|Total)'
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.preset }}
+          if-no-files-found: error
+          path: |
+            build/${{ matrix.preset }}/examples/stm32-h563zi/edgeist-stm32h563zi.elf
+            build/${{ matrix.preset }}/examples/stm32-h563zi/edgeist-stm32h563zi.bin
+            build/${{ matrix.preset }}/examples/stm32-h563zi/edgeist-stm32h563zi.hex
+            build/${{ matrix.preset }}/examples/stm32-h563zi/edgeist-stm32h563zi.map
+      # The same firmware as the worker of a two-board cluster and without training support:
+      # the configurations that the two presets do not compile.
+      - name: Build cluster and inference-only variants
+        if: matrix.preset == 'stm32h563zi-release'
+        run: |
+          cmake --preset stm32h563zi-release -B build/stm32h563zi-cluster \
+            "-DEDGEIST_BOARD_PEERS=192.168.31.250:47000;192.168.31.251:47000" -DEDGEIST_BOARD_NODE_INDEX=1
+          cmake --build build/stm32h563zi-cluster
+          cmake --preset stm32h563zi-release -B build/stm32h563zi-inference -DEDGEIST_ENABLE_TRAINING=OFF
+          cmake --build build/stm32h563zi-inference
+

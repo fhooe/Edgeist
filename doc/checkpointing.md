@@ -64,8 +64,8 @@ payload_offset = marker_offset + align_up(16, program_bytes)
 
 Header, marker and payload each start on a program-unit boundary, so every
 program unit is written at most once between two erases. This is required by
-flash with ECC per program word (STM32H5: 128-bit quad-words, STM32H7:
-256-bit flash words).
+flash with ECC per program word (on the STM32H5 the program unit is the
+128-bit quad-word).
 
 All integers are little-endian.
 
@@ -138,9 +138,9 @@ billion commits, far beyond flash endurance.
 - Every commit erases one slot, so the two slots alternate and each sector sees
   half of the commits. Only the sectors covered by header, marker and image are
   erased, not the whole slot.
-- With an endurance of 10 000 cycles per sector (STM32H5 data sheet value for
-  the main flash; check the data sheet of your part) the region survives about
-  20 000 commits. Commit after a training round or on request, not after every
+- The region survives twice as many commits as the erase/program cycles the
+  flash is rated for per sector; take that rating from the data sheet of the
+  part. Commit after a training round or on request, not after every
   micro-batch.
 - Size the slots for the trainable image plus `payload_offset`. Larger slots do
   not wear faster, they only reserve more flash.
@@ -163,8 +163,44 @@ working copy; add `trainable_sram_bytes` for the complete SRAM budget.
 | Driver | Location | Notes |
 | --- | --- | --- |
 | `SimulatedFlashDriver` | `runtime/` | RAM-backed, enforces sector erase, program granularity and program-once semantics; injects power loss with `arm_power_loss(bytes)` / `power_cycle()`; counts erases per sector |
-| `Stm32H5FlashDriver` | `platform/stm32h5/` | STM32H5 internal flash through the HAL (see `doc/stm32h563zi.md`) |
+| `Stm32H5FlashDriver` | `platform/stm32h5/` | STM32H5 internal flash through the ST HAL: 8 KiB sectors, 16-byte program unit, memory mapped (`mapped()` works). See below and `doc/stm32h563zi.md` |
 
 A new board needs a `FlashDriver` with four functions: `geometry()`, `erase()`,
 `program()` and `read()`; `mapped()` is optional. Program granularity must be a
 power of two up to 64 bytes and divide the sector size.
+
+### STM32H5 internal flash
+
+`Stm32H5FlashDriver::init(region_start, region_bytes)` takes the region the
+board's linker script reserves for the two slots. Everything else comes from
+the device header and HAL of the board project, not from constants in the
+driver:
+
+| Property | Source | STM32H563 |
+| --- | --- | --- |
+| sector (erase unit) | `FLASH_SECTOR_SIZE` | `0x2000` = 8 KiB |
+| sectors per bank | `FLASH_SECTOR_NB` | 128 |
+| bank size | `FLASH_BANK_SIZE` (half of the size the chip reports) | 1 MiB |
+| program unit | `FLASH_TYPEPROGRAM_QUADWORD` of `HAL_FLASH_Program()` | 128 bit = 16 bytes |
+
+Behaviour that matters for checkpoints:
+
+- **Erase** is issued per bank (`HAL_FLASHEx_Erase` takes a bank and a sector
+  range), so a region may cross the bank boundary. With the `SWAP_BANK` option
+  bit set the bank numbers are exchanged.
+- **Program** writes whole quad-words from an aligned copy; offset and length
+  must be multiples of 16 bytes (`InvalidArgument` otherwise). A quad-word is
+  never programmed twice between erases, which the slot layout guarantees.
+- **Cache.** The instruction cache also serves data reads from flash, so the
+  driver invalidates it after every erase and program; otherwise the read-back
+  that precedes the commit marker could be answered from stale cache content.
+- **ECC.** A quad-word whose programming was cut off by a power loss can read
+  back with a double ECC error, which the STM32H5 reports as an NMI. The board
+  must call `stm32h5_flash_nmi_handler()` from `NMI_Handler()`: it clears the
+  flag, counts the event (`ecc_errors()`) and returns, the affected `read()`
+  reports `StorageError`, and the slot is rejected like any other damaged
+  slot. Without the hook such a read would end in the default NMI handler on
+  every boot.
+- The address arithmetic (`flash_layout.hpp`) is tested on the host with the
+  STM32H563 values (`tests/test_stm32h5_flash_layout.cpp`); the HAL calls are
+  only exercised on a board.
