@@ -1,9 +1,10 @@
 # Cross toolchain: GNU Arm Embedded (arm-none-eabi-gcc) with newlib-nano.
 #
-#   cmake --preset stm32h563zi-debug        (uses this file)
+#   cmake --preset nucleo-h563zi-debug        (uses this file)
 #
 # arm-none-eabi-gcc must be on the PATH. The CPU flags default to the Cortex-M33 with
-# single-precision FPU of the STM32H5; set EDGEIST_TARGET_CPU_FLAGS for another core.
+# single-precision FPU of the STM32H5; set EDGEIST_TARGET_CPU_FLAGS for another core
+# (the nucleo-f767zi-* presets set the Cortex-M7 flags).
 # C++ is built without exceptions and RTTI, which is what the Edgeist libraries are
 # written for on a microcontroller.
 set(CMAKE_SYSTEM_NAME               Generic)
@@ -29,7 +30,16 @@ if(NOT DEFINED EDGEIST_TARGET_CPU_FLAGS)
 endif()
 list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES EDGEIST_TARGET_CPU_FLAGS)
 
-set(CMAKE_C_FLAGS "${EDGEIST_TARGET_CPU_FLAGS} -fdata-sections -ffunction-sections")
+# GCC 14.2 (arm-none-eabi 14.2.rel1) miscompiles counted loops for the Cortex-M55 when it turns them
+# into low-overhead loops (DLS/LE): code after such a loop can test the flags the loop left instead of
+# its own condition. Found in lwIP's checksum (lwip_standard_chksum: the odd trailing byte was always
+# added; boards/psoc-edge-e84-ai, whose WLAN needs lwIP's checksums). -fno-branch-count-reg keeps
+# these loops ordinary on every Cortex-M55 build.
+set(_edgeist_codegen_flags "")
+if(EDGEIST_TARGET_CPU_FLAGS MATCHES "cortex-m55")
+    set(_edgeist_codegen_flags " -fno-branch-count-reg")
+endif()
+set(CMAKE_C_FLAGS "${EDGEIST_TARGET_CPU_FLAGS}${_edgeist_codegen_flags} -fdata-sections -ffunction-sections")
 set(CMAKE_ASM_FLAGS "${EDGEIST_TARGET_CPU_FLAGS} -x assembler-with-cpp")
 set(CMAKE_CXX_FLAGS "${CMAKE_C_FLAGS} -fno-rtti -fno-exceptions -fno-threadsafe-statics")
 

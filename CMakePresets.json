@@ -54,12 +54,12 @@
       }
     },
     {
-      "name": "stm32h563zi-base",
+      "name": "nucleo-h563zi-base",
       "hidden": true,
       "generator": "Ninja",
       "toolchainFile": "${sourceDir}/cmake/toolchains/arm-none-eabi-gcc.cmake",
       "cacheVariables": {
-        "EDGEIST_BOARD": "stm32h563zi",
+        "EDGEIST_BOARD": "nucleo-h563zi",
         "EDGEIST_BUILD_TESTS": "OFF",
         "EDGEIST_BUILD_EXAMPLES": "OFF",
         "EDGEIST_ENABLE_EXCEPTIONS": "OFF",
@@ -69,21 +69,267 @@
       }
     },
     {
-      "name": "stm32h563zi-debug",
-      "inherits": "stm32h563zi-base",
+      "name": "nucleo-h563zi-debug",
+      "inherits": "nucleo-h563zi-base",
       "displayName": "NUCLEO-H563ZI firmware, Debug",
-      "binaryDir": "${sourceDir}/build/stm32h563zi-debug",
+      "binaryDir": "${sourceDir}/build/nucleo-h563zi-debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
     },
     {
-      "name": "stm32h563zi-release",
-      "inherits": "stm32h563zi-base",
+      "name": "nucleo-h563zi-release",
+      "inherits": "nucleo-h563zi-base",
       "displayName": "NUCLEO-H563ZI firmware, Release",
-      "binaryDir": "${sourceDir}/build/stm32h563zi-release",
+      "binaryDir": "${sourceDir}/build/nucleo-h563zi-release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "nucleo-f767zi-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/arm-none-eabi-gcc.cmake",
+      "cacheVariables": {
+        "EDGEIST_BOARD": "nucleo-f767zi",
+        "EDGEIST_BUILD_TESTS": "OFF",
+        "EDGEIST_BUILD_EXAMPLES": "OFF",
+        "EDGEIST_ENABLE_EXCEPTIONS": "OFF",
+        "EDGEIST_ENABLE_RTTI": "OFF",
+        "EDGEIST_DETERMINISTIC_MATH": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "EDGEIST_TARGET_CPU_FLAGS": "-mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard"
+      }
+    },
+    {
+      "name": "nucleo-f767zi-debug",
+      "inherits": "nucleo-f767zi-base",
+      "displayName": "NUCLEO-F767ZI firmware, Debug",
+      "binaryDir": "${sourceDir}/build/nucleo-f767zi-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "nucleo-f767zi-release",
+      "inherits": "nucleo-f767zi-base",
+      "displayName": "NUCLEO-F767ZI firmware, Release",
+      "binaryDir": "${sourceDir}/build/nucleo-f767zi-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "frdm-mcxn947-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/arm-none-eabi-gcc.cmake",
+      "cacheVariables": {
+        "EDGEIST_BOARD": "frdm-mcxn947",
+        "EDGEIST_BUILD_TESTS": "OFF",
+        "EDGEIST_BUILD_EXAMPLES": "OFF",
+        "EDGEIST_ENABLE_EXCEPTIONS": "OFF",
+        "EDGEIST_ENABLE_RTTI": "OFF",
+        "EDGEIST_DETERMINISTIC_MATH": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "frdm-mcxn947-debug",
+      "inherits": "frdm-mcxn947-base",
+      "displayName": "FRDM-MCXN947 firmware, Debug",
+      "binaryDir": "${sourceDir}/build/frdm-mcxn947-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "frdm-mcxn947-release",
+      "inherits": "frdm-mcxn947-base",
+      "displayName": "FRDM-MCXN947 firmware, Release",
+      "binaryDir": "${sourceDir}/build/frdm-mcxn947-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "nucleo-n657x0-q-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/arm-none-eabi-gcc.cmake",
+      "cacheVariables": {
+        "EDGEIST_BOARD": "nucleo-n657x0-q",
+        "EDGEIST_TARGET_CPU_FLAGS": "-mcpu=cortex-m55 -mfloat-abi=hard -mcmse",
+        "EDGEIST_BUILD_TESTS": "OFF",
+        "EDGEIST_BUILD_EXAMPLES": "OFF",
+        "EDGEIST_ENABLE_EXCEPTIONS": "OFF",
+        "EDGEIST_ENABLE_RTTI": "OFF",
+        "EDGEIST_DETERMINISTIC_MATH": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "nucleo-n657x0-q-debug",
+      "inherits": "nucleo-n657x0-q-base",
+      "displayName": "NUCLEO-N657X0-Q firmware (RAM boot), Debug",
+      "binaryDir": "${sourceDir}/build/nucleo-n657x0-q-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "nucleo-n657x0-q-release",
+      "inherits": "nucleo-n657x0-q-base",
+      "displayName": "NUCLEO-N657X0-Q firmware (RAM boot), Release",
+      "binaryDir": "${sourceDir}/build/nucleo-n657x0-q-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "psoc-edge-e84-ai-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/arm-none-eabi-gcc.cmake",
+      "cacheVariables": {
+        "EDGEIST_BOARD": "psoc-edge-e84-ai",
+        "EDGEIST_TARGET_CPU_FLAGS": "-mcpu=cortex-m55 -mfloat-abi=hard",
+        "EDGEIST_BUILD_TESTS": "OFF",
+        "EDGEIST_BUILD_EXAMPLES": "OFF",
+        "EDGEIST_ENABLE_EXCEPTIONS": "OFF",
+        "EDGEIST_ENABLE_RTTI": "OFF",
+        "EDGEIST_DETERMINISTIC_MATH": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "psoc-edge-e84-ai-debug",
+      "inherits": "psoc-edge-e84-ai-base",
+      "displayName": "PSOC Edge E84 AI Kit firmware (Cortex-M55), Debug",
+      "binaryDir": "${sourceDir}/build/psoc-edge-e84-ai-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "psoc-edge-e84-ai-release",
+      "inherits": "psoc-edge-e84-ai-base",
+      "displayName": "PSOC Edge E84 AI Kit firmware (Cortex-M55), Release",
+      "binaryDir": "${sourceDir}/build/psoc-edge-e84-ai-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "mcbstm32f200-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/arm-none-eabi-gcc.cmake",
+      "cacheVariables": {
+        "EDGEIST_BOARD": "mcbstm32f200",
+        "EDGEIST_BUILD_TESTS": "OFF",
+        "EDGEIST_BUILD_EXAMPLES": "OFF",
+        "EDGEIST_ENABLE_EXCEPTIONS": "OFF",
+        "EDGEIST_ENABLE_RTTI": "OFF",
+        "EDGEIST_DETERMINISTIC_MATH": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "EDGEIST_TARGET_CPU_FLAGS": "-mcpu=cortex-m3 -mfloat-abi=soft"
+      }
+    },
+    {
+      "name": "mcbstm32f200-debug",
+      "inherits": "mcbstm32f200-base",
+      "displayName": "Keil MCBSTM32F200 firmware, Debug",
+      "binaryDir": "${sourceDir}/build/mcbstm32f200-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "mcbstm32f200-release",
+      "inherits": "mcbstm32f200-base",
+      "displayName": "Keil MCBSTM32F200 firmware, Release",
+      "binaryDir": "${sourceDir}/build/mcbstm32f200-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "sipeed-m0s-dock-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/riscv64-unknown-elf-gcc.cmake",
+      "cacheVariables": {
+        "EDGEIST_BOARD": "sipeed-m0s-dock",
+        "EDGEIST_BUILD_TESTS": "OFF",
+        "EDGEIST_BUILD_EXAMPLES": "OFF",
+        "EDGEIST_ENABLE_EXCEPTIONS": "OFF",
+        "EDGEIST_ENABLE_RTTI": "OFF",
+        "EDGEIST_DETERMINISTIC_MATH": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "EDGEIST_TARGET_CPU_FLAGS": "-march=rv32imafc_zicsr_zifencei -mabi=ilp32f -mtune=thead-c906 -mno-strict-align"
+      }
+    },
+    {
+      "name": "sipeed-m0s-dock-debug",
+      "inherits": "sipeed-m0s-dock-base",
+      "displayName": "Sipeed M0S Dock (BL616) firmware, Debug",
+      "binaryDir": "${sourceDir}/build/sipeed-m0s-dock-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "sipeed-m0s-dock-release",
+      "inherits": "sipeed-m0s-dock-base",
+      "displayName": "Sipeed M0S Dock (BL616) firmware, Release",
+      "binaryDir": "${sourceDir}/build/sipeed-m0s-dock-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "raspberry-pi-zero-w-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/raspberry-pi-zero-w.cmake",
+      "cacheVariables": {
+        "EDGEIST_BOARD": "raspberry-pi-zero-w",
+        "EDGEIST_BUILD_TESTS": "ON",
+        "EDGEIST_BUILD_EXAMPLES": "ON",
+        "EDGEIST_DETERMINISTIC_MATH": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "raspberry-pi-zero-w-debug",
+      "inherits": "raspberry-pi-zero-w-base",
+      "displayName": "Raspberry Pi Zero W (Linux), Debug: firmware and tests, cross-compiled",
+      "binaryDir": "${sourceDir}/build/raspberry-pi-zero-w-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "raspberry-pi-zero-w-release",
+      "inherits": "raspberry-pi-zero-w-base",
+      "displayName": "Raspberry Pi Zero W (Linux), Release: firmware and tests, cross-compiled",
+      "binaryDir": "${sourceDir}/build/raspberry-pi-zero-w-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "raspberry-pi-zero-w-camera",
+      "inherits": "raspberry-pi-zero-w-base",
+      "displayName": "Raspberry Pi Zero W (Linux), Release: the camera application (EDGEIST_BOARD_APP=camera), cross-compiled",
+      "binaryDir": "${sourceDir}/build/raspberry-pi-zero-w-camera",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "EDGEIST_BOARD_APP": "camera",
+        "EDGEIST_BUILD_TESTS": "OFF",
+        "EDGEIST_BUILD_EXAMPLES": "ON"
       }
     }
   ],
@@ -109,12 +355,72 @@
       "configurePreset": "inference-only"
     },
     {
-      "name": "stm32h563zi-debug",
-      "configurePreset": "stm32h563zi-debug"
+      "name": "nucleo-h563zi-debug",
+      "configurePreset": "nucleo-h563zi-debug"
     },
     {
-      "name": "stm32h563zi-release",
-      "configurePreset": "stm32h563zi-release"
+      "name": "nucleo-h563zi-release",
+      "configurePreset": "nucleo-h563zi-release"
+    },
+    {
+      "name": "nucleo-f767zi-debug",
+      "configurePreset": "nucleo-f767zi-debug"
+    },
+    {
+      "name": "nucleo-f767zi-release",
+      "configurePreset": "nucleo-f767zi-release"
+    },
+    {
+      "name": "frdm-mcxn947-debug",
+      "configurePreset": "frdm-mcxn947-debug"
+    },
+    {
+      "name": "frdm-mcxn947-release",
+      "configurePreset": "frdm-mcxn947-release"
+    },
+    {
+      "name": "nucleo-n657x0-q-debug",
+      "configurePreset": "nucleo-n657x0-q-debug"
+    },
+    {
+      "name": "nucleo-n657x0-q-release",
+      "configurePreset": "nucleo-n657x0-q-release"
+    },
+    {
+      "name": "psoc-edge-e84-ai-debug",
+      "configurePreset": "psoc-edge-e84-ai-debug"
+    },
+    {
+      "name": "psoc-edge-e84-ai-release",
+      "configurePreset": "psoc-edge-e84-ai-release"
+    },
+    {
+      "name": "mcbstm32f200-debug",
+      "configurePreset": "mcbstm32f200-debug"
+    },
+    {
+      "name": "mcbstm32f200-release",
+      "configurePreset": "mcbstm32f200-release"
+    },
+    {
+      "name": "sipeed-m0s-dock-debug",
+      "configurePreset": "sipeed-m0s-dock-debug"
+    },
+    {
+      "name": "sipeed-m0s-dock-release",
+      "configurePreset": "sipeed-m0s-dock-release"
+    },
+    {
+      "name": "raspberry-pi-zero-w-debug",
+      "configurePreset": "raspberry-pi-zero-w-debug"
+    },
+    {
+      "name": "raspberry-pi-zero-w-release",
+      "configurePreset": "raspberry-pi-zero-w-release"
+    },
+    {
+      "name": "raspberry-pi-zero-w-camera",
+      "configurePreset": "raspberry-pi-zero-w-camera"
     }
   ],
   "testPresets": [
@@ -149,6 +455,13 @@
     {
       "name": "ubsan",
       "configurePreset": "ubsan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "raspberry-pi-zero-w-release",
+      "configurePreset": "raspberry-pi-zero-w-release",
       "output": {
         "outputOnFailure": true
       }
