@@ -28,7 +28,8 @@ class JSONWriter:
         in json format.
 
         Parameters:
-        model_struct (array): list of header + all layers
+        model_struct (array): list of dictionaries, the header first and then
+            one per layer (see nmcm_common.nmcf.reader.json_objects)
         """
         idx = 1
         # create or clear the file
@@ -37,7 +38,7 @@ class JSONWriter:
             outfile.write("[\n")
             for layer in model_struct:
                 # Serializing json
-                json_object = json.dumps(layer.json_data, indent=4)
+                json_object = json.dumps(layer, indent=4)
 
                 # Writing to output file
                 outfile.write(json_object)

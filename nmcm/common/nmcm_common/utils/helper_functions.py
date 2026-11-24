@@ -16,7 +16,11 @@ def Sizeof(datatype: str) -> int:
             return 4
         case "uint16_t":
             return 2
+        case "int16_t":
+            return 2
         case "uint8_t":
+            return 1
+        case "int8_t":
             return 1
         case "float32_t":
             return 4
@@ -24,12 +28,3 @@ def Sizeof(datatype: str) -> int:
             return 2
         case _:
             raise TypeError(f"Unknown type '{datatype}'")
-
-
-def update_header_offset_length(model_struct, config):
-    config["Header"]["layerOffsetTable"] = (
-        model_struct[0].data["layerNrs"],
-        config["Header"]["layerOffsetTable"][1],
-    )
-
-    return config

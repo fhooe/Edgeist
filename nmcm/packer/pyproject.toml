@@ -33,9 +33,7 @@ version_file = "nmcm_packer/_version.py"
 local_scheme = "no-local-version"
 
 [tool.setuptools.packages.find]
-include = [
-    "src/**",
-]
+include = ["nmcm_packer", "nmcm_packer.*"]
 
 [tool.isort]
 profile = "black"

@@ -1,20 +1,26 @@
-import torch
+"""Data encodings of the model format (``DataEncodingId`` of the runtime)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from nmcm_common.ir.ops import ENCODING_IDS, ID_ENCODINGS
 
 
 class Datatype:
-    # static Member
-    dtype_map = {
-        torch.float32: 0,
-        torch.float16: 1,
-        torch.float64: 2,
-        torch.int32: 3,
-        torch.int64: 4,
-        # ... and so on
-    }
+    """Maps a dtype to the number stored in the ``dataEncoding`` field.
 
-    def __init__(self, type):
-        self.type = self.dtype_map.get(type, None)
+    Accepts an encoding name (``"float32"``) or any dtype object whose text ends
+    in such a name (``torch.float32``, ``numpy.dtype("float32")``), so no
+    framework has to be imported here.
+    """
 
+    #: Encoding name to number.
+    dtype_map = dict(ENCODING_IDS)
+
+    def __init__(self, type: Any):  # pylint: disable=redefined-builtin
+        name = str(type).split(".")[-1].strip().strip("'>")
+        self.type = self.dtype_map.get(name, None)
         if self.type is None:
             raise ValueError(f"Unknown type '{type}'")
 
@@ -22,10 +28,12 @@ class Datatype:
         return self.type
 
     @staticmethod
-    def get_str(val) -> str:
-        reverse_lookup = {v: k for k, v in Datatype.dtype_map.items()}
-        return str(reverse_lookup.get(val)).split(".")[-1].strip() + "_t"
+    def get_str(val: int) -> str:
+        """C-style type name of an encoding number, e.g. ``float32_t``."""
+        if val not in ID_ENCODINGS:
+            raise ValueError(f"Unknown encoding number '{val}'")
+        return ID_ENCODINGS[val] + "_t"
 
     @staticmethod
-    def get_all_datatypes():
+    def get_all_datatypes() -> list[int]:
         return list(Datatype.dtype_map.values())

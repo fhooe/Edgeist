@@ -23,20 +23,18 @@ dependencies = [
 Home = "https://fh-ooe.at/en/campus-hagenberg"
 
 [tool.setuptools.dynamic]
-version = { attr = "src.__version__" }
+version = { attr = "nmcm_parser.__version__" }
 
 [tool.setuptools_scm]
 root = "../.."
-version_file = "src/_version.py"
+version_file = "nmcm_parser/_version.py"
 # This versioning setting creates
 #   - pre releases like '1.0.1.dev2' if the last tag is 'v1.0.0' and is 2 commits behind (auto increment: pre release of the next tag 'v1.0.1')
 #   - releases like '1.2.0' if the current commit is tagged with 'v1.2.0'
 local_scheme = "no-local-version"
 
 [tool.setuptools.packages.find]
-include = [
-    "src/**",
-]
+include = ["nmcm_parser", "nmcm_parser.*"]
 
 [tool.isort]
 profile = "black"

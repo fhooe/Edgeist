@@ -130,11 +130,12 @@ class HeaderWriter:
         to the outputfile in c++ style
 
         Parameters:
-        config (dic): data of the configfile as dictionary
+        config (dic): layout description as dictionary, as ConfigParser reads it
+            from a config file or nmcm_common.nmcf.layout_config builds it
         """
         self._write_type_header(config)
         self._write_struct_header(config)
-        self._write_enum_header()
+        self._write_enum_header(config)
 
     # Helper function to map the typenames to cpp compatible ones
     def _map_to_cpp_type(self, typename: str) -> str:
@@ -232,12 +233,13 @@ class HeaderWriter:
             outfile.write(HeaderWriter._end_namespace(HeaderWriter._WRAPPER_NAMESPACE))
             outfile.write(HeaderWriter._end_include_guards(guard_name))
 
-    # write all IDs of the Layers in ./Layers
-    def _write_enum_header(self):
-        from nmcm_common.layers import LAYERS
-        from nmcm_common.utils.datatype import Datatype
+    # write the IDs of all layers, data encodings and (layout 3) activations
+    def _write_enum_header(self, config):
+        from nmcm_common.ir.ops import ACTIVATION_IDS, ENCODING_IDS, KIND_IDS
+        from nmcm_common.nmcf.layout import layout_from_version
 
-        types = Datatype.get_all_datatypes()
+        layout = layout_from_version(config["Config-Info"]["version"][1])
+        layers = [name for name in KIND_IDS if name in config]
 
         with open(self.enum_file, "w") as outfile:
             guard_name = HeaderWriter._generate_include_guard_name(self.enum_filename)
@@ -252,14 +254,21 @@ class HeaderWriter:
             # DataEncodingIDs
             outfile.write(HeaderWriter._generate_brief("Defines all data encoding IDs"))
             outfile.write("enum class DataEncodingId : uint8_t {\n")
-            for val in types:
-                outfile.write(f"{HeaderWriter._TAB}{Datatype.get_str(val).removesuffix('_t').title()} = {str(val)},\n")
+            for name, val in ENCODING_IDS.items():
+                outfile.write(f"{HeaderWriter._TAB}{name.title()} = {str(val)},\n")
             outfile.write("};\n\n")
+
+            if layout >= 3:
+                outfile.write(HeaderWriter._generate_brief("Defines all fused activation kinds"))
+                outfile.write("enum class ActivationKind : uint8_t {\n")
+                for name, val in ACTIVATION_IDS.items():
+                    outfile.write(f"{HeaderWriter._TAB}{name} = {str(val)},\n")
+                outfile.write("};\n\n")
 
             outfile.write(HeaderWriter._generate_brief("Defines all layer IDs"))
             outfile.write("enum class LayerId : uint8_t {\n")
-            for layer in LAYERS:
-                outfile.write(f"{HeaderWriter._TAB}{layer.__name__} = {layer.LAYER_ID},\n")
+            for name in layers:
+                outfile.write(f"{HeaderWriter._TAB}{name} = {KIND_IDS[name]},\n")
 
             outfile.write("};\n")
             outfile.write(HeaderWriter._end_namespace(HeaderWriter._WRAPPER_NAMESPACE))

@@ -5,169 +5,330 @@ PyTorch Model Converter Script
 Author: Matthias Koehler, David Muttenthaler
 Date: 24.06.2025
 Python Version: 3.x
-Dependencies: torch, numpy, argparse, custom Utils and Layers modules
+Dependencies: numpy, nmcm_common; torch only to read a PyTorch model
 -------------------------------------------------------------------------------
 
 Description:
-This script converts a PyTorch model into a format that is compatible with the Neural MicroController Framework (NMCF).
-It extracts model structure and weights, processes each layer
-using custom classes, and generates the following outputs:
+This script converts a PyTorch model into the format of the Neural
+MicroController Framework (NMCF) that the Edgeist C++ runtime loads.
 
-- model.hex                         Contains the model configuration and frozen weights and biases in a hex format
-- model_trainable.hex               Contains the model weights and biases that are trainable in a serialized hex format
-- model_[types | enums | structs].h C++ header files defining model layers, types, and structures
-- model.json file:                  JSON representation of the model structure
+    PyTorch model --front end--> model graph --passes--> writer --> files
 
-The script is intended for deployment of neural networks to embedded systems,
-where PyTorch cannot be used directly.
+- model.hex                         model image: headers of all layers, frozen parameters, weight scales
+- model_trainable.hex               trainable image: the parameter blocks the runtime loads into RAM
+- model_[types | enums | structs].h C++ header files describing the binary layout that was written
+- model.json                        JSON description of what was written
 
-Notes:
-    - The model must match the structure defined in `simple_nn.py`
-    - Only supported layers can be parsed
-    - Configuration and conversion are driven by the `config.md` file
+Everything behind the front end works on a framework-neutral graph
+(nmcm_common.ir) and runs without PyTorch; "--graph" exports such a graph from
+an .npz file directly. See doc/exporter.md for the pipeline, all options and
+their defaults.
 
 ===============================================================================
 """
 
 import os
 import sys
-from argparse import ArgumentParser
+from argparse import ArgumentParser, BooleanOptionalAction
 
 import numpy as np
-import torch
-from nmcm_common.layers import (
-    AdaptiveAvgPool1d,
-    AdaptiveAvgPool2d,
-    BatchNorm1d,
-    BatchNorm2d,
-    Conv2d,
-    Dropout,
-    Flatten,
-    Linear,
-    MaxPool2d,
-    ReLU,
-    Softmax,
+from nmcm_common.export import ExportOptions, export_graph, write_outputs
+from nmcm_common.ir import GraphError, load_graph
+from nmcm_common.nmcf import (
+    DEFAULT_LAYOUT,
+    FROZEN_PLACEMENTS,
+    LAYOUTS,
+    PARAM_ENCODINGS,
+    FormatError,
+    config_layout,
+    verify_config,
 )
-from nmcm_common.nn import SimpleNN
-from nmcm_common.utils import (
-    ConfigParser,
-    Header,
-    HeaderWriter,
-    HexWriter,
-    JSONWriter,
-    Masks,
-    summary,
-    update_header_offset_length,
-)
+from nmcm_common.passes import CONV_WEIGHT_SCALE_MODES, HARDSWISH_MODES, U8Input
+from nmcm_common.utils import ConfigParser
+
+FRONTENDS = ("hooks", "fx")
 
 
-def main(args) -> None:
-    # Input Parameter
-    input_size = args.input_size
-    model = args.model
-    config = args.config
+def parse_shape(text: str) -> tuple:
+    """Converts '(1,28,28)' into a tuple of int."""
+    text = str(text).strip()
+    if not (text.endswith(")")) or not (text.startswith("(")):
+        raise ValueError("Invalid input-size format, expected something like '(1,28,28)'")
+    return tuple(int(value, 10) for value in text[1:-1].split(",") if value.strip() != "")
+
+
+def parse_floats(text: str) -> tuple:
+    """Converts '0.485,0.456,0.406' into a tuple of float."""
+    return tuple(float(value) for value in str(text).split(",") if value.strip() != "")
+
+
+def build_argument_parser() -> ArgumentParser:
+    parser = ArgumentParser(
+        prog="nmcm_parser", description="Generates json-, hex- and header-files from a pytorch model"
+    )
+
+    source = parser.add_argument_group("model")
+    source.add_argument("--model", type=str, help="path to the pytorch model (saved with torch.save(model, path))")
+    source.add_argument(
+        "--graph", type=str, help="path to a framework-neutral graph file (.npz) instead of --model; needs no pytorch"
+    )
+    source.add_argument(
+        "--input_size", type=str, help="input-size of the model without the batch dimension", default="(1,28,28)"
+    )
+    source.add_argument(
+        "--frontend",
+        choices=FRONTENDS,
+        default="hooks",
+        help="how the pytorch model is read: 'hooks' (default) for plain sequential models, "
+        "'fx' (torch.fx symbolic trace) for models with operations in forward(), skip connections, LSTM or GRU",
+    )
+    source.add_argument(
+        "--batch_dim",
+        type=int,
+        default=0,
+        help="position of the batch dimension in the model input, used to check the front end against "
+        "pytorch (default 0; 1 for time-major recurrent models)",
+    )
+    source.add_argument(
+        "--verify_frontend",
+        action=BooleanOptionalAction,
+        default=True,
+        help="compare the graph with the pytorch model on random inputs (default on)",
+    )
+
+    fmt = parser.add_argument_group("format")
+    fmt.add_argument(
+        "--layout", type=int, choices=LAYOUTS, default=None, help=f"model format layout (default {DEFAULT_LAYOUT})"
+    )
+    fmt.add_argument(
+        "--format_version", type=str, default=None, help="content of the version field, MM.mm.pp (default per layout)"
+    )
+    fmt.add_argument(
+        "--config",
+        type=str,
+        default=None,
+        help="optional config-file (.md): selects the format version and is checked against the layout tables",
+    )
+    fmt.add_argument(
+        "--param_encoding", choices=PARAM_ENCODINGS, default="float32", help="encoding of float parameters"
+    )
+    fmt.add_argument(
+        "--frozen_placement",
+        choices=FROZEN_PLACEMENTS,
+        default="trainable",
+        help="where parameters with requires_grad=False are stored: 'trainable' (default) puts them into the "
+        "trainable image like all others, and TrainingConfig alone decides on the device what is trained; 'model' "
+        "writes them as frozen blocks into the model image, which the runtime reads in place from flash, so that "
+        "the trainable image, its SRAM copy and a checkpoint hold the trainable parameters only",
+    )
+
+    passes = parser.add_argument_group("passes (each one is verified with the numpy reference executor)")
+    passes.add_argument(
+        "--fold_batchnorm",
+        action=BooleanOptionalAction,
+        default=False,
+        help="fold BatchNorm into the Conv2d/Linear in front of it (default off; folded BatchNorm parameters "
+        "can no longer be trained on the device)",
+    )
+    passes.add_argument(
+        "--fuse_activations",
+        action=BooleanOptionalAction,
+        default=False,
+        help="fuse activations into Conv2d/Linear/Add (default off; needs layout 3)",
+    )
+    passes.add_argument(
+        "--fuse_hardswish",
+        choices=HARDSWISH_MODES,
+        default="frozen",
+        help="'frozen' (default): fuse HardSwish only where no gradient has to pass; 'never'",
+    )
+    passes.add_argument(
+        "--split_recurrent",
+        action=BooleanOptionalAction,
+        default=True,
+        help="split stacked LSTM/GRU into single layers (default on; the format holds single layers only)",
+    )
+    passes.add_argument(
+        "--freeze_all",
+        action=BooleanOptionalAction,
+        default=False,
+        help="treat all parameters as frozen: the model is not trained on the device (default off)",
+    )
+    passes.add_argument(
+        "--quantize",
+        action=BooleanOptionalAction,
+        default=False,
+        help="quantise to int8 from --calibration_data (default off; needs layout 3)",
+    )
+    passes.add_argument(
+        "--calibration_data",
+        type=str,
+        default=None,
+        help=".npy file with inputs of shape (samples,) + input_size: model inputs, or pixel values 0..255 "
+        "with --inference_u8; also used to verify the passes",
+    )
+    passes.add_argument(
+        "--conv_weight_scales",
+        choices=CONV_WEIGHT_SCALE_MODES,
+        default="per-channel",
+        help="weight scales of Conv2d (default per-channel); Linear always has one per layer",
+    )
+    passes.add_argument(
+        "--quantization_tolerance",
+        type=float,
+        default=0.1,
+        help="largest accepted int8 error of the model output as a fraction of the output range (default 0.1)",
+    )
+    passes.add_argument(
+        "--inference_u8",
+        action=BooleanOptionalAction,
+        default=False,
+        help="8-bit pixel input (ModelRuntime::inference_u8): input scale in pixel units, zero point -128, "
+        "mean/std folded into the first layer (default off; needs --quantize)",
+    )
+    passes.add_argument("--u8_scale", type=float, default=1.0 / 255.0, help="pixel scale (default 1/255)")
+    passes.add_argument(
+        "--u8_mean", type=str, default="0", help="mean per channel after scaling, e.g. 0.485,0.456,0.406"
+    )
+    passes.add_argument("--u8_std", type=str, default="1", help="std per channel after scaling, e.g. 0.229,0.224,0.225")
+    passes.add_argument(
+        "--u8_allow_border_mismatch",
+        action=BooleanOptionalAction,
+        default=False,
+        help="accept that a zero-padded first convolution with a non-zero mean differs at the image border",
+    )
+    passes.add_argument(
+        "--verify",
+        action=BooleanOptionalAction,
+        default=True,
+        help="verify every pass and the written files with the reference executor (default on)",
+    )
+
+    out = parser.add_argument_group("outputs")
+    out.add_argument(
+        "--header_out_dir", type=str, help="destination directory of generated header-files", default="output"
+    )
+    out.add_argument(
+        "--hex_out_dir", type=str, help="destination directory of generated hex- (+json-) files", default="output"
+    )
+    out.add_argument("--headers", action=BooleanOptionalAction, default=True, help="write the C++ headers")
+    out.add_argument("--json", action=BooleanOptionalAction, default=True, help="write model.json")
+    out.add_argument(
+        "--json_data", action=BooleanOptionalAction, default=True, help="include parameter values in model.json"
+    )
+    return parser
+
+
+def load_model_graph(args):
+    """Builds the model graph from --graph or from a pytorch model."""
+    if args.graph is not None:
+        return load_graph(os.path.abspath(args.graph))
+
+    input_size = parse_shape(args.input_size)
+    try:
+        import torch
+    except ImportError as error:
+        raise RuntimeError(
+            f"reading a pytorch model needs pytorch ({error}); a framework-neutral graph can be exported with --graph"
+        ) from None
 
     # load pytorch model
-    model = torch.load(os.path.abspath(model), weights_only=False)
+    model = torch.load(os.path.abspath(args.model), weights_only=False)
 
-    # Construct all classes
+    if args.frontend == "fx":
+        from nmcm_common.frontends.torch_fx import trace_fx
+
+        graph = trace_fx(model, input_size)
+    else:
+        from nmcm_common.frontends.torch_hooks import trace_hooks
+
+        graph = trace_hooks(model, input_size)
+
+    if args.verify_frontend:
+        from nmcm_common.frontends.torch_verify import verify_against_torch
+
+        print("[INFO] " + verify_against_torch(model, graph, batch_dim=args.batch_dim).line())
+    return graph
+
+
+def select_layout(args):
+    """Layout and version from --layout, --format_version and --config."""
+    layout = args.layout
+    version = args.format_version
+    if args.config is not None:
+        config = ConfigParser(args.config).ReadConfigfile()
+        config_layout_nr, config_version = config_layout(config)
+        if layout is not None and layout != config_layout_nr:
+            raise FormatError(
+                f"--layout {layout} contradicts the config-file, whose version '{config_version}' selects "
+                f"layout {config_layout_nr}"
+            )
+        layout = config_layout_nr
+        verify_config(config, layout)
+        if version is None:
+            version = config_version
+    return (DEFAULT_LAYOUT if layout is None else layout), version
+
+
+def main(argv=None) -> int:
+    args = build_argument_parser().parse_args(argv)
+    if (args.model is None) == (args.graph is None):
+        print("[ERROR] exactly one of --model and --graph is required")
+        return 2
+
     try:
-        json_writer = JSONWriter(os.path.join(args.hex_out_dir, "model.json"))
-        hex_writer = HexWriter(os.path.join(args.hex_out_dir, "model.hex"))
-        header_writer = HeaderWriter(
-            os.path.join(args.header_out_dir, "model_types.h"),
-            os.path.join(args.header_out_dir, "model_structs.h"),
-            os.path.join(args.header_out_dir, "model_enums.h"),
+        layout, version = select_layout(args)
+        graph = load_model_graph(args)
+        print("[INFO] Model as read:")
+        print(graph.summary())
+
+        calibration = None
+        if args.calibration_data is not None:
+            calibration = np.load(os.path.abspath(args.calibration_data), allow_pickle=False)
+
+        u8_input = None
+        if args.inference_u8:
+            u8_input = U8Input(
+                scale=args.u8_scale,
+                mean=parse_floats(args.u8_mean),
+                std=parse_floats(args.u8_std),
+                allow_border_mismatch=args.u8_allow_border_mismatch,
+            )
+
+        options = ExportOptions(
+            layout=layout,
+            version=version,
+            fold_batchnorm=args.fold_batchnorm,
+            fuse_activations=args.fuse_activations,
+            fuse_hardswish=args.fuse_hardswish,
+            split_stacked_recurrent=args.split_recurrent,
+            freeze_all=args.freeze_all,
+            quantize=args.quantize,
+            conv_weight_scales=args.conv_weight_scales,
+            u8_input=u8_input,
+            quantization_tolerance=args.quantization_tolerance,
+            param_encoding=args.param_encoding,
+            frozen_placement=args.frozen_placement,
+            verify=args.verify,
         )
-        config_parser = ConfigParser(config)
-        header = Header()
-    except Exception as e:
-        print(e)
-        sys.exit(-1)
+        result = export_graph(graph, options, calibration)
+        print("[INFO] Model as exported:")
+        print(result.graph.summary())
+        for line in result.report().splitlines():
+            print("[INFO] " + line)
 
-    # Parse config file
-    config_data = config_parser.ReadConfigfile()
-
-    # Variable from optimizer
-    mask = Masks()
-
-    # generate Model summary
-    layers = summary(model, input_size=input_size)
-    idx = 0
-
-    # Construct Layers
-    model_struct = []
-    for key, value in layers.items():
-        classname = str(key).split("-")[0]
-
-        print(f"[INFO] Conversion of Layer {idx+1}: {classname} started...")
-
-        # look for class by name
-        try:
-            dynamic_class = globals()[classname]
-        except Exception as e:
-            print(f"An error occurred: {e}")
-            sys.exit(-1)
-
-        mask.Weight_Mask = None
-
-        try:
-            # Create correct layer class
-            class_instance = dynamic_class(config_data)
-            class_instance.define_data(idx, value, mask)
-            class_instance.generate_data()
-            model_struct.append(class_instance)
-
-            print(f"[INFO] Conversion of Layer {idx+1}: {classname} completed")
-
-        except Exception as e:
-            print(f"[ERROR] Error converting Layer {idx+1} ({classname}): {e}")
-            sys.exit(-1)
-
-        idx += 1
-
-    header.define_data(model_struct)
-    header.generate_data(config_data)
-
-    # insert header at the front
-    model_struct.insert(0, header)
-
-    # update modular array-sizes
-    config_data = update_header_offset_length(model_struct, config_data)
-
-    # generate outputs
-    model_struct = hex_writer.writeHEX(model_struct)
-    json_writer.writeJSON(model_struct)
-    header_writer.write(config_data)
+        # generate outputs
+        written = write_outputs(
+            result, args.hex_out_dir, args.header_out_dir if args.headers else None, args.json, args.json_data
+        )
+        for path in written:
+            print(f"[INFO] wrote {path}")
+    except (GraphError, FormatError, RuntimeError, OSError, ValueError) as error:
+        # GraphError covers unsupported models and failed verifications.
+        print(f"[ERROR] {error}")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    # Create the argument parser
-    parser = ArgumentParser(description="Generates json-, hex- and header-files from a pytorch models")
-
-    # Add arguments
-    parser.add_argument("--config", type=str, help="path to the config-file", default="config.md")
-    parser.add_argument("--model", type=str, help="path to the model", required=True)
-    parser.add_argument("--input_size", type=str, help="input-size of the model", default="(1,28,28)")
-    parser.add_argument(
-        "--header_out_dir", type=str, help="destination directory of generated header-files", default="output"
-    )
-    parser.add_argument(
-        "--hex_out_dir", type=str, help="destination directory of generated hex- (+json-) files", default="output"
-    )
-
-    # Parse the arguments
-    args = parser.parse_args()
-
-    # convert inputsize str to tuple of int
-    if not (str(args.input_size).endswith(")")) or not (str(args.input_size).startswith("(")):
-        raise RuntimeError("Invalid input-size format")
-    args.input_size = str(args.input_size).removeprefix("(").removesuffix(")")
-
-    input = ()
-    for value in str(args.input_size).split(","):
-        input = input + (int(value, 10),)
-
-    args.input_size = input
-
-    main(args)
+    sys.exit(main())

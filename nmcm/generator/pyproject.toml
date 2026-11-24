@@ -33,9 +33,7 @@ version_file = "nmcm_generator/_version.py"
 local_scheme = "no-local-version"
 
 [tool.setuptools.packages.find]
-include = [
-    "nmcm_generator/**",
-]
+include = ["nmcm_generator", "nmcm_generator.*"]
 
 [tool.isort]
 profile = "black"
