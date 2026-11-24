@@ -1,0 +1,34 @@
+# Microbots CodeCell C6: ESP-IDF settings on top of ESP-IDF's defaults.
+# The build writes the complete sdkconfig into its build directory.
+
+# Chip and flash: ESP32-C6FH8 with 8 MiB flash in the package, 80 MHz.
+CONFIG_IDF_TARGET="esp32c6"
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# The high-performance RISC-V core at 160 MHz; code optimized for speed (-O2, also for the
+# Edgeist libraries). The core has no FPU: floating point is computed by libgcc.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# 1 ms tick: edgeist_net_poll() yields for one tick in the wait loops of the application.
+CONFIG_FREERTOS_HZ=1000
+# One core: the application computes on it for seconds without a pause (training), the WLAN
+# driver and the network preempt it with their higher priorities. The idle task then runs only
+# when the application waits, so the task watchdog does not watch it.
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=n
+# app_main() starts NVS and the WLAN driver.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+
+# The console is the USB-Serial/JTAG unit of the chip (the USB-C connector). Output is dropped
+# when nobody reads it for 50 ms, so the firmware does not wait for a terminal.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# The application ends its lines with CR LF itself: no translation of LF on the console.
+CONFIG_LIBC_STDOUT_LINE_ENDING_LF=y
+
+# Sockets and TCP windows as on the other ESP-IDF boards (doc/networking.md).
+CONFIG_LWIP_MAX_SOCKETS=24
+CONFIG_LWIP_TCP_WND_DEFAULT=11680
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=11680
