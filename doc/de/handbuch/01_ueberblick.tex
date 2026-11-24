@@ -1,0 +1,169 @@
+\chapter{Edgeist im Überblick}\label{kap:ueberblick}
+
+\section{Was Edgeist ist}
+
+Edgeist führt neuronale Netze auf Mikrocontrollern aus und trainiert sie dort weiter. Ein
+Modell wird am PC entworfen und trainiert, in ein kompaktes Binärformat exportiert und auf
+das Gerät gebracht. Dort rechnet es Vorhersagen (Inferenz) und passt seine Gewichte mit
+neuen Daten an (Retraining, \enquote{on-device training}). Die trainierten Gewichte werden im
+Flash gesichert und überstehen Reset und Stromausfall. Ist ein Modell für ein Gerät zu groß
+oder soll die Arbeit verteilt werden, teilt Edgeist es schichtweise auf mehrere Geräte auf,
+die über Ethernet zusammenarbeiten.
+
+Edgeist besteht aus fünf Teilen:
+
+\begin{xltabular}{\linewidth}{@{}P{3.6cm}L@{}}
+\toprule
+Teil & Aufgabe \\
+\midrule
+Runtime \newline \pfad{runtime/} & C++20-Bibliothek \code{edgeist::runtime}: liest das Modell, rechnet
+  Inferenz und Training, plant den Speicher, verwaltet Checkpoints. Ohne Exceptions, ohne RTTI,
+  ohne Heap in den Aufrufen für Inferenz und Training. \\
+Verteilung \newline \pfad{distributed/} & \code{edgeist::distributed}: ein Modell auf mehreren
+  Geräten, mit Protokoll, Koordinator, Workern und vier Transports (im Prozess, TCP am PC, lwIP,
+  W5500). \\
+Exporter \newline \pfad{nmcm/} & Python-Werkzeug: wandelt ein PyTorch-Modell (oder einen
+  Graphen ohne PyTorch) in das Modellformat NMCF, faltet BatchNorm, verschmilzt Aktivierungen,
+  quantisiert. \\
+Board-Firmware \newline \pfad{boards/} & Firmware für NUCLEO-H563ZI, NUCLEO-F767ZI,
+  NUCLEO-N657X0-Q, FRDM-MCXN947 und Keil MCBSTM32F200, deutlich getrennt von der
+  Edgeist-Implementierung. \\
+Referenzmodell \newline \pfad{tools/} & Python-Nachbildung aller Rechenwege; die Tests vergleichen
+  die Runtime damit. \\
+\bottomrule
+\end{xltabular}
+
+\section{Der Weg eines Modells}\label{sec:weg}
+
+\begin{center}
+\begin{tikzpicture}[
+  box/.style={draw=accent, fill=accent!6, rounded corners=2pt, align=center, font=\small, minimum height=1.0cm, text width=2.5cm},
+  file/.style={draw=black!40, fill=boxgrey, align=center, font=\small, minimum height=0.8cm, text width=2.6cm},
+  arr/.style={-Stealth, thick, accent!70!black}]
+\node[box] (py) {PyTorch-Modell\\(oder Graph)};
+\node[box, right=0.6cm of py] (nmcm) {Exporter\\\code{nmcm}};
+\node[file, right=0.6cm of nmcm, yshift=0.55cm] (m) {\code{model.hex}\\Modellabbild};
+\node[file, right=0.6cm of nmcm, yshift=-0.55cm] (t) {\code{model_trainable.hex}};
+\node[box, right=0.6cm of m, yshift=-0.55cm] (fw) {Firmware-Build\\(CMake)};
+\draw[arr] (py) -- (nmcm);
+\draw[arr] (nmcm.east) -- (m.west);
+\draw[arr] (nmcm.east) -- (t.west);
+\draw[arr] (m.east) -- (fw.west);
+\draw[arr] (t.east) -- (fw.west);
+\node[box, below=1.3cm of fw, text width=4.2cm] (board) {Board: Flash\\Modellabbild, Werksgewichte,\\Checkpoint-Slots A/B};
+\node[box, left=0.8cm of board, text width=4.0cm] (ram) {Board: RAM\\Arbeitskopie der trainierbaren\\Gewichte, Arena};
+\draw[arr] (fw) -- node[right, font=\footnotesize]{flashen} (board);
+\draw[arr] (board) -- node[above, font=\footnotesize]{laden} (ram);
+\draw[arr, dashed] (ram.south) .. controls +(0,-0.9) and +(0,-0.9) .. node[below, font=\footnotesize]{Checkpoint sichern} (board.south);
+\end{tikzpicture}
+\end{center}
+
+\begin{enumerate}
+  \item \textbf{Modell entwerfen und trainieren} am PC, meist mit PyTorch.
+  \item \textbf{Exportieren} mit \code{nmcm}: Es entstehen zwei Dateien. Das
+        \emph{Modellabbild} (\code{model.hex}) enthält die Struktur und alle Gewichte, die auf
+        dem Gerät nicht trainiert werden. Das \emph{trainierbare Abbild}
+        (\code{model_trainable.hex}) enthält nur die Gewichte, die das Gerät verändern darf.
+  \item \textbf{Firmware bauen:} CMake bettet beide Dateien und einige Beispieldaten in die
+        Firmware ein.
+  \item \textbf{Auf dem Gerät:} Das Modellabbild bleibt im Flash und wird dort gelesen. Das
+        trainierbare Abbild wird ins RAM kopiert (aus dem neuesten Checkpoint, sonst aus den
+        Werksgewichten). Inferenz und Training rechnen in einer festen Speicherfläche, der
+        \emph{Arena}. Nach dem Training sichert die Firmware die neuen Gewichte in einem von
+        zwei Checkpoint-Slots.
+\end{enumerate}
+
+\section{Ein Knoten oder mehrere}\label{sec:ein-oder-mehrere}
+
+\begin{center}
+\begin{tikzpicture}[
+  node/.style={draw=accent, fill=accent!6, rounded corners=2pt, align=center, font=\small, minimum height=1.1cm, text width=2.5cm},
+  arr/.style={-Stealth, thick, accent!70!black}]
+\node[node] (a) {Board\\Schichten 0 bis $L$};
+\node[font=\small\bfseries, above=0.15cm of a] {ein Knoten};
+\node[node, right=1.8cm of a] (n0) {Knoten 0\\(Koordinator)\\Schichten $[0,a)$};
+\node[node, right=0.7cm of n0] (n1) {Knoten 1\\Schichten $[a,b)$};
+\node[node, right=0.7cm of n1] (n2) {Knoten 2\\Schichten $[b,L)$};
+\node[font=\small\bfseries, above=0.15cm of n1] {mehrere Knoten (Cluster)};
+\draw[arr] ([yshift=3pt]n0.east) -- ([yshift=3pt]n1.west);
+\draw[arr] ([yshift=3pt]n1.east) -- ([yshift=3pt]n2.west);
+\draw[arr] ([yshift=-3pt]n2.west) -- ([yshift=-3pt]n1.east);
+\draw[arr] ([yshift=-3pt]n1.west) -- ([yshift=-3pt]n0.east);
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{Ein Knoten:} Ein Board besitzt alle Schichten. Das ist der Normalfall
+        (Kapitel~\ref{kap:inferenz} und~\ref{kap:retraining}).
+  \item \textbf{Mehrere Knoten:} Das Modell wird zwischen Schichten in zusammenhängende
+        Bereiche geteilt. Knoten~0 ist der Koordinator: Er hat die Eingangsdaten und steuert
+        den Ablauf. Die Aktivierungen laufen vorwärts von Knoten zu Knoten, beim Training laufen
+        die Gradienten zurück. Das Ergebnis ist bitgleich mit einem einzelnen Gerät
+        (Kapitel~\ref{kap:vinferenz} und~\ref{kap:vtraining}).
+\end{itemize}
+
+Für die Anwendung auf den Boards ist der Unterschied eine Einstellung beim Bauen: Ohne
+Peer-Liste ist die Firmware ein einzelnes Board, mit der Liste
+\code{EDGEIST_BOARD_PEERS} ist sie ein Knoten eines Clusters.
+
+\section{Begriffe}
+
+\begin{xltabular}{\linewidth}{@{}P{3.6cm}L@{}}
+\toprule
+Begriff & Bedeutung \\
+\midrule
+Block, Layer, Schicht & ein Rechenschritt des Netzes, z.\,B. \code{Linear} oder \code{Conv2d};
+  Kapitel~\ref{kap:bloecke} beschreibt alle. \\
+Verbindung & welcher Block den Ausgang welches anderen liest: Kette oder Graph mit
+  Skip-Verbindungen (\code{Add}). \\
+Modellabbild & Struktur und eingefrorene Gewichte; bleibt im Flash. \\
+Trainierbares Abbild & die Gewichte, die das Gerät trainiert; Arbeitskopie im RAM, gesichert in
+  Checkpoints. \\
+Arena & feste Speicherfläche, aus der die Runtime bei \code{init} alle Puffer nimmt. \\
+Checkpoint & gesichertes trainierbares Abbild in einem von zwei Flash-Slots (A/B). \\
+Partition & zusammenhängender Schichtbereich $[a,b)$, den ein Knoten besitzt. \\
+Koordinator, Worker & Knoten~0 steuert, alle anderen beantworten nur Anfragen. \\
+Transport & zuverlässige Byte-Verbindung zwischen Knoten (z.\,B. TCP über lwIP). \\
+\bottomrule
+\end{xltabular}
+
+Anhang~\ref{anh:glossar} enthält ein ausführlicheres Glossar.
+
+\section{Was geprüft ist}\label{sec:stand}
+
+\begin{xltabular}{\linewidth}{@{}P{3.8cm}P{5.6cm}L@{}}
+\toprule
+Bereich & Am Board geprüft (19.\,bis 23.11.2026) & Nur am PC geprüft oder offen \\
+\midrule
+Inferenz, Retraining, Checkpoints & alle fünf Boards; gleiche Verluste auf allen;
+  Reset während des Commits auf F767, MCXN947, N657 und MCB; Stromausfall auf N657 &
+  alle Blocktypen in fp32, fp16 und int8 gegen das Referenzmodell (Host-Tests) \\
+Training gegen den PC (\code{train_compare}) & MobileNetV1 fp32: PASS auf F767, MCXN947 und N657;
+  MobileNetV3-Small: PASS auf H563; GRU fp32: PASS auf dem MCB; verteilt auf allen fünf Boards:
+  MobileNetV1, V2, V3-Small, gestapeltes LSTM und GRU, größtes Modell (alle PASS) &
+  PyTorch-Backend am 24.11.2026 mit PyTorch~2.15 gegen die numpy-Referenz geprüft; PyTorch
+  gegen ein Board nicht \\
+Ethernet & alle fünf Boards: DHCP, Adressmeldung, Ping, UDP- und TCP-Echo; PHY-Ausfall mitten
+  in einer TCP-Übertragung auf F767, H563 und MCB & W5500 nur übersetzt; PHY-Ausfall auf MCXN947
+  und N657 nicht nachgestellt \\
+Cluster & alle fünf Boards, gleiche Verluste wie ein Board, Commit auf allen, Neustarts von
+  Koordinator und Workern; verteiltes Training gegen den PC (Abschnitt~\ref{sec:cluster-tests});
+  ein Modell, das größer ist als jedes Board (20.11.); sechs Boards über Ethernet und WLAN in
+  einem Cluster (23.11.) &
+  mehr als sechs Boards in einem Cluster \\
+Exporter & alle Exporte mit der numpy-Referenz und der C++-Runtime verglichen &
+  beide PyTorch-Frontends am 24.11.2026 mit PyTorch~2.15 geprüft; \code{nmcm\_generator} und
+  \code{nmcm\_packer} nicht ausgeführt \\
+Große Referenzmodelle & Speicher laut Planer (MobileNetV1 0,25 bei 96×96, LSTM/GRU mit 64 Zuständen);
+  torchvisions MobileNetV2 und V3-Small in der Kamera-Anwendung (Raspberry Pi, PSOC Edge) &
+  die Referenzmodelle selbst nie mit trainierten Gewichten auf einem Board gelaufen \\
+\bottomrule
+\end{xltabular}
+
+\begin{achtung}[Was erst kurz belegt ist]
+Echtes PyTorch stand bei der Entwicklung lange nicht zur Verfügung; die Wege über
+\code{--backend torch} und die beiden PyTorch-Frontends des Exporters liefen erst am
+24.11.2026 mit PyTorch~2.15 (alle Tests bestanden), davor nur gegen Nachbildungen. Andere
+PyTorch-Versionen sind ungeprüft. Ein Modell aus PyTorch daher nach dem Export weiterhin mit
+\code{nmcm_checker} und \code{edgeist-desktop} prüfen (Abschnitt~\ref{sec:pruefen}).
+\end{achtung}

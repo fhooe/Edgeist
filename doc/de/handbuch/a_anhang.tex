@@ -1,0 +1,215 @@
+\chapter{Kurzreferenz der Befehle}\label{anh:befehle}
+
+\textbf{Am PC}
+\begin{lstlisting}[style=sh]
+cmake --preset host-release && cmake --build --preset host-release   # bauen
+ctest --preset host-debug --output-on-failure                         # testen (nach Bau von host-debug)
+tools/run_host_presets.sh                                             # alle fünf Host-Presets
+build/host-release/examples/desktop/edgeist-desktop --model m.hex --trainable t.hex --validate-only
+python -m nmcm_parser --model model.pth --frontend fx --input_size "(3,96,96)" --hex_out_dir out
+python -m nmcm_checker --model out/model.hex
+examples/distributed_host/run_local.sh build/host-release 3
+\end{lstlisting}
+
+\textbf{Firmware bauen}
+\begin{lstlisting}[style=sh]
+cmake --preset <board>-release && cmake --build --preset <board>-release
+# <board>: nucleo-h563zi, nucleo-f767zi, nucleo-n657x0-q, frdm-mcxn947
+\end{lstlisting}
+
+\textbf{Flashen}
+\begin{lstlisting}[style=sh]
+# NUCLEO-H563ZI (OpenOCD von ST)
+openocd -f interface/stlink-dap.cfg -c "transport select dapdirect_swd" -f target/stm32h5x.cfg \
+    -c "program <elf> verify reset exit"
+# NUCLEO-F767ZI
+openocd -f interface/stlink.cfg -f target/stm32f7x.cfg -c "program <elf> verify reset exit"
+# NUCLEO-N657X0-Q, Development Boot (BOOT1 2-3, RESET)
+OPENOCD=<openocd von ST> N6_PROBE=<nr> boards/nucleo-n657x0-q/tools/n6_load.sh <elf>
+# NUCLEO-N657X0-Q, in den externen Flash; danach BOOT0 1-2, BOOT1 1-2 und Kaltstart
+OPENOCD=<openocd von ST> N6_PROBE=<nr> boards/nucleo-n657x0-q/tools/n6_flash.sh <build-verzeichnis>
+# FRDM-MCXN947
+<python von pyOCD> boards/frdm-mcxn947/tools/mcxn_flash.py flash <elf>
+# MCBSTM32F200 (Keil ULINK-ME/ULINK2, OpenOCD der Distribution); Konsole über RTT
+boards/mcbstm32f200/tools/flash.sh <elf>
+python3 boards/mcbstm32f200/tools/console.py --reset --until "Edgeist: done"
+\end{lstlisting}
+
+\textbf{Mit mehreren Debuggern}
+\begin{lstlisting}[style=sh]
+st-info --probe                       # Seriennummern der ST-LINKs
+ls -l /dev/serial/by-id/              # Konsolen mit Seriennummer
+openocd -f interface/stlink.cfg -c "adapter serial <nr>" -f target/stm32f7x.cfg ...
+MCB_PROBE=<nr> boards/mcbstm32f200/tools/flash.sh <elf>   # mehrere Keil-Adapter
+\end{lstlisting}
+
+\textbf{Netzwerk}
+\begin{lstlisting}[style=sh]
+python3 boards/common/tools/net_discover.py --echo
+python3 boards/common/tools/net_echo.py <ip> --tcp-bytes 2000000
+\end{lstlisting}
+
+\textbf{Training am PC und am Gerät vergleichen}
+\begin{lstlisting}[style=sh]
+python3 examples/train_compare/export_case.py --arch mobilenet --out <fall> --planner <edgeist-train-compare>
+python3 examples/train_compare/train_pc.py --case <fall>
+python3 examples/train_compare/capture_log.py --port <tty> --out <fall>/board.log
+# MCBSTM32F200: statt capture_log.py die RTT-Konsole
+python3 boards/mcbstm32f200/tools/console.py --reset --out <fall>/board.log --until "Edgeist: done"
+python3 examples/train_compare/compare.py --case <fall> --device <fall>/board.log
+\end{lstlisting}
+
+\chapter{Build-Optionen am PC}\label{anh:cmake}
+
+Die Firmware-Variablen stehen in Abschnitt~\ref{sec:fw-konfig}. Für alle Builds gelten:
+
+\begin{xltabular}{\linewidth}{@{}P{5.4cm}P{1.6cm}L@{}}
+\toprule
+Option & Standard & Bedeutung \\
+\midrule
+\code{EDGEIST_BUILD_TESTS} & ON & Tests bauen (Firmware-Presets: OFF) \\
+\code{EDGEIST_BUILD_EXAMPLES} & ON & Beispiele bauen \\
+\code{EDGEIST_ENABLE_TRAINING} & ON & Trainingscode \\
+\code{EDGEIST_ENABLE_EXCEPTIONS}, \code{_RTTI} & ON & nur für Beispiele und Werkzeuge; die Bibliotheken brauchen sie nicht (Firmware: OFF) \\
+\code{EDGEIST_ENABLE_ASAN}, \code{_UBSAN} & OFF & Sanitizer am PC \\
+\code{EDGEIST_DETERMINISTIC_MATH} & ON & keine Kontraktion, kein Fast-Math: gleiche Bits überall \\
+\code{EDGEIST_BOARD} & -- & Board-Verzeichnis unter \pfad{boards/} (setzen die Presets) \\
+\code{EDGEIST_TARGET_CPU_FLAGS} & -- & z.\,B. \code{-mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard} \\
+\bottomrule
+\end{xltabular}
+
+\chapter{Ports, Adressen, Schnittstellen}\label{anh:ports}
+
+\begin{xltabular}{\linewidth}{@{}P{4.6cm}L@{}}
+\toprule
+Was & Wert \\
+\midrule
+Konsole & virtueller COM-Port des Debuggers, 115200 Baud, 8N1 \\
+Echo-Dienst & UDP und TCP Port 7 \\
+Adressmeldung & UDP-Broadcast an Port 7007, alle 5\,s \\
+Cluster & TCP, Port aus der Peer-Liste (im Beispiel 47000) \\
+Statische Adresse ohne DHCP & 192.168.31.250/24, Gateway 192.168.31.1 (einstellbar) \\
+Link-Local & 169.254.x.x (lwIP AutoIP) \\
+MAC-Adresse & \code{02:ED} + 4 Byte aus der Chip-UID \\
+Protokoll & Rahmen \code{EGDP}, Version 2; Hallo \code{EGHI} \\
+Checkpoint & Header \code{EGCP}, Commit-Marke \code{EGOK} \\
+Modellformat & \code{NMCF}, Layout 3 (\code{03.00.00}) \\
+\bottomrule
+\end{xltabular}
+
+\chapter{Glossar}\label{anh:glossar}
+
+\begin{description}[style=nextline, leftmargin=1.2cm]
+  \item[Aktivierung, verschmolzen] Aktivierungsfunktion, die eine \code{Linear}, \code{Conv2d}
+        oder \code{Add} selbst anwendet, statt einer eigenen Schicht.
+  \item[Arena (\code{ScratchArena})] feste Speicherfläche; \code{init} nimmt alle Puffer daraus,
+        danach wird nichts mehr belegt.
+  \item[BPTT] Back-Propagation Through Time: Training rekurrenter Schichten über die letzten $K$
+        Zeitschritte (\code{bptt_window}).
+  \item[Checkpoint] gesichertes trainierbares Abbild in einem von zwei Flash-Slots.
+  \item[CMSIS-DAP] von ARM festgelegtes USB-Protokoll für Debug-Adapter; Keil ULINK-ME, ULINK2
+        und MCU-Link sprechen es, OpenOCD und pyOCD verstehen es.
+  \item[Development Boot] Startart des N657, in der der Debugger die Firmware ins SRAM lädt.
+  \item[Debug-Mailbox] Weg, über den der Boot-ROM des MCXN947 eine Debug-Sitzung öffnet.
+  \item[Eingefrorener Block] Parameterblock im Modellabbild; wird nicht trainiert und direkt aus
+        dem Flash gelesen.
+  \item[Fingerabdruck] CRC32 des Modellabbilds; ordnet Checkpoints einem Modell zu. Im Cluster
+        vergleichen die Knoten den Fingerabdruck des vollständigen Modells.
+  \item[Fenster] der Teil des vollständigen trainierbaren Abbilds, den ein Partitionsabbild als
+        sein trainierbares Abbild hält; die Fenster einer Aufteilung ergeben hintereinander das
+        vollständige Abbild.
+  \item[Generation] fortlaufende Nummer eines Checkpoints; im Cluster auf allen Knoten gleich.
+  \item[Gehaltener Tensor] Ausgang einer Schicht, den ein späterer Block (z.\,B. ein \code{Add})
+        noch braucht.
+  \item[Koordinator] Knoten 0 eines Clusters; hat die Daten und steuert.
+  \item[Mikro-Batch] Proben, deren Gradienten summiert werden, bevor ein Schritt erfolgt.
+  \item[Modellabbild] \code{model.hex}: Struktur und eingefrorene Gewichte.
+  \item[NMCF] das Binärformat der Modelle.
+  \item[Partition] zusammenhängender Schichtbereich eines Knotens.
+  \item[Partitionsabbild] Modellabbild und trainierbares Abbild eines Knotens, die nur die
+        Parameter seiner Schichten halten, dazu die Header aller Schichten
+        (\pfad{doc/file_format.md}, Abschnitt~3.3).
+  \item[Peer-Liste] Adressen aller Knoten eines Clusters in der Reihenfolge ihrer Nummern.
+  \item[PHY] Baustein zwischen Ethernet-MAC des Chips und Kabel; verhandelt Geschwindigkeit und
+        Duplex mit der Gegenstelle (Autonegotiation). Seine Grundeinstellung liest er beim Reset
+        aus Strap-Pins.
+  \item[RTT] Real-Time Transfer: Ringpuffer im RAM des Ziels, den der Debugger liest, während die
+        Firmware läuft; die Konsole des MCBSTM32F200.
+  \item[Trainierbares Abbild] \code{model_trainable.hex}: die Gewichte, die das Gerät trainiert.
+  \item[Transport] zuverlässige Byte-Verbindung zwischen Knoten.
+  \item[Worker] Knoten eines Clusters außer Knoten 0; beantwortet Anfragen.
+  \item[Zwei-Phasen-Commit] Checkpoint im Cluster, der entweder auf allen Knoten gilt oder auf
+        keinem.
+\end{description}
+
+\chapter{Weiterführende Dokumente}\label{anh:dokumente}
+
+\begin{xltabular}{\linewidth}{@{}P{6.4cm}L@{}}
+\toprule
+Dokument & Inhalt \\
+\midrule
+\pfad{README.md}, \pfad{CHANGELOG.md} & Überblick, Schnellstart, alle Änderungen \\
+\pfad{doc/architecture.md} & wie die Teile zusammenhängen \\
+\pfad{doc/file_format.md}, \pfad{doc/exporter.md} & Modellformat Byte für Byte; Exporter mit allen Optionen \\
+\pfad{doc/activations.md}, \pfad{doc/convolution.md}, \pfad{doc/graph_execution.md},
+  \pfad{doc/recurrent_layers.md}, \pfad{doc/quantisation.md} & die Runtime, Thema für Thema \\
+\pfad{doc/on_device_training.md} & Trainingsarten, Verluste, Optimierer, Speicher \\
+\pfad{doc/memory_budget.md} & Flash und RAM der Referenzmodelle \\
+\pfad{doc/checkpointing.md}, \pfad{doc/distributed_protocol.md}, \pfad{doc/transports.md} &
+  Checkpoints, Protokoll, Transports \\
+\pfad{doc/testing.md} & Presets, Tests, Referenzmodell \\
+\pfad{doc/stm32h563zi.md}, \pfad{boards/README.md}, \pfad{boards/<board>/README.md} & Firmware und Boards \\
+\pfad{examples/train_compare/README.md} & Vergleich PC/Gerät mit allen Messreihen \\
+\pfad{doc/de/edgeist_boards_portierung.pdf} & Portierung auf weitere Boards, Debugging \\
+\pfad{doc/de/edgeist_vor_den_aenderungen.pdf}, \pfad{edgeist_nach_den_aenderungen.pdf} & Stand vor und nach Version 2.1.0 \\
+\pfad{doc/de/anleitung_modell_exportieren_trainieren_vergleichen.pdf} & Anleitung zu \code{train_compare}
+  (ältere Preset-Namen, Abschnitt~\ref{sec:train-compare}) \\
+\bottomrule
+\end{xltabular}
+
+\chapter{Anforderung an dieses Handbuch}\label{anh:anforderung}
+
+\section*{Vorgegeben}
+
+Das Handbuch ist die zentrale Dokumentation für alle, die Edgeist zum ersten Mal verwenden. Es
+beschreibt, wie Modelle auf einem oder auf mehreren Knoten laufen; die Inferenz und das
+Retraining auf Mikrocontrollern; die verteilte Inferenz und das verteilte Training in einem Netzwerk
+von Mikrocontrollern; die unterstützten Modellarchitekturen aus Blöcken und Verbindungen; die
+unterstützten Blöcke mit je einem Unterkapitel. Dazu kommen die Kapitel Setup von Edgeist, Setup
+der Knoten (mit einem Unterkapitel je Board), explizite Änderungen am Code (mit den
+Unterkapiteln Trennschicht für den Netzwerk-Layer und neue Blöcke und Verbindungen für LSTM, GRU
+und MobileNet) und als Abschluss die Fehlerbehandlung mit einem Unterkapitel je Board.
+
+\section*{Ergänzt}
+
+Vor dem Schreiben wurden die gemeinsame Arbeit dieser Sitzung (Verlauf und Chatnachrichten), die
+deutschen Übersichten vom 18.11.2026, README, CHANGELOG und die Board-Dokumente nach vergessenen
+Punkten durchsucht. Ergänzt wurde:
+
+\begin{xltabular}{\linewidth}{@{}r P{6.0cm} L@{}}
+\toprule
+Nr. & Ergänzung & Wo im Handbuch \\
+\midrule
+E1 & Vom PyTorch-Modell zum Gerät: Export, Modellformat, Prüfen & Kapitel~\ref{kap:modelle} \\
+E2 & Datentypen und Quantisierung & Abschnitt~\ref{sec:datentypen} \\
+E3 & Speicher: Arena, Speicherplaner, Teil-Training & Abschnitte~\ref{sec:speicherplan}, \ref{sec:teiltraining} \\
+E4 & Checkpoints auf jedem Board und im Cluster & Abschnitte~\ref{sec:checkpoints}, \ref{sec:zwei-phasen} \\
+E5 & Netzwerk im Betrieb: DHCP, Meldung an den Laptop, Echo & Abschnitt~\ref{sec:netzwerk} \\
+E6 & Transports und Protokoll & Abschnitte~\ref{sec:protokoll}, \ref{sec:transports} \\
+E7 & Verteilt am PC üben & Abschnitt~\ref{sec:distributed-host} \\
+E8 & Training am PC und am Gerät vergleichen & Abschnitt~\ref{sec:train-compare} \\
+E9 & Testen am PC & Abschnitte~\ref{sec:host-build}, \ref{sec:erster-test} \\
+E10 & Werkzeuge und Herstellerpakete & Abschnitt~\ref{sec:debug-werkzeuge} \\
+E11 & Konfiguration von Hand statt STM32CubeMX/-IDE & Abschnitt~\ref{sec:cube} \\
+E12 & Firmware-Konfiguration über CMake & Abschnitt~\ref{sec:fw-konfig} \\
+E13 & Konsole, LEDs, mehrere Debugger & Abschnitte~\ref{sec:konsole}, \ref{sec:mehrere-boards} \\
+E14 & Takt und Messwerte & Abschnitte~\ref{sec:messwerte-inferenz}, \ref{sec:vergleich} \\
+E15 & Ein neues Board hinzufügen & Abschnitt~\ref{sec:neues-board} \\
+E16 & Weitere Code-Änderungen (Board-Struktur, wiederhergestellte Funktionen, Korrekturen, Kompatibilität) & Kapitel~\ref{kap:aenderungen} \\
+E17 & Fehlerbehandlung allgemein, Netzwerk und Cluster & Abschnitte~\ref{sec:fehlermeldung} bis \ref{sec:fehler-netz} \\
+E18 & Stand der Prüfung und Grenzen & Abschnitte~\ref{sec:stand}, \ref{sec:nicht-unterstuetzt} \\
+E19 & Anhänge zum Nachschlagen & Anhänge~\ref{anh:befehle} bis \ref{anh:dokumente} \\
+\bottomrule
+\end{xltabular}
+
+Dieselbe Liste mit Begründungen steht in \pfad{doc/de/edgeist_handbuch_anforderungen.md}.

@@ -1,0 +1,226 @@
+\chapter{Modelle erstellen, exportieren und prüfen}\label{kap:modelle}
+
+\section{Zwei Abbilder: was im Flash liegt und was im RAM}\label{sec:abbilder}
+
+Ein Edgeist-Modell besteht aus zwei Binärdateien im Format \emph{NMCF}:
+
+\begin{xltabular}{\linewidth}{@{}P{3.4cm}P{4.4cm}L@{}}
+\toprule
+Datei & Inhalt & Auf dem Gerät \\
+\midrule
+\code{model.hex} \newline Modellabbild & Modell-Header, eine Tabelle mit dem Offset jeder
+  Schicht, je Schicht ein Header mit Vorgängertabelle und die eingefrorenen Gewichte &
+  bleibt im Flash und wird dort gelesen (\enquote{execute in place}) \\
+\code{model_trainable.hex} \newline trainierbares Abbild & nur die Gewichte und Bias-Werte, die
+  trainiert werden dürfen, ohne Header & Werkskopie im Flash; Arbeitskopie im RAM; neue Stände
+  in den Checkpoint-Slots \\
+\bottomrule
+\end{xltabular}
+
+Beide Dateien sind trotz der Endung \code{.hex} reine Binärdateien. Welche Gewichte in welches
+Abbild kommen, entscheidet der Export über das PyTorch-Attribut \code{requires_grad}: Was
+nicht trainiert werden soll, wird eingefroren und spart RAM, Gradienten- und
+Optimiererspeicher. Bei einem MobileNetV1, dessen Klassifikator allein trainierbar ist, ist
+das trainierbare Abbild 520~Byte statt 214~KiB groß.
+
+\section{Ein Modell in PyTorch schreiben}\label{sec:pytorch-regeln}
+
+Der Exporter versteht gewöhnliche \code{torch.nn}-Module. Damit er ein Modell vollständig
+abbilden kann, gelten diese Regeln (vollständig in \pfad{doc/exporter.md}, Abschnitt~2):
+
+\begin{itemize}
+  \item Bausteine: \code{nn.Linear}, \code{nn.Conv2d} (auch mit \code{groups}, \code{dilation},
+        nicht quadratischen Kernen; nur symmetrisches Null-Padding), \code{nn.BatchNorm1d/2d}
+        (mit gespeicherter Statistik), \code{nn.MaxPool2d} (quadratischer Kern, ohne
+        \code{ceil_mode}), \code{nn.AdaptiveAvgPool1d/2d}, \code{nn.AvgPool2d} (nur wo es
+        gleich adaptivem Pooling ist), \code{nn.Flatten}, \code{nn.Dropout}, \code{nn.ReLU},
+        \code{nn.ReLU6}, \code{nn.Sigmoid}, \code{nn.Tanh}, \code{nn.Hardsigmoid},
+        \code{nn.Hardswish}, \code{nn.Softmax(dim=1)}, \code{nn.LSTM}, \code{nn.GRU}
+        (eine Richtung, ohne \code{proj_size}).
+  \item Im \code{forward()} erlaubt (mit dem Frontend \code{fx}): \code{a + b} für
+        Skip-Verbindungen, \code{torch.flatten(x, 1)}, die funktionalen Aktivierungen und das
+        Auswählen des letzten Zeitschritts (\code{out[:, -1, :]}).
+  \item Nicht abbildbar: \code{torch.cat}, Multiplikation von Tensoren, Indizieren, Parameter
+        außerhalb eines Moduls, mehrere Ein- oder Ausgänge. Der Exporter nennt den Aufruf, der
+        nicht geht.
+  \item Nur die erste Schicht liest den Modelleingang. Eine Skip-Verbindung direkt vom Eingang
+        braucht davor eine Schicht, die den Blockeingang erzeugt (eine Stem-Faltung oder ein
+        \code{Flatten} als Identität).
+  \item Eine Sequenz ist zeitlich geordnet: Tensor \code{(T, I)} ohne Batch-Dimension.
+\end{itemize}
+
+Kapitel~\ref{kap:architekturen} zeigt, welche Netzformen sich daraus ergeben.
+
+\section{Exportieren mit \texorpdfstring{\code{nmcm}}{nmcm}}\label{sec:export}
+
+\begin{lstlisting}[style=sh]
+# Kette (Sequential), über Forward-Hooks gelesen
+python -m nmcm_parser --model model.pth --input_size "(1,28,28)" \
+    --hex_out_dir out --header_out_dir out
+
+# Skip-Verbindungen oder LSTM/GRU: Frontend torch.fx
+python -m nmcm_parser --model mobilenet.pth --frontend fx --input_size "(3,96,96)" \
+    --fold_batchnorm --fuse_activations --hex_out_dir out
+
+# int8-Modell für 8-Bit-Kamerapixel
+python -m nmcm_parser --model mobilenet.pth --frontend fx --input_size "(3,96,96)" \
+    --fold_batchnorm --fuse_activations --freeze_all \
+    --quantize --calibration_data pixels.npy --inference_u8 --u8_std 0.5,0.5,0.5 \
+    --hex_out_dir out
+
+# prüfen, was geschrieben wurde
+python -m nmcm_checker --model out/model.hex --json out/checked.json
+\end{lstlisting}
+
+Der Export läuft in vier Stufen: Ein \emph{Frontend} baut aus dem PyTorch-Modell einen
+Graphen (\code{hooks} für reine Ketten, \code{fx} für alles mit Operationen im
+\code{forward()}). \emph{Pässe} formen den Graphen um. Eine \emph{numpy-Referenz} rechnet den
+Graphen vor und nach jedem Pass nach und bricht bei Abweichung ab. Der \emph{Writer} schreibt
+Layout~3 und liest die Datei zur Kontrolle wieder ein.
+
+\begin{xltabular}{\linewidth}{@{}P{4.3cm}P{1.6cm}L@{}}
+\toprule
+Option & Standard & Wirkung \\
+\midrule
+\code{--split_recurrent} & an & gestapelte LSTM/GRU (\code{num_layers > 1}) werden einzelne
+  Schichten; Dropout dazwischen wird ein \code{Dropout}-Layer \\
+\code{--fold_batchnorm} & aus & BatchNorm in die \code{Conv2d}/\code{Linear} davor falten;
+  danach ist sie auf dem Gerät nicht mehr trainierbar \\
+\code{--fuse_activations} & aus & Aktivierung in die Schicht davor verschmelzen
+  (\code{Conv2d}, \code{Linear}, \code{Add}); spart einen Tensor \\
+\code{--fuse_hardswish frozen|never} & \code{frozen} & HardSwish nur in Schichten ohne Gradient
+  verschmelzen; für Training auf dem Gerät \code{never} wählen (Abschnitt~\ref{blk:hardswish}) \\
+\code{--freeze_all} & aus & alle Gewichte einfrieren: nur Inferenz \\
+\code{--quantize} & aus & int8 mit Kalibrierdaten (\code{--calibration_data}) \\
+\code{--inference_u8} & aus & 8-Bit-Eingang in Pixel-Einheiten (braucht \code{--quantize}) \\
+\code{--verify_frontend} & an & PyTorch und numpy-Referenz auf denselben Zufallseingaben
+  vergleichen \\
+\code{--graph datei.npz} & -- & statt \code{--model}: einen gespeicherten Graphen ohne PyTorch
+  exportieren \\
+\bottomrule
+\end{xltabular}
+
+Ausgaben im Zielverzeichnis: \code{model.hex}, \code{model_trainable.hex}, \code{model.json}
+(alle Header-Felder, Vorgängertabellen und Parameterblöcke, aus der geschriebenen Datei
+zurückgelesen) und auf Wunsch C-Header (\code{--header_out_dir}).
+
+\section{Ohne PyTorch: Graph, MLP-Generator, Fallverzeichnis}
+
+\textbf{Graph in Python.} Für Tests und eigene Werkzeuge baut man den Graphen direkt:
+
+\begin{lstlisting}[style=py]
+import numpy as np
+from nmcm_common.export import ExportOptions, export_graph, write_outputs
+from nmcm_common.ir import MODEL_INPUT, Graph
+
+rng = np.random.default_rng(0)
+graph = Graph((3, 16, 16))                         # C, H, W; ohne Batch-Dimension
+x = graph.conv2d(MODEL_INPUT, rng.standard_normal((8, 3, 3, 3)), np.zeros(8), stride=2, padding=1)
+x = graph.activation("ReLU6", x)
+x = graph.flatten(graph.adaptive_avg_pool2d(x, 1))
+graph.linear(x, rng.standard_normal((4, 8)), np.zeros(4))
+result = export_graph(graph, ExportOptions(fuse_activations=True))
+print(result.report())                             # was jeder Pass getan hat
+write_outputs(result, "out", header_out_dir=None)
+\end{lstlisting}
+
+\textbf{MLP-Generator.} Vollständig verbundene Netze mit Zufallsgewichten (Glorot) erzeugt
+\code{edgeist-make-mlp-model}; damit entstand das Modell des Cluster-Tests
+(Abschnitt~\ref{sec:cluster-vier}):
+
+\begin{lstlisting}[style=sh]
+build/host-release/examples/distributed_host/edgeist-make-mlp-model \
+    --layers 784,16,16,10 --seed 7 --model mlp.hex --trainable mlp_trainable.hex
+\end{lstlisting}
+
+Das ergibt \code{Linear}/\code{ReLU}-Paare mit abschließendem \code{Softmax}, hier sechs
+Schichten.
+
+\textbf{Fallverzeichnis für den Vergleich PC/Gerät.}
+\pfad{examples/train_compare/export_case.py} erzeugt MobileNet, LSTM oder GRU samt
+Datensatz und Trainingsrezept in einem Verzeichnis (Abschnitt~\ref{sec:train-compare}).
+
+\section{Prüfen, was exportiert wurde}\label{sec:pruefen}
+
+\begin{enumerate}
+  \item \code{nmcm_checker} liest beide Abbilder, wendet die Regeln des Formats an und baut den
+        Graphen wieder auf.
+  \item \code{tools/validate_model.py} ist eine zweite, unabhängige Umsetzung des Formats.
+  \item \code{edgeist-desktop --validate-only} lässt die C++-Runtime selbst prüfen und zeigt
+        den Speicherbedarf; mit \code{--help} sieht man die Optionen für Training und
+        Auswertung am PC.
+\end{enumerate}
+
+Ein Modell, das alle drei annehmen, läuft auf dem Gerät mit denselben Ergebnissen, sofern
+es keine der Grenzen aus Abschnitt~\ref{sec:nicht-unterstuetzt} verletzt; die Runtime meldet
+das sonst bei \code{init} mit \code{UnsupportedLayer} und einer Begründung.
+
+\section{Speicherbedarf vorab bestimmen}\label{sec:speicherplan}
+
+Die Runtime plant ihren Speicher, bevor sie etwas belegt.
+\code{MemoryPlanner::estimate(info, config, report)} füllt einen \code{MemoryReport}; dieselben
+Funktionen benutzt \code{init}, die Zahl ist also das, was \code{init} aus der Arena nimmt.
+
+\begin{xltabular}{\linewidth}{@{}P{5.2cm}L@{}}
+\toprule
+Feld des \code{MemoryReport} & Bedeutung \\
+\midrule
+\code{model_flash_bytes} & Modellabbild im Flash \\
+\code{trainable_storage_bytes}, \code{trainable_sram_bytes} & trainierbares Abbild; davon im RAM \\
+\code{activation_scratch_bytes} & Puffer für Aktivierungen \\
+\code{activation_hold_bytes} & gehaltene Tensoren für Skip-Verbindungen \\
+\code{gradient_bytes}, \code{gradient_hold_bytes} & Gradienten der Parameter und der gehaltenen Tensoren \\
+\code{optimizer_state_bytes} & Momentum bzw. Adam-Momente \\
+\code{recurrent_state_bytes}, \code{bptt_cache_bytes} & Zustand und Trainingsspeicher von LSTM/GRU \\
+\code{total_peak_sram_bytes} & Spitzenbedarf der Arena \\
+\bottomrule
+\end{xltabular}
+
+Die Firmware druckt diesen Bericht beim Start (\enquote{Memory plan: \dots}). Beispiele laut
+Planer für das NUCLEO-H563ZI mit 640~KiB RAM (\pfad{doc/memory_budget.md}):
+
+\begin{xltabular}{\linewidth}{@{}P{6.4cm}L@{}}
+\toprule
+Modell und Betrieb & Arena \\
+\midrule
+MobileNetV1 0,25, 96×96×3, int8, Inferenz & 73\,728 Byte \\
+dasselbe, nur der Kopf trainiert (SGD / Adam) & 78\,088 / 82\,200 Byte \\
+LSTM (9 Merkmale, 64 Zustände, 128 Schritte), nur Kopf / 16 Schritte BPTT & 13\,080 / 128\,280 Byte \\
+GRU, gleiche Größen & 12\,824 / 104\,472 Byte \\
+MNIST-Modell der Standard-Firmware, Training & 47\,120 Byte \\
+\bottomrule
+\end{xltabular}
+
+\section{Datentypen und Quantisierung}\label{sec:datentypen}
+
+Die Runtime rechnet ein Modell in dem Typ, in dem seine Gewichte gespeichert sind:
+
+\begin{itemize}
+  \item \textbf{fp32} -- Standard; alle Blöcke, alle Trainingsarten.
+  \item \textbf{fp16} -- halbiert Flash und RAM; gerechnet wird intern in float32.
+  \item \textbf{int8} -- je Tensor ein Maßstab und ein Nullpunkt
+        ($\text{Wert} = (q - \text{Nullpunkt}) \cdot \text{Maßstab}$), Gewichtsmaßstab je Schicht
+        oder je Ausgabekanal, Bias in float32. Die Angaben stehen im Modell (Export mit
+        \code{--quantize}); fehlen sie, gilt ein globaler Maßstab (Standard $1/64$). Die
+        Faltung akkumuliert in int32, das Umrechnen danach ist float32.
+\end{itemize}
+
+\code{inference_u8()} und \code{train_sample_u8()} nehmen 8-Bit-Eingänge wie Kamerapixel
+direkt an, ohne Float-Kopie des Bildes; ein 96×96-RGB-Bild braucht so 27\,648 statt 110\,592~Byte.
+Grenzen: Modelle mit LSTM oder GRU tragen keine Maßstäbe; die Gewichte einer \code{Conv2d}
+mit Gewichtsmaßstäben sind nicht trainierbar (der \code{Linear}-Kopf schon).
+
+\section{Das Modellformat NMCF in Kürze}
+
+\begin{itemize}
+  \item Alles ist Little Endian und gepackt. Kennung \code{NMCF} (\code{0x46434D4E}).
+  \item Das Versionsfeld wählt das Layout: \code{03.xx.xx} ist Layout~3 (aktuell, bis 4096
+        Schichten, verschmolzene Aktivierung, Quantisierung, \code{Add}, LSTM, GRU); alles bis
+        \code{02} wird als Layout~2 gelesen (Modelle aus Version 2.0.0 laufen unverändert);
+        höhere Versionen werden abgelehnt.
+  \item Tensoren liegen kanalweise: Element $(c, y, x)$ hat den Index $(c \cdot H + y) \cdot W + x$.
+  \item Jede Schicht hat eine Vorgängertabelle; sie bestimmt die Verbindungen
+        (Kapitel~\ref{kap:architekturen}).
+\end{itemize}
+
+Die vollständige Beschreibung mit jedem Feld steht in \pfad{doc/file_format.md}.

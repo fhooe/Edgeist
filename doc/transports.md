@@ -9,9 +9,17 @@ and `w5500` can be mixed in one cluster.
 | Transport | Target | Runs on | Buffers | Tested by |
 | --- | --- | --- | --- | --- |
 | `host_loopback` | `edgeist::transport_host_loopback` | host, nodes as threads of one process | queues in a `LoopbackHub` | `tests/test_distributed.cpp` (also injects corrupted and lost frames) |
-| `posix_tcp` | `edgeist::transport_posix_tcp` | Linux, macOS; one process per node | kernel socket buffers | `tests/test_posix_tcp.cpp`, `edgeist_distributed_host_demo` |
-| `lwip_tcp` | `edgeist_add_lwip_tcp_transport()` | bare metal with lwIP raw API (`NO_SYS = 1`) | caller storage, one `TCP_WND` per peer | `tests/test_lwip_tcp.cpp` on the host over lwIP's loopback interface; built into the NUCLEO-H563ZI firmware |
+| `posix_tcp` | `edgeist::transport_posix_tcp`; firmware: `edgeist_add_posix_tcp_transport()` | Linux, macOS (one process per node); the firmware on Espressif's SDKs on the sockets of their lwIP (ESP-IDF, ESP8266 RTOS SDK) | socket buffers of the stack | `tests/test_posix_tcp.cpp`, `edgeist_distributed_host_demo`; run on the ESP32, the ESP32-C6 and the ESP8266 over WLAN in clusters with PCs (`boards/esp32-thing-plus/README.md`, `boards/heltec-wifi-kit-8/README.md`) |
+| `lwip_tcp` | `edgeist_add_lwip_tcp_transport()` | bare metal with lwIP raw API (`NO_SYS = 1`) | caller storage, one `TCP_WND` per peer | `tests/test_lwip_tcp.cpp` on the host over lwIP's loopback interface; run on boards: a four-node cluster of NUCLEO-H563ZI, NUCLEO-F767ZI, NUCLEO-N657X0-Q and FRDM-MCXN947 (`boards/README.md`) |
 | `w5500` | `edgeist::transport_w5500` | bare metal with a WIZnet W5500 on SPI | the chip's 2 KiB per socket | compiled in every build; **not run on hardware** (see below) |
+
+Which transport a board firmware uses follows from its IP stack, not from the
+medium: the abstract network layer hands the application the transport of its stack
+([`networking.md`](networking.md)), so Ethernet and WLAN nodes share one cluster.
+
+Related pages: [`distributed_protocol.md`](distributed_protocol.md) (what the
+frames carry), [`stm32h563zi.md`](stm32h563zi.md) (the firmware that uses
+`lwip_tcp`), [`testing.md`](testing.md); index: [`README.md`](README.md).
 
 ## Common rules
 
@@ -27,12 +35,39 @@ and `w5500` can be mixed in one cluster.
   answers with its own. A node is identified by its hello, not by its source
   address. A peer with another node count, version or an unexpected index is
   refused with `ProtocolError`.
+* **Restarts while connecting** (`lwip_tcp`, `posix_tcp`). A node that
+  introduces itself again although its stream is still up on the listening
+  side has restarted (a reset board sends no RST): the new stream replaces the
+  old one. On the connecting side (`lwip_tcp`), a stream that was up and then
+  broke before `connect()` finished is tried again like a refused one. Before,
+  the listener refused the restarted node as a duplicate and the connecting
+  node never retried a stream it had once had, so a five-board cluster could
+  hang in `connect()` (`tests/test_lwip_tcp.cpp` and `tests/test_posix_tcp.cpp`,
+  `test_restart_during_connect`).
+* **Keepalive** on every stream of `lwip_tcp` and `posix_tcp` (5 s idle, then a
+  probe every 2 s, lost after 4 unanswered ones; `LwipTcpOptions`,
+  `PosixTcpOptions`): a node that only waits notices a peer that was reset or
+  is gone.
 * **Small frames.** Nagle's algorithm is switched off on every TCP transport.
 * **Failure.** A stream that breaks is reported once by `poll_any()` as
   `TransportError` with the lost peer, after pending data of other peers.
   `send()` and `recv()` to that peer keep failing. To recover, call `close()`
   and `connect()` again on the nodes involved, then start a new session.
 * **No allocation** after `init()`, and no call blocks without a timeout.
+
+## `posix_tcp`
+
+`PosixTcpTransport::init(cluster, options)` copies the peer table; the sockets are
+polled with `poll()`. On a PC every node is a process, and so it is on a Linux board (the
+Raspberry Pi Zero W). In the firmware on Espressif's SDKs and on a Linux board
+(`boards/common/network/sockets/edgeist_net_cluster.cpp`) the same code runs on the
+socket API of their lwIP, which runs in its own task, or of the kernel: the transport needs no
+poll hook, and its buffers are the socket buffers of the stack
+(`CONFIG_LWIP_TCP_WND_DEFAULT`, `CONFIG_LWIP_TCP_SND_BUF_DEFAULT`: 8 segments on the
+ESP32 boards, 2 on the ESP8266, whose data RAM is scarce). The ESP8266 RTOS SDK declares
+`poll()` but has none; `boards/common/network/esp8266/edgeist_poll.c` builds it on
+`select()`. The firmware builds it with `edgeist_add_posix_tcp_transport(<target>
+<socket libraries>)`; host builds get `edgeist::transport_posix_tcp`.
 
 ## `lwip_tcp`
 
@@ -43,6 +78,12 @@ waits, it calls `poll` in a loop; nothing runs in interrupt context.
 `rx_storage` is divided evenly between the peers and each share must be at
 least `TCP_WND` bytes. lwIP needs one TCP control block per peer and one
 listening block (`MEMP_NUM_TCP_PCB`, `MEMP_NUM_TCP_PCB_LISTEN`).
+
+Every stream has TCP keepalive (`LwipTcpOptions::keepalive_idle_ms`, 5 s, then a probe every
+2 s, lost after 4 unanswered ones; needs `LWIP_TCP_KEEPALIVE`). Without it a node that only
+waits, such as a worker between sessions, never noticed that its peer had been reset, and a
+restarted coordinator waited for the workers forever (found on the boards). A reset peer
+answers the first probe with RST, so the worker reconnects at once.
 
 `start_connect()` and `connect_step()` are the non-blocking halves of
 `connect()`, for programs that bring up several nodes from one loop, as the

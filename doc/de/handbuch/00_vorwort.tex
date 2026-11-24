@@ -1,0 +1,48 @@
+\addchap{Über dieses Handbuch}
+
+Dieses Handbuch ist der Einstieg in Edgeist für alle, die das Framework zum ersten Mal
+verwenden. Es erklärt, wie ein neuronales Netz vom Python-Modell auf einen Mikrocontroller
+kommt, wie es dort rechnet und nachtrainiert wird und wie mehrere Mikrocontroller ein Modell
+gemeinsam ausführen und trainieren. Es beschreibt die fünf Boards, auf denen Edgeist heute
+läuft, und sammelt die Fehler, die bei der Inbetriebnahme aufgetreten sind, samt Abhilfe.
+
+\section*{Für wen und wie lesen}
+
+\begin{itemize}
+  \item \textbf{Erster Kontakt ohne Hardware:} Kapitel~\ref{kap:ueberblick} (Überblick),
+        Kapitel~\ref{kap:setup} (Setup) bis Abschnitt~\ref{sec:erster-test}, dann
+        Kapitel~\ref{kap:modelle} (Modelle exportieren). Alles läuft am PC.
+  \item \textbf{Ein Board in Betrieb nehmen:} Kapitel~\ref{kap:knoten} mit dem Unterkapitel des
+        eigenen Boards, danach Kapitel~\ref{kap:inferenz} (Inferenz) und
+        Kapitel~\ref{kap:retraining} (Retraining).
+  \item \textbf{Mehrere Boards:} Kapitel~\ref{kap:vinferenz} (verteilte Inferenz) und
+        Kapitel~\ref{kap:vtraining} (verteiltes Training); das Beispiel mit vier Boards steht
+        in Abschnitt~\ref{sec:cluster-vier}.
+  \item \textbf{Eigene Modelle:} Kapitel~\ref{kap:architekturen} (was geht) und
+        Kapitel~\ref{kap:bloecke} (jeder Block im Einzelnen).
+  \item \textbf{Wenn etwas nicht läuft:} Kapitel~\ref{kap:fehler}, mit einem Unterkapitel je
+        Board.
+  \item \textbf{Wer am Code weiterarbeitet:} Kapitel~\ref{kap:aenderungen} beschreibt, was
+        gegenüber dem Ausgangsstand geändert wurde und warum.
+\end{itemize}
+
+\section*{Stand und Quellen}
+
+Das Handbuch beschreibt Edgeist~2.1.0 zusammen mit den Änderungen an der Board-Firmware vom
+19.~November~2026 (im \pfad{CHANGELOG.md} unter \enquote{Unreleased}). Alle Messwerte stammen
+von Läufen an den Boards an diesem Tag. Maßgeblich für Einzelheiten sind die englischen Seiten
+unter \pfad{doc/} und die READMEs der Boards; Anhang~\ref{anh:dokumente} nennt sie. Die
+Anforderung, nach der dieses Handbuch geschrieben ist, samt den Ergänzungen, steht in
+Anhang~\ref{anh:anforderung}.
+
+\section*{Schreibweisen}
+
+\begin{itemize}
+  \item \pfad{pfad/datei} ist eine Datei im Repository, relativ zu seinem Wurzelverzeichnis.
+        Alle Befehle laufen dort, wenn nichts anderes dabeisteht.
+  \item \code{Name} ist ein Bezeichner im Code oder ein Wert, der so eingegeben wird.
+  \item \enquote{Board} ist die Platine, \enquote{Knoten} ein Board (oder ein Prozess am PC)
+        als Teil eines Clusters.
+  \item Zahlen wie \enquote{0,46\,ms} sind am Board gemessen; \enquote{laut Planer} heißt aus
+        dem Speicherplaner der Runtime berechnet.
+\end{itemize}

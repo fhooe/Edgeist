@@ -1,0 +1,338 @@
+\chapter{Unterstützte Blöcke}\label{kap:bloecke}
+
+Jeder Block hat im Modellformat eine feste Kennung (\enquote{Id}). Die Tabelle gibt den
+Überblick; die Unterkapitel beschreiben Funktion, Parameter, Verhalten beim Training und
+Grenzen jedes Blocks. Die Tensorformen sind \{Kanäle, Höhe, Breite\}; ein Vektor ist
+\{1, 1, N\}, eine Sequenz \{T, 1, I\}.
+
+\begin{xltabular}{\linewidth}{@{}r P{3.6cm} P{4.4cm} L@{}}
+\toprule
+Id & Block & PyTorch & Training \\
+\midrule
+1 & \code{Linear} & \code{nn.Linear} & Gewichte und Bias \\
+2 & \code{Flatten} & \code{nn.Flatten}, \code{torch.flatten(x, 1)} & Gradient läuft durch \\
+3 & \code{Conv2d} & \code{nn.Conv2d} & Gewichte und Bias \\
+4 & \code{Dropout} & \code{nn.Dropout} & im Training aktiv, sonst Identität \\
+5 & \code{MaxPool2d} & \code{nn.MaxPool2d} & Gradient zum Maximum \\
+6 & \code{ReLU} & \code{nn.ReLU} & Gradient läuft durch \\
+7 & \code{Softmax} & \code{nn.Softmax(dim=1)} & Jacobi-Produkt bzw. mit Cross-Entropy verschmolzen \\
+8 & \code{AdaptiveAvgPool1d} & \code{nn.AdaptiveAvgPool1d} & Gradient läuft durch \\
+9 & \code{AdaptiveAvgPool2d} & \code{nn.AdaptiveAvgPool2d} & Gradient läuft durch \\
+10 & \code{BatchNorm1d} & \code{nn.BatchNorm1d} & Gamma und Beta \\
+11 & \code{BatchNorm2d} & \code{nn.BatchNorm2d} & Gamma und Beta \\
+12 & \code{ReLU6} & \code{nn.ReLU6} & Gradient läuft durch \\
+13 & \code{Sigmoid} & \code{nn.Sigmoid} & Gradient läuft durch \\
+14 & \code{Tanh} & \code{nn.Tanh} & Gradient läuft durch \\
+15 & \code{HardSigmoid} & \code{nn.Hardsigmoid} & Gradient läuft durch \\
+16 & \code{HardSwish} & \code{nn.Hardswish} & Gradient läuft durch (nur eigenständig) \\
+17 & \code{Add} & \code{a + b} & Gradient zu beiden Eingängen \\
+18 & \code{Mul} & \code{a * b} & Gradient zu beiden Eingängen \\
+19 & \code{LSTM} & \code{nn.LSTM} & Training durch die Zeit (BPTT) \\
+20 & \code{GRU} & \code{nn.GRU} & Training durch die Zeit (BPTT) \\
+\bottomrule
+\end{xltabular}
+
+Gemeinsam für alle Blöcke:
+
+\begin{itemize}
+  \item Ein- und Ausgänge liegen im Ausführungstyp (fp32, fp16 oder int8). Gerechnet wird in
+        float32; bei int8 werden die Werte mit Maßstab und Nullpunkt umgerechnet und das Ergebnis
+        wieder auf das int8-Raster gebracht.
+  \item Beim Training sind Gradienten float32. Parameter werden im Typ ihrer Speicherung
+        trainiert; der Optimiererzustand ist float32.
+  \item Ein Parameterblock (Gewichte oder Bias einer Schicht) ist entweder ganz eingefroren
+        (im Modellabbild, im Flash) oder ganz trainierbar (im trainierbaren Abbild).
+\end{itemize}
+
+%-------------------------------------------------------------------------------------------
+\section{Linear}\label{blk:linear}
+
+\textbf{Funktion.} Vollständig verbundene Schicht: aus $I$ Eingängen werden $O$ Ausgänge
+\[ y_o = f\Big(b_o + \sum_{i=0}^{I-1} w_{o,i}\, x_i\Big), \]
+mit $f$ der optional verschmolzenen Aktivierung (Abschnitt~\ref{blk:fused}).
+
+\textbf{Parameter.} Gewichte als $O$ Zeilen zu $I$ Werten (wie \code{weight} in PyTorch), Bias
+mit $O$ Werten. \code{bias=False} wird als Null-Bias geschrieben.
+
+\textbf{Formen.} Eingang \{1, 1, I\}, Ausgang \{1, 1, O\}. Vor einer \code{Linear} hinter einer
+Faltung steht ein \code{Flatten}.
+
+\textbf{Training.} Gewichte und Bias, mit allen Optimierern; in int8 auch mit Gewichtsmaßstäben
+je Schicht oder je Ausgang (das ist der übliche trainierbare Kopf eines quantisierten Netzes).
+
+\textbf{Hinweise.} Die Matrix-Vektor-Kerne teilt sich \code{Linear} mit LSTM und GRU.
+
+%-------------------------------------------------------------------------------------------
+\section{Conv2d}\label{blk:conv2d}
+
+\textbf{Funktion.} Zweidimensionale Faltung mit Kern $k_h \times k_w$, Schrittweite (Stride),
+Padding (symmetrisch, mit Nullen), Dilatation und Gruppen:
+\[ y_{oc,oy,ox} = f\Big(b_{oc} + \sum_{icg}\sum_{ky}\sum_{kx}
+   x_{g\cdot c_{in,g}+icg,\; oy\cdot s + ky\cdot d - p,\; ox\cdot s + kx\cdot d - p}\; w_{oc,icg,ky,kx}\Big). \]
+Positionen außerhalb des Eingangs tragen nichts bei. Die Ausgabegröße je Richtung ist
+$\lfloor (\text{in} + 2p - d(k-1) - 1)/s \rfloor + 1$.
+
+\textbf{Gruppen.} \code{groups} teilt die Kanäle in unabhängige Faltungen (bis 65\,535 in
+Layout~3). Damit entstehen ohne eigenen Blocktyp:
+
+\begin{xltabular}{\linewidth}{@{}P{4.2cm}P{5.0cm}L@{}}
+\toprule
+Faltung & Parameter & PyTorch \\
+\midrule
+Depthwise 3×3 & \code{groups} = Eingangskanäle = Ausgangskanäle & \code{nn.Conv2d(c, c, 3, padding=1, groups=c)} \\
+Depthwise mit Multiplikator $m$ & \code{groups} = Eingangskanäle, Ausgang $m \cdot c$ & \code{nn.Conv2d(c, m*c, 3, padding=1, groups=c)} \\
+Pointwise & Kern 1×1, Padding 0 & \code{nn.Conv2d(cin, cout, 1)} \\
+gruppiert & $1 < $ \code{groups} $<$ Eingangskanäle & \code{nn.Conv2d(cin, cout, k, groups=g)} \\
+\bottomrule
+\end{xltabular}
+
+\textbf{Rechenwege.} Die Runtime wählt je Faltung einen von drei Wegen: \emph{Pointwise}
+(1×1 ohne Padding), \emph{Depthwise} (ein Eingangskanal je Gruppe) oder \emph{allgemein}. Alle
+drei liefern dieselben Bits; sie unterscheiden sich nur in der Geschwindigkeit (am PC 3- bis
+18-mal schneller als die allgemeine Schleife für MobileNet-Schichten). int8 akkumuliert in
+int32 und rechnet einmal je Ausgangswert um.
+
+\textbf{Parameter.} Gewichte $c_{out} \times (c_{in}/\text{groups}) \times k_h \times k_w$ in der
+Anordnung von PyTorch, Bias mit $c_{out}$ Werten.
+
+\textbf{Training.} Gewichte und Bias in fp32 und fp16. In int8 sind Faltungen mit
+Gewichtsmaßstäben nicht trainierbar (\code{init} lehnt einen Modus ab, der sie trainieren
+würde); man friert sie ein und trainiert den Kopf.
+
+%-------------------------------------------------------------------------------------------
+\section{BatchNorm1d}\label{blk:bn1d}
+
+\textbf{Funktion.} Normiert jedes von $C$ Merkmalen mit der gespeicherten Statistik:
+\[ y_c = \gamma_c \,\frac{x_c - \mu_c}{\sqrt{\sigma^2_c + \varepsilon}} + \beta_c, \qquad \varepsilon = 10^{-5}. \]
+Ein anderes $\varepsilon$ des PyTorch-Modells rechnet der Exporter in die gespeicherte Varianz
+ein.
+
+\textbf{Parameter.} Gewichtsblock: $\gamma$, dann $\mu$; Bias-Block: $\beta$, dann $\sigma^2$
+(je $C$ Werte). Eingang und Ausgang \{1, 1, C\}, also nur auf Vektoren.
+
+\textbf{Training.} $\gamma$ und $\beta$ werden trainiert. Mittelwert und Varianz bleiben
+Konstanten wie bei der Inferenz; es gibt keine Batch-Statistik, weil jede Probe ein eigener
+Aufruf ist.
+
+\textbf{Hinweise.} Mit \code{--fold_batchnorm} verschwindet die Schicht in die
+\code{Linear} davor; dann ist sie auf dem Gerät nicht mehr einzeln trainierbar.
+
+%-------------------------------------------------------------------------------------------
+\section{BatchNorm2d}\label{blk:bn2d}
+
+Wie \code{BatchNorm1d}, aber je Kanal über alle Positionen einer Feature-Map
+(Form \{C, H, W\}). Steht sie direkt hinter einer \code{Conv2d}, faltet der Exporter sie mit
+\code{--fold_batchnorm} genau in deren Gewichte und Bias; das ist für MobileNets der Normalfall
+und spart Rechenzeit, Speicher und eine Schicht.
+
+%-------------------------------------------------------------------------------------------
+\section{MaxPool2d}\label{blk:maxpool}
+
+\textbf{Funktion.} Maximum über ein quadratisches Fenster je Kanal:
+\[ y_{c,oy,ox} = \max_{ky,kx}\; x_{c,\; oy\cdot s + ky\cdot d - p,\; ox\cdot s + kx\cdot d - p}. \]
+
+\textbf{Parameter.} Kerngröße, Padding (alle Seiten), Stride (0 gilt als 1), Dilatation. Keine
+Gewichte. Kein \code{ceil_mode}.
+
+\textbf{Training.} Der Gradient geht an die Position des Maximums; dafür merkt sich die
+Schicht die Indizes (zählt zum Trainingsspeicher).
+
+%-------------------------------------------------------------------------------------------
+\section{AdaptiveAvgPool1d}\label{blk:aap1d}
+
+\textbf{Funktion.} Mittelwert über Bereiche einer eindimensionalen Feature-Map, so dass je Kanal
+genau die gewünschte Ausgabelänge entsteht (wie in PyTorch). Form \{C, 1, L\} nach
+\{C, 1, L'\}. Keine Gewichte; der Gradient wird gleichmäßig auf den Bereich verteilt.
+
+%-------------------------------------------------------------------------------------------
+\section{AdaptiveAvgPool2d}\label{blk:aap2d}
+
+\textbf{Funktion.} Wie \code{AdaptiveAvgPool1d} in zwei Richtungen; \{C, H, W\} nach
+\{C, H', W'\}. Mit Ausgabe 1×1 ist es das globale Mittelwert-Pooling am Ende eines MobileNet.
+\code{nn.AvgPool2d} und \code{x.mean((2, 3))} exportiert der Exporter hierher, wo sie
+gleichwertig sind (Stride = Kern, kein Padding).
+
+%-------------------------------------------------------------------------------------------
+\section{Flatten}\label{blk:flatten}
+
+\textbf{Funktion.} Macht aus einer Feature-Map \{C, H, W\} einen Vektor \{1, 1, C·H·W\}; die Werte
+bleiben in ihrer Reihenfolge (kanalweise). Keine Gewichte; der Gradient läuft unverändert
+durch. Ein \code{Flatten} dient auch als Identität, wenn ein Netz mit einer Skip-Verbindung
+vom Eingang beginnen soll.
+
+%-------------------------------------------------------------------------------------------
+\section{Dropout}\label{blk:dropout}
+
+\textbf{Funktion.} Im Training wird jedes Element mit der Wahrscheinlichkeit \code{dropoutRate}
+($0 \le p < 1$) auf null gesetzt und jedes behaltene mit $1/(1-p)$ skaliert; bei der Inferenz
+ist die Schicht die Identität.
+
+\textbf{Hinweise.} Die Maske kommt aus einem Zufallsgenerator mit festem Startwert
+(\code{TrainingConfig::deterministic_seed}); im Cluster wird sein Zustand mit den Daten
+weitergegeben, so dass verteiltes und einzelnes Training dieselben Masken ziehen.
+
+%-------------------------------------------------------------------------------------------
+\section{Aktivierungen: gemeinsame Regeln}\label{blk:aktivierungen}
+
+Die Aktivierungen gibt es als eigenständige Schichten (ohne Gewichte) und als
+\emph{verschmolzene} Aktivierung in \code{Linear}, \code{Conv2d} und \code{Add}. Alle
+rechnen in float32 aus einem gemeinsamen Modul (\code{activations.hpp}); \code{Sigmoid} und
+\code{Tanh} benutzen \code{exp} und \code{tanh} der Laufzeit selbst (\pfad{math.hpp}, seit
+23.11.2026), die auf jeder Plattform dieselben Bits geben; die der C-Bibliothek unterscheiden
+sich im letzten Bit (newlib auf einem Cortex-M33 und glibc in etwa einem von zehn Fällen).
+In int8 rechnen \code{ReLU} und \code{ReLU6} direkt
+auf dem Raster, wenn Ein- und Ausgang denselben Maßstab haben.
+
+\begin{xltabular}{\linewidth}{@{}P{2.4cm}P{4.4cm}L@{}}
+\toprule
+Aktivierung & $f(x)$ & Ableitung (aus $y = f(x)$) \\
+\midrule
+\code{ReLU} & $\max(0, x)$ & 1 für $y > 0$, sonst 0 \\
+\code{ReLU6} & $\min(\max(0, x), 6)$ & 1 für $0 < y < 6$, sonst 0 \\
+\code{Sigmoid} & $1/(1+e^{-x})$ & $y(1-y)$ \\
+\code{Tanh} & $\tanh x$ & $1 - y^2$ \\
+\code{HardSigmoid} & $\mathrm{ReLU6}(x+3)/6$ & $1/6$ für $0 < y < 1$, sonst 0 \\
+\code{HardSwish} & $x \cdot \mathrm{ReLU6}(x+3)/6$ & aus $x$: 0 für $x<-3$, $x/3+1/2$ für $-3 \le x \le 3$, 1 für $x > 3$ \\
+\bottomrule
+\end{xltabular}
+
+An den Knickstellen gilt die Ableitung der flachen Seite (0). Die Definitionen sind die von
+PyTorch.
+
+\section{ReLU}\label{blk:relu}
+Setzt negative Werte auf null. Häufigste Aktivierung in MLPs und CNNs; NaN wird zu 0.
+Eigenständige Schicht (Id~6) oder verschmolzen (\code{ActivationKind} 1).
+
+\section{ReLU6}\label{blk:relu6}
+Wie ReLU, zusätzlich nach oben bei 6 begrenzt. Die Aktivierung der MobileNets; beim Export mit
+\code{--fuse_activations} meist in die Faltung davor verschmolzen (Id~12, verschmolzen 2).
+
+\section{Sigmoid}\label{blk:sigmoid}
+Bildet auf $(0,1)$ ab; numerisch stabil gerechnet (\code{exp} nur mit nicht positivem
+Argument). Endet ein Modell in einem Sigmoid und wird mit binärer Cross-Entropy trainiert,
+rechnet die Runtime den Verlust auf den Wahrscheinlichkeiten und reicht den Gradienten passend
+durch (Abschnitt~\ref{sec:verluste}). Id~13, verschmolzen 3; intern auch die Gates von LSTM und GRU.
+
+\section{Tanh}\label{blk:tanh}
+Bildet auf $(-1,1)$ ab. Id~14, verschmolzen 4; intern in LSTM und GRU.
+
+\section{HardSigmoid}\label{blk:hardsigmoid}
+Stückweise lineare Näherung des Sigmoid, $\mathrm{ReLU6}(x+3)/6$; billiger als \code{Sigmoid}.
+Id~15, verschmolzen 5.
+
+\section{HardSwish}\label{blk:hardswish}
+$x \cdot \mathrm{ReLU6}(x+3)/6$, aus MobileNetV3-artigen Netzen. Nicht monoton, deshalb braucht
+die Ableitung den Eingang, nicht den Ausgang. Folge:
+
+\begin{achtung}[HardSwish und Training]
+Eine \emph{eigenständige} HardSwish-Schicht ist trainierbar. Durch eine \emph{verschmolzene}
+HardSwish kann kein Gradient laufen: \code{ModelRuntime::init} lehnt eine Trainingsart ab, deren
+geplanter Rückwärtsdurchlauf durch eine solche Schicht führt (\code{FullTraining} immer,
+\code{LastLayerTraining} und \code{FrozenLayerTraining} nur, wenn die Schicht hinter der ersten
+trainierten liegt). Das Training nur des Kopfs hinter verschmolzenen HardSwish-Schichten, wie bei
+MobileNetV3-Small, ist erlaubt. Der Exporter verschmilzt HardSwish in der Voreinstellung
+(\code{--fuse_hardswish frozen}) nur dort, wo kein Gradient hinkommt. Sollen die Schichten davor
+auf dem Gerät trainiert werden, mit \code{--fuse_hardswish never} exportieren.
+\end{achtung}
+
+\section{Verschmolzene Aktivierungen}\label{blk:fused}
+
+\code{Linear}, \code{Conv2d}, \code{Add} und \code{Mul} haben in Layout~3 ein Feld \code{activation}. Die
+Funktion wird auf das float32-Ergebnis angewandt, bevor es im Typ des Tensors gespeichert wird.
+In fp32 ist das bitgleich mit der eigenständigen Schicht dahinter; in fp16 und int8 entfällt die
+Zwischenrundung, das Ergebnis ist also genauer, und ein Tensor wird gespart. Beim Training merkt
+sich die Schicht nur ihren Ausgang und rechnet die Ableitung daraus (Ausnahme HardSwish, siehe
+oben).
+
+%-------------------------------------------------------------------------------------------
+\section{Softmax}\label{blk:softmax}
+
+\textbf{Funktion.} Über alle Elemente eines Vektors:
+$y_i = e^{x_i - m} / \sum_j e^{x_j - m}$ mit $m = \max_j x_j$ (stabil).
+
+\textbf{Training.} Als letzte Schicht zusammen mit dem Verlust \code{CrossEntropy} wird der
+Gradient $p - t$ direkt an den Eingang gegeben. An jeder anderen Stelle oder mit einem anderen
+Verlust rechnet die Schicht die echte Ableitung $\mathrm{d}x_i = y_i\,(g_i - \sum_j g_j y_j)$.
+Endet ein Modell in Logits (ohne Softmax), nimmt man \code{SoftmaxCrossEntropy}.
+
+%-------------------------------------------------------------------------------------------
+\section{Add}\label{blk:add}
+
+\textbf{Funktion.} Elementweise Summe zweier Tensoren gleicher Größe, optional mit
+verschmolzener Aktivierung: $y_i = f(a_i + b_i)$. Die Summe wird in float32 gebildet und einmal
+im Typ des Tensors gespeichert.
+
+\textbf{Verbindungen.} \code{Add} ist der einzige Block mit zwei Eingängen (seine
+Vorgängertabelle hat genau zwei Einträge, beide dürfen dieselbe Schicht nennen) und darf nicht
+die erste Schicht sein. Damit entstehen Skip-Verbindungen und zusammengeführte Zweige
+(Abschnitt~\ref{sec:verbindungen}).
+
+\textbf{Training.} Der Gradient geht unverändert an beide Eingänge (bei verschmolzener
+Aktivierung zuvor mit deren Ableitung multipliziert). Keine Parameter, kein Trainingsspeicher.
+
+%-------------------------------------------------------------------------------------------
+\section{LSTM}\label{blk:lstm}
+
+\textbf{Funktion.} Long Short-Term Memory mit $I$ Eingängen, $H$ Zuständen und $T$ Zeitschritten
+(alle fest im Modell). Je Zeitschritt mit Eingang $x$, Zustand $h$ und Zellzustand $c$:
+\begin{align*}
+a &= W_{ih} x + b_{ih} + W_{hh} h + b_{hh}, \\
+i &= \sigma(a_i),\quad f = \sigma(a_f),\quad g = \tanh(a_g),\quad o = \sigma(a_o), \\
+c' &= f \odot c + i \odot g, \qquad h' = o \odot \tanh(c').
+\end{align*}
+Das sind die Gleichungen von \code{torch.nn.LSTM}; Gate-Reihenfolge i, f, g, o.
+
+\textbf{Formen.} Eingang \{T, 1, I\} (Zeile $t$ = Zeitschritt $t$). Ausgang \{1, 1, H\} (letzter
+Zustand) oder mit gesetztem Flag \enquote{return sequence} \{T, 1, H\} (alle Zustände).
+
+\textbf{Parameter.} \code{weight_ih} ($4H \times I$), \code{weight_hh} ($4H \times H$),
+\code{bias_ih}, \code{bias_hh} ($4H$) unverändert aus PyTorch.
+
+\textbf{Zustand.} \code{RecurrentStateMode::ResetPerCall} (Standard): jeder Aufruf beginnt bei
+null. \code{KeepAcrossCalls}: der Zustand bleibt bis \code{reset_state()} erhalten. Zustand und
+Gates sind immer float32; Ein- und Ausgang liegen im Ausführungstyp.
+
+\textbf{Training.} Durch die Zeit zurück (truncated BPTT) über die letzten $K$ Schritte
+(\code{bptt_window} = $K$; $K \ge T$ ist exakt). Mit $K = 0$ ist die Schicht eingefroren
+(Abschnitt~\ref{sec:bptt}).
+
+\textbf{Speicher.} Zustand $2H$ Werte; Trainingsspeicher $\min(K, T)\cdot 6H$ Werte je Schicht.
+
+%-------------------------------------------------------------------------------------------
+\section{GRU}\label{blk:gru}
+
+\textbf{Funktion.} Gated Recurrent Unit wie \code{torch.nn.GRU}, Gate-Reihenfolge r, z, n:
+\begin{align*}
+r &= \sigma(W_{ir} x + b_{ir} + W_{hr} h + b_{hr}), \qquad
+z = \sigma(W_{iz} x + b_{iz} + W_{hz} h + b_{hz}), \\
+n &= \tanh\big(W_{in} x + b_{in} + r \odot (W_{hn} h + b_{hn})\big), \qquad
+h' = (1 - z) \odot n + z \odot h.
+\end{align*}
+
+\textbf{Formen, Zustand, Training.} Wie LSTM, mit $3H$ statt $4H$ Zeilen und nur dem Zustand
+$h$. Zustand $H$ Werte; Trainingsspeicher $\min(K, T)\cdot 5H$ Werte je Schicht. Ein GRU hat
+bei gleicher Größe drei statt vier Gates und damit weniger Gewichte als ein LSTM
+(Referenz-Klassifikator: 59\,160 statt 78\,360~Byte).
+
+%-------------------------------------------------------------------------------------------
+\section{Mul}\label{blk:mul}
+
+\textbf{Funktion.} Elementweises Produkt zweier Tensoren, optional mit verschmolzener
+Aktivierung: $y_i = f(a_i \cdot b_j)$. Der zweite Eingang hat entweder so viele Elemente wie der
+erste ($j = i$) oder \emph{einen Wert je Kanal} ($j = i / S$ mit $S$ Elementen je Kanal); dann
+skaliert er den ganzen Kanal. Das ist das Squeeze-and-Excitation von MobileNetV3:
+$x \cdot \mathrm{HardSigmoid}(\mathrm{fc2}(\mathrm{ReLU}(\mathrm{fc1}(\mathrm{pool}(x)))))$.
+Das Produkt wird in float32 gebildet und einmal im Typ des Tensors gespeichert.
+
+\textbf{PyTorch und Export.} \code{a * b}, \code{torch.mul(a, b)}, \code{a.mul(b)} und
+\code{a *= b} zweier Tensoren; ein konstanter Faktor geht nicht. Ein zweiter Eingang der Form
+\code{(C, 1, 1)} oder \code{(C,)} skaliert die \code{C} Kanäle des ersten. Der Exporter setzt
+den vollen Tensor immer als ersten Eingang, \code{scale * x} (so schreibt es torchvision) und
+\code{x * scale} ergeben dasselbe Abbild.
+
+\textbf{Training.} Jeder Eingang bekommt den Gradienten mal dem anderen Eingang; bei einem Wert
+je Kanal wird über die Elemente des Kanals summiert. Anders als \code{Add} braucht \code{Mul}
+dafür beide Eingänge: das Training speichert sie im Vorwärtsdurchlauf. Liest \code{Mul} denselben
+Tensor zweimal, gibt sie die Summe beider Anteile, $2\,g_i x_i$, auf einmal zurück.
+
+\textbf{Speicher.} Keine Parameter; im Training eine Kopie beider Eingänge.

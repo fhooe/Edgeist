@@ -1,0 +1,793 @@
+\chapter{Explizite Änderungen am Code}\label{kap:aenderungen}
+
+Dieses Kapitel beschreibt, was gegenüber dem Ausgangsstand geändert wurde, wo es im Code liegt
+und warum. Es richtet sich an alle, die an Edgeist weiterarbeiten.
+
+\section{Überblick: neun Etappen}
+
+\begin{xltabular}{\linewidth}{@{}P{3.3cm}P{2.6cm}L@{}}
+\toprule
+Etappe & Stand & Inhalt \\
+\midrule
+Ausgangsstand & \code{c31c625} (6.8.2026) & v2-Umbau: Runtime als Kette aus 11 Schichttypen, nur am
+  PC gebaut und getestet; keine Firmware, keine Checkpoints, keine Verteilung \\
+Version 2.1.0 & 18.11.2026 & MobileNetV1/V2, LSTM und GRU (neue Blöcke und Verbindungen);
+  verlorene Funktionen wiederhergestellt (Verlustfunktionen, Checkpoints, Verteilung, Transports,
+  H563-Firmware) \\
+Board-Änderungen & 19.11.2026 (\enquote{Unreleased}) & \pfad{boards/} mit fünf Boards,
+  Trennschicht für das Netzwerk, Korrekturen aus den ersten Läufen auf Hardware, Echo und
+  Adressmeldung, Cluster über Ethernet, robuste Link-Behandlung \\
+Netzwerkschicht und WLAN & 20.11.2026 (\enquote{Unreleased}) & abstrakte Netzwerkschicht für
+  Ethernet und WLAN, ESP-IDF als zweiter IP-Stack, SparkFun Thing Plus ESP32 als sechstes und
+  CodeCell C6 (RISC-V) als siebtes Board, gemischte Cluster (Abschnitt~\ref{sec:netzschicht}) \\
+ESP8266 und Statusanzeige & 20.11.2026 (\enquote{Unreleased}) & Heltec WiFi Kit~8 als achtes Board,
+  ESP8266 RTOS SDK als dritter IP-Stack, OLED als Statusanzeige, Runtime auch mit GCC~8
+  (Abschnitt~\ref{sec:esp8266}) \\
+Schnellere Kernel auf Xtensa & 20.11.2026 (\enquote{Unreleased}) & Wemos LOLIN32 als neuntes Board;
+  Gleitkommawerte ohne Funktionsaufruf, auf Xtensa ausgerichtet mit einem Wortzugriff
+  (Abschnitt~\ref{sec:xtensa-floats}) \\
+Zwei Kerne & 20.11.2026 (\enquote{Unreleased}) & D1 Mini ESP32 als zehntes Board; die Kernel auf
+  beiden Kernen eines ESP32 (\code{parallel_for()}), Eingabe und Optimierer ohne Prüfung je Element
+  (Abschnitt~\ref{sec:zwei-kerne}) \\
+Linux und Kamera & 21.11.2026 (\enquote{Unreleased}) & Raspberry Pi Zero W als elftes Board und erstes
+  mit Linux; Linux-Plattform, Tests auf dem Board, die Kamera als Datenquelle, torchvisions MobileNets
+  ohne PyTorch, schnellere 1x1- und depthwise-Faltungen (Abschnitt~\ref{sec:linux-kamera}) \\
+PSOC Edge und Sensoren & 22.11.2026 (\enquote{Unreleased}) & PSOC Edge E84 AI Kit als zwölftes Board:
+  Cortex-M55 mit einem sicheren Starter auf dem Cortex-M33, FreeRTOS, WLAN über Infineons WHD und lwIP,
+  16 Sensorkanäle; \code{-fno-branch-count-reg} für jeden Cortex-M55 (Abschnitt~\ref{sec:psoc-edge}) \\
+Alle Boards in einem Cluster & 23.11.2026 (\enquote{Unreleased}) & \code{cluster_test.py} baut und
+  flasht jede Board-Art, \pfad{lab_mixed.json} mit allen Boards (inzwischen dreizehn) über Ethernet und WLAN, Boards je
+  Szenario ausgewählt, Reihenfolge ab neun Knoten gesucht (Abschnitt~\ref{sec:alle-boards}) \\
+\bottomrule
+\end{xltabular}
+
+Die deutschen Übersichten \pfad{doc/de/edgeist_vor_den_aenderungen.pdf} und
+\pfad{doc/de/edgeist_nach_den_aenderungen.pdf} beschreiben die ersten beiden Etappen ausführlich;
+\pfad{CHANGELOG.md} listet jede Änderung.
+
+%===========================================================================================
+\section{Trennschicht für den Netzwerk-Layer}\label{sec:trennschicht}
+
+\subsection*{Vorher}
+
+Die H563-Firmware lag in \pfad{examples/stm32-h563zi} als STM32CubeMX-Projekt
+(\code{.ioc}, generierter Ordner \pfad{Core/}). Das generierte \pfad{Core/Src/main.c}
+initialisierte Takt, Pins und den Ethernet-MAC (\code{MX_ETH_Init}), startete lwIP und meldete die
+Netzwerkschnittstelle an; Link- und DHCP-Behandlung standen in \pfad{Core/Src/lwip.c}, der Treiber
+in \pfad{Core/Src/ethernetif.c}; danach rief \code{main()} die Anwendung in \pfad{App/} auf.
+Board-Initialisierung, Netzwerkstack und Start der Anwendung waren damit in einer Datei des einen
+Boards verwoben, und \code{MX_ETH_Init} lief zweimal. Ein weiteres Board hätte den ganzen
+Netzwerkteil kopieren und anpassen müssen.
+
+\subsection*{Nachher: drei Schichten}
+
+\begin{center}
+\begin{tikzpicture}[
+  b/.style={draw=accent, fill=accent!6, rounded corners=2pt, align=left, font=\small, text width=12.0cm, inner sep=5pt},
+  a/.style={-Stealth, thick, accent!70!black},
+  lab/.style={font=\scriptsize\ttfamily, right, inner sep=2pt}]
+\node[b] (app) {\textbf{Anwendung und Cluster-Transport} (\pfad{boards/common/app/}, \code{lwip_tcp}):
+  benutzen nur \pfad{edgeist_net.h}};
+\node[b, below=0.75cm of app] (gen) {\textbf{Generische Netzwerkanbindung} (\pfad{boards/common/network/lwip/}):
+  lwIP ohne RTOS, Link, DHCP mit Link-Local-Rückfall, Timer, Echo-Dienst, Adressmeldung;
+  ohne Netzwerk \pfad{boards/common/network/none/}};
+\node[b, below=0.75cm of gen] (drv) {\textbf{Netzwerktreiber des Boards} (\pfad{boards/<board>/network/ethernetif.c}):
+  MAC, PHY, Pins, DMA, Caches -- reine Hardwareabstraktion};
+\draw[a] (app) -- node[lab]{edgeist\_net.h} (gen);
+\draw[a] (gen) -- node[lab]{edgeist\_netif.h} (drv);
+\end{tikzpicture}
+\end{center}
+
+\textbf{Schnittstelle zur Anwendung} (\pfad{boards/common/include/edgeist_net.h}):
+
+\begin{lstlisting}[style=c]
+typedef struct {
+    int use_dhcp;          /* 1: DHCP, link-local bis ein Server antwortet; 0: statisch */
+    uint8_t address[4], netmask[4], gateway[4];
+} edgeist_net_config_t;
+
+int  edgeist_net_init(const edgeist_net_config_t* config);   /* startet, wartet nicht auf Link */
+void edgeist_net_poll(void);                                 /* ein Durchlauf des Stacks */
+int  edgeist_net_ready(void);                                /* Link und Adresse da? */
+void edgeist_net_address(uint8_t address[4]);
+void edgeist_net_mac_address(uint8_t mac[6]);                /* 02:ED + Hash der Chip-UID */
+\end{lstlisting}
+
+\textbf{Schnittstelle zum Board} (\pfad{boards/common/include/edgeist_netif.h}), drei Funktionen,
+die jedes Board mit Ethernet implementiert:
+
+\begin{lstlisting}[style=c]
+err_t board_netif_init(struct netif* netif);      /* MAC, DMA, PHY; Ausgabefunktionen setzen */
+void  board_netif_input(struct netif* netif);     /* empfangene Frames an netif->input() */
+void  board_netif_link_check(struct netif* netif);/* PHY lesen, MAC starten/stoppen, alle 100 ms */
+\end{lstlisting}
+
+\textbf{Auswahl beim Bauen:} \code{edgeist_firmware_options(... NETWORK lwip)} oder
+\code{NETWORK none}. Ein Cluster-Build ohne Netzwerk wird von CMake abgelehnt. Der
+Cluster-Transport \code{lwip_tcp} läuft auf derselben lwIP-Instanz; sein Poll-Hook ist
+\code{edgeist_net_poll()}.
+
+\begin{xltabular}{\linewidth}{@{}P{6.4cm}L@{}}
+\toprule
+Datei & Aufgabe \\
+\midrule
+\pfad{boards/common/include/edgeist_net.h} & Schnittstelle zur Anwendung \\
+\pfad{boards/common/include/edgeist_netif.h} & Schnittstelle zum Boardtreiber \\
+\pfad{boards/common/network/lwip/edgeist_net_lwip.c} & lwIP-Anbindung: Link, Adresse, Meldung \\
+\pfad{boards/common/network/lwip/edgeist_net_echo.c} & Echo-Dienst UDP/TCP \\
+\pfad{boards/common/network/lwip/port/lwipopts.h} & lwIP-Konfiguration aller Boards \\
+\pfad{boards/common/network/none/edgeist_net_none.c} & Variante ohne Netzwerk \\
+\pfad{boards/common/drivers/lan8742/} & PHY-Treiber von ST, gemeinsam für H563, F767, N657 und MCXN947 (der LAN8741A des MCXN947 hat dieselben Register); dazu \pfad{lan8742_guard.c} (eigener Code), der einen PHY mit verlorener Konfiguration wiederherstellt \\
+\pfad{boards/<board>/network/ethernetif.c} & je Board: MAC, Pins, DMA; das MCBSTM32F200 mit eigenem Treiber auf Registerebene, der nur die IEEE-PHY-Register benutzt \\
+\pfad{boards/common/tools/net_discover.py}, \pfad{net_echo.py} & Werkzeuge am Laptop \\
+\bottomrule
+\end{xltabular}
+
+\subsection*{Was die Trennung gebracht hat}
+
+Neue Netzwerkfunktionen kamen an \emph{einer} Stelle dazu und galten sofort für alle Boards,
+ohne einen Boardtreiber anzufassen: DHCP mit Link-Local-Rückfall (lwIP AutoIP),
+Adressmeldung per UDP-Broadcast, Echo-Dienst, TCP-Keepalive im Cluster-Transport. Ebenso wirkten
+die Korrekturen aus den Hardwaretests auf alle Boards:
+
+\begin{itemize}
+  \item \textbf{DHCP startete nicht}, wenn das Kabel schon beim Einschalten steckte: Die Treiber
+        melden einen vorhandenen Link bereits in \code{board_netif_init()}, bevor der
+        Link-Callback gesetzt war. Jetzt wird ein schon vorhandener Link nach dem Setzen des
+        Callbacks behandelt.
+  \item \textbf{Falsche ICMP-Prüfsumme} in jeder Ping-Antwort: Bei Prüfsummen durch den MAC muss
+        \code{CHECKSUM_GEN_ICMP} 0 sein, sonst addiert der MAC auf lwIPs Prüfsumme.
+  \item \textbf{TCP stockte} je 2\,s: Die ST-Treiber verteilten Frames über 1000~Byte auf zwei
+        Empfangsdeskriptoren, die verspätet ankamen. Die Empfangspuffer fassen jetzt einen ganzen
+        Frame (1536~Byte; H563, F767, N657).
+  \item \textbf{Echo hielt Treiberpuffer fest}, solange sein Sendepuffer voll war; dann kamen
+        keine ACKs mehr an. Der Dienst kopiert empfangene Daten jetzt sofort in lwIPs Pool.
+  \item \textbf{Adresse überlebt einen Link-Verlust.} Vorher rief \code{link_changed()} bei
+        Link-Verlust \code{dhcp_stop()} auf: Das gab die Adresse zurück, lwIP brach damit jede
+        TCP-Verbindung ab, und beim nächsten Link begann DHCP von vorn. Jetzt bleibt DHCP
+        aktiv; \code{netif_set_link_up()} lässt lwIP die bisherige Adresse vom Server bestätigen
+        (Zustand REBOOTING). Eine laufende 30-MB-Übertragung übersteht so einen neu
+        verhandelnden PHY.
+\end{itemize}
+
+Eine Korrektur betraf dagegen die Boardtreiber selbst, aber alle gleich: Der Link-Check
+übernahm Geschwindigkeit und Duplex nur beim Übergang von \enquote{kein Link} zu
+\enquote{Link}. Ein PHY, der zwischen zwei Abfragen neu verhandelte oder sich allein
+zurücksetzte, lief danach mit falsch eingestellter MAC weiter. Jetzt merkt sich jeder Treiber,
+womit die MAC läuft, und stellt sie bei jeder Änderung neu ein; vor dem Anhalten der MAC leert
+er den Empfangsring. Die ST-Boards wiederholen im Halbduplex nach einer Kollision
+(\code{RetryTransmission}), und \code{lan8742_guarded_link_state()} stellt einen PHY wieder her,
+der seine Konfiguration verloren hat (Abschnitt~\ref{sec:fehler-f767}).
+
+%===========================================================================================
+\section{Neue Blöcke und Verbindungen für LSTM, GRU und MobileNet}\label{sec:neue-bloecke}
+
+Für MobileNet, GRU und LSTM fehlten im Ausgangsstand Aktivierungen, Verzweigungen,
+Sequenzen und eine Quantisierung je Tensor. Version 2.1.0 hat sie so ergänzt, dass Modelle des
+alten Layouts bitgleich weiterrechnen.
+
+\begin{xltabular}{\linewidth}{@{}P{3.2cm}P{3.4cm}L@{}}
+\toprule
+Bereich & Vorher (\code{c31c625}) & Nachher (2.1.0) \\
+\midrule
+Ausführbare Blocktypen & 11 & 20 (\code{Mul} seit MobileNetV3-Small) \\
+Netzstruktur & Kette & Graph mit \code{Add} und Skip-Verbindungen \\
+Aktivierungen & ReLU, Softmax & + ReLU6, Sigmoid, Tanh, HardSigmoid, HardSwish; verschmolzen in \code{Conv2d}, \code{Linear}, \code{Add} \\
+Faltung & eine allgemeine Schleife, \code{groups} bis 255, ungetestet & Pointwise-, Depthwise- und allgemeiner Pfad, \code{groups} bis 65\,535, getestet \\
+Rekurrente Netze & -- & LSTM, GRU, Training durch die Zeit \\
+int8 & ein globaler Maßstab & Maßstab und Nullpunkt je Tensor, Gewichtsmaßstab je Kanal, 8-Bit-Eingang \\
+Gewichte & alle als Kopie im RAM & eingefrorene Blöcke direkt aus dem Flash \\
+Modellformat & Layout 2 & Layout 3 (Layout 2 wird weiter gelesen) \\
+Exporter & Forward-Hooks, Kette & Graph mit Pässen, \code{torch.fx}, mit der Runtime abgeglichen \\
+Tests in CTest & 2 & 59 (heute 62) \\
+\bottomrule
+\end{xltabular}
+
+\subsection*{Für MobileNet}
+
+\begin{itemize}
+  \item \textbf{Aktivierungsmodul} \pfad{runtime/src/activations.cpp}: Wert und Ableitung jeder
+        Aktivierung für float-Spans und Tensoren in fp32, fp16, int8; neue Schichten mit den
+        Kennungen 12--16 in \pfad{layers/activation_layer.cpp}; \code{ReLU} ist eine dünne Hülle
+        darüber und rechnet bitgleich wie vorher.
+  \item \textbf{Verschmolzene Aktivierung:} Feld \code{activation} in \code{Linear},
+        \code{Conv2d}, \code{Add} (Layout~3).
+  \item \textbf{Depthwise und Pointwise} bleiben Parameterkombinationen von \code{Conv2d}
+        (\pfad{layers/conv2d_layer.cpp}); drei Pfade je Datentyp, vorwärts und rückwärts, alle
+        bitgleich mit der alten Schleife. Gemeinsame Matrix-Vektor-Kerne in
+        \pfad{layers/kernels.cpp}.
+  \item \textbf{\code{Add} und Graph-Ausführung} (MobileNetV2): \pfad{layers/add_layer.cpp},
+        \pfad{graph_plan.cpp}. Die Vorgängertabelle bestimmt jetzt die Ausführung; gehaltene
+        Tensoren (höchstens 16) leben bis zu ihrem letzten Leser; Gradienten an Verzweigungen
+        werden summiert; Schnitte durch Skip-Verbindungen werden erkannt und abgelehnt.
+  \item \textbf{Quantisierung aus dem Modell}: Maßstab und Nullpunkt je Tensor, Gewichtsmaßstab je
+        Schicht oder Ausgabekanal, float32-Bias; \code{inference_u8()}, \code{train_sample_u8()}.
+  \item \textbf{Eingefrorene Blöcke} werden direkt aus dem Modellabbild gelesen; der Speicher
+        beim Teil-Training folgt dem verkürzten Rückwärtspfad (MobileNetV1-Kopf: 78\,088 statt
+        630\,408~Byte).
+\end{itemize}
+
+\subsection*{Für LSTM und GRU}
+
+\begin{itemize}
+  \item \textbf{Rekurrente Schichten} \pfad{layers/recurrent_layer.cpp} (Kennungen 19, 20) mit
+        den Gleichungen, der Gate-Reihenfolge und dem Gewichtslayout von PyTorch; Zustand und
+        Gates float32.
+  \item \textbf{Zustand}: Modus \code{RecurrentStateMode} mit \code{ResetPerCall} oder
+        \code{KeepAcrossCalls}, dazu \code{reset_state()}; geplant in \pfad{recurrent_plan.cpp}.
+  \item \textbf{Training durch die Zeit}: \code{bptt_window}. Dazu für alle Modelle die
+        Begrenzung der Gradientennorm \code{gradient_clip_norm} mit den Aufrufen
+        \code{gradient_square_sum()} und \code{apply_clipped_updates()}.
+  \item \textbf{Sequenzen}: Tensor \{T, 1, I\}, Zeitschritt für Zeitschritt; gestapelte Schichten
+        hintereinander.
+\end{itemize}
+
+\subsection*{Format, Exporter, Protokoll}
+
+\begin{itemize}
+  \item \textbf{Layout 3} (\pfad{doc/file_format.md}): 16-Bit-Schichtnummern (bis 4096
+        Schichten), 16-Bit-\code{groups}, Feld \code{activation}, eigene Bias-Kodierung,
+        Quantisierungsangaben je Schicht und am Eingang, Kennungen 12--20. Das Versionsfeld wählt
+        das Layout.
+  \item \textbf{Exporter neu aufgebaut}: Zwischenform ohne PyTorch, Frontends \code{hooks} und
+        \code{fx}, Pässe \code{split_recurrent}, \code{fold_batchnorm}, \code{fuse_activations},
+        \code{quantize}, \code{inference_u8}, numpy-Prüfung nach jedem Pass, Zurücklesen der Datei.
+        Dabei behoben: trainierbare Bias-Werte landeten im falschen Abbild, Höhe und Breite waren
+        bei nicht quadratischen Tensoren vertauscht, \code{MaxPool2d} mit Tupeln schrieb einen zu
+        langen Header, Schichten ohne Bias brachen den Export ab, \code{eval()} wurde nie
+        aufgerufen.
+  \item \textbf{Protokoll Version 2}: Nachrichten \code{ResetState} und \code{GradientNorm},
+        Faktor der Normbegrenzung in \code{Update}.
+\end{itemize}
+
+%===========================================================================================
+\section{Board-Struktur und Plattformtreiber}\label{sec:board-struktur}
+
+\begin{itemize}
+  \item \pfad{boards/} ersetzt \pfad{examples/stm32-h563zi}: je Board dieselbe Gliederung
+        (\pfad{startup/}, \pfad{board/}, \pfad{network/}, \pfad{edgeist/}, \pfad{drivers/}),
+        gemeinsamer Teil in \pfad{boards/common/}. Takt, Pins und Startcode von Hand, ohne CubeMX.
+  \item \textbf{Anwendung aufgeteilt} in \pfad{inference.cpp}, \pfad{retraining.cpp},
+        \pfad{app_default.cpp}, \pfad{app_common.cpp} und \pfad{app_train_compare.cpp}.
+        Auf jedem Board läuft dieselbe Anwendung.
+  \item \textbf{Schnittstelle} \pfad{edgeist_board.h} (Takt, Konsole, LEDs, UID).
+  \item \textbf{Neue Plattformtreiber} mit je einem Flash-Treiber für die Checkpoints und einem
+        \code{CycleTimer}: \pfad{platform/stm32f7} mit \code{Stm32F7FlashDriver},
+        \pfad{platform/mcxn} mit \code{McxnFlashDriver}, \pfad{platform/stm32n6} mit
+        \code{XspiNorFlashDriver} über \pfad{nor_port.h} und \pfad{platform/stm32f2} mit
+        \code{Stm32F2FlashDriver} (gemischte Sektorgrößen, ART-Datencache). Host-Tests prüfen die
+        Sektortabellen von F7, F2 und MCXN.
+  \item \textbf{CMake}: \code{EDGEIST_BOARD} wählt \pfad{boards/<name>};
+        \code{edgeist_firmware_options()} und \code{edgeist_firmware()} in
+        \pfad{boards/common/cmake/EdgeistFirmware.cmake}. Herstellertreiber als
+        OBJECT-Bibliothek, weil \code{__io_putchar} nur schwach referenziert wird. Für Boards
+        mit wenig RAM: \code{ARENA_BYTES} (Standard-Arena des Boards) und
+        \code{LWIP_DEFINITIONS} (lwIP-Optionen je Board; \pfad{lwipopts.h} setzt \code{MEM_SIZE}
+        nur noch, wenn es nicht schon definiert ist).
+  \item \textbf{Presets umbenannt}: \code{stm32h563zi-*} heißt jetzt \code{nucleo-h563zi-*};
+        neu sind \code{nucleo-f767zi-*}, \code{frdm-mcxn947-*}, \code{nucleo-n657x0-q-*},
+        \code{mcbstm32f200-*} (mit \code{-mcpu=cortex-m3 -mfloat-abi=soft}).
+  \item \textbf{Werkzeuge}: \pfad{boards/frdm-mcxn947/tools/mcxn_flash.py},
+        \pfad{boards/nucleo-n657x0-q/tools/} (\pfad{n6_load.sh}, \pfad{n6_flash.sh},
+        \pfad{n6_image.py}, \pfad{n6_ram.cfg}), Boot-Loader \pfad{boards/nucleo-n657x0-q/loader/};
+        \pfad{boards/mcbstm32f200/tools/} (\pfad{flash.sh}, \pfad{console.py} für die
+        RTT-Konsole, \pfad{mcbstm32f200.cfg} für den Keil ULINK).
+\end{itemize}
+
+%===========================================================================================
+\section{Wiederhergestellte Funktionen (2.1.0)}
+
+\begin{xltabular}{\linewidth}{@{}P{3.6cm}L@{}}
+\toprule
+Funktion & Stand \\
+\midrule
+Verlustfunktionen & \code{TrainingConfig::loss}: Cross-Entropy, Softmax mit Cross-Entropy,
+  mittlerer quadratischer Fehler, Sigmoid mit binärer Cross-Entropy \\
+Checkpoints & A/B-Slots mit Prüfsumme und Commit-Marke, Rückfall auf die Werksgewichte;
+  simulierter Flash mit Stromausfall an jedem Byte für Tests \\
+Partitionen und Verteilung & Schichtbereiche, Koordinator und Worker, gerahmtes Protokoll,
+  Gewichtsabgleich, Zwei-Phasen-Commit \\
+Transports & \code{host_loopback} (mit Fehlerinjektion), \code{posix_tcp}, \code{lwip_tcp}, \code{w5500} \\
+Firmware, Desktop & H563-Firmware auf den Bibliotheken von Version~2; \code{edgeist-desktop}
+  trainiert MNIST von Anfang bis Ende \\
+\bottomrule
+\end{xltabular}
+
+%===========================================================================================
+\section{Korrekturen aus den Hardwaretests (19.11.2026)}\label{sec:korrekturen}
+
+\begin{xltabular}{\linewidth}{@{}P{2.2cm}P{5.2cm}L@{}}
+\toprule
+Board & Befund & Änderung \\
+\midrule
+H563 & keine LED, keine Ausgabe: HardFault beim Lesen der UID durch den ICACHE &
+  MPU-Bereich \code{0x08FFF000} nicht cachebar, vor dem ICACHE (\pfad{board/board.c}) \\
+H563 & \code{MX_ETH_Init} lief zweimal & durch die Trennschicht entfallen \\
+MCXN947 & Stack in einer SRAM-Bank ohne Takt: Bus-Fault, Chip unerreichbar & Stack in RAMA
+  (\pfad{MCXN947_flash.ld}), Bänke in \code{SystemInitHook} einschalten \\
+MCXN947 & ROM-\code{FLASH_Program} nimmt nur 128-Byte-Seiten & 16-Byte-Phrasen direkt über die FMU \\
+MCXN947 & ECC-Fehler eines halb geschriebenen Slots als Bus-Fault, auch im ROM &
+  Bus-Fault für das Lesen abschalten, DFDIF-Flag prüfen \\
+MCXN947 & Debugzugang nach normalem Boot geschlossen; nach dem Einschalten ist der Debug-Port im
+  JTAG-Modus (SWD ohne ACK) & \pfad{mcxn_flash.py} (Debug-Mailbox; SWJ-Umschaltsequenz, dann DPIDR
+  lesen) \\
+N657 & FPU im Development Boot aus & in \code{SystemInit()} einschalten \\
+N657 & Neuladen über laufende Firmware endete im Lockup & Reset in den Boot-ROM, MPU aus
+  (\pfad{n6_ram.cfg}) \\
+N657 & RAM überlebt keinen Reset & Checkpoints im NOR-Flash (\code{XspiNorFlashDriver}) \\
+N657 & NOR-Flash bei 200\,MHz stumm & XSPI2-Takt HCLK, Vorteiler für $\le$ 50\,MHz, ID-Prüfung \\
+N657 & 600 statt 800\,MHz & Voltage Scale 0, SMPS-Overdrive (PB12), PLL1 N=100 \\
+N657 & Flash-Skript wählte falschen ST-LINK, prüfte nicht & \code{N6_PROBE}, \code{-v} \\
+alle & DHCP, ICMP, TCP, Echo & Abschnitt~\ref{sec:trennschicht} \\
+F767 & PHY nach Reset allein auf 10\,Mbit/s Halbduplex ohne Autonegotiation (MODE 000), TCP brach
+  ein; \code{verify_image} bei laufender Firmware zerstörte \code{.data} & \pfad{lan8742_guard.c},
+  Link-Check folgt Geschwindigkeit und Duplex, Wiederholung nach Kollision; \code{verify_image}
+  nur mit anschließendem Reset (Abschnitt~\ref{sec:fehler-f767}) \\
+MCB & Ethernet-HAL des F2 wartet in \code{HAL_ETH_Init} auf Link und liest ein PHY-spezifisches
+  Register & eigener Treiber auf Registerebene mit IEEE-Registern \\
+MCB & 128~KiB RAM & Arena 47\,616~Byte, lwIP \code{MEM_SIZE=6144}, \code{PBUF_POOL_SIZE=8} \\
+MCB & RTT-Konsole verlor die ersten Zeilen, bevor OpenOCD den Puffer fand & Firmware wartet beim
+  Start einmal bis zu 3\,s auf einen Leser, wenn ein Debugger angeschlossen ist \\
+Cluster & mit fünf Boards \code{session handshake failed: Timeout}: ein neu gestarteter Worker
+  wurde als Duplikat abgewiesen, eine kurz aufgebaute und dann abgebrochene Verbindung nie erneut
+  versucht & \pfad{lwip_tcp.cpp}: neue Verbindung ersetzt die alte, Wiederholung auch nach
+  \code{Lost}; Host-Test \code{test_restart_during_connect}; \code{NodeConfig::session_timeout_ms}
+  (30\,s) für das \code{SessionAck} \\
+Cluster & MCXN947 und MCB passen mit fünf Knoten nicht in ihr RAM & kleine Arena für Worker;
+  MCB im Cluster-Build mit \code{TCP_WND=2920} (\pfad{lwipopts.h} setzt \code{TCP_WND} nur noch,
+  wenn das Board es nicht tut) \\
+Cluster & Neustart des Koordinators hing & TCP-Keepalive in \code{lwip_tcp}
+  (\code{LwipTcpOptions::keepalive_*}, \code{LWIP_TCP_KEEPALIVE}) \\
+\bottomrule
+\end{xltabular}
+
+%===========================================================================================
+\section{Abstrakte Netzwerkschicht, WLAN und ESP32 (20.11.2026)}\label{sec:netzschicht}
+
+\subsection*{Vorher}
+Die Trennschicht (Abschnitt~\ref{sec:trennschicht}) kannte genau eine Schnittstelle, Ethernet
+unter lwIP ohne RTOS. Die Anwendung baute ihren Cluster-Transport selbst: \pfad{app_default.cpp}
+und \pfad{app_train_compare.cpp} banden \pfad{lwip_tcp.hpp} und \pfad{lwip/opt.h} ein und legten
+Empfangspuffer von \code{TCP_WND} Byte je Partner an. Den Checkpoint-Bereich lasen sie aus
+Symbolen des Linker-Skripts. Ein Board mit anderem IP-Stack oder mit WLAN hatte keinen Platz.
+
+\subsection*{Nachher}
+\begin{description}
+  \item[Schnittstellen] \pfad{edgeist_net.h} beschreibt Schnittstellen statt eines Anschlusses:
+        \code{edgeist_net_interface_count()} und \code{edgeist_net_interface()} melden Name,
+        Medium (\code{EDGEIST_NET_LINK_ETHERNET}, \code{EDGEIST_NET_LINK_WLAN}), Link, Adresse,
+        MAC, Herkunft der Adresse und im WLAN die Signalstärke. Die erste Schnittstelle ist die
+        primäre und trägt die Adresse des Knotens. Die Meldung an den Laptop nennt das Medium
+        (\code{link=}).
+  \item[Transport aus der Schicht] \pfad{edgeist_net_cluster.hpp} gibt der Anwendung den Transport
+        ihres Stacks (\code{edgeist::net::cluster_transport()}); die Anwendung kennt nur noch
+        \code{Transport}. Für lwIP liegt er in \pfad{network/lwip/edgeist_net_cluster.cpp}
+        (\code{lwip_tcp}), für ESP-IDF in \pfad{network/espidf/edgeist_net_cluster.cpp}
+        (\code{posix_tcp}; heute in \pfad{network/espressif/}, Abschnitt~\ref{sec:esp8266}).
+  \item[ESP-IDF als zweiter Stack] \pfad{boards/common/network/espidf/} setzt die Schicht auf
+        ESP-IDFs lwIP und \code{esp_netif} um: WLAN-Station und/oder Ethernet, wie das Board es
+        in \pfad{edgeist_netif_espidf.h} angibt, auch beides zugleich; Adresse, Meldung, Echo und
+        Statuszeilen aus einer eigenen Task; das WLAN verbindet sich nach einem Abbruch selbst
+        neu. SSID und Passwort kommen aus dem Build, nicht vom Board.
+  \item[Board-Schnittstelle] \code{board_storage_region()} liefert den Checkpoint-Bereich: auf den
+        Bare-Metal-Boards aus dem Linker-Skript (\pfad{firmware/storage_region.c}), auf dem ESP32
+        eine Flash-Partition. \pfad{assets.S} assembliert auch für Xtensa.
+  \item[posix\_tcp] läuft auf den Sockets von ESP-IDF, hat TCP-Keepalive wie \code{lwip_tcp} und
+        ersetzt den Stream eines Knotens, der während des Verbindungsaufbaus neu startet, statt ihn
+        als Duplikat abzuweisen (Host-Test \code{test_restart_during_connect}, wie für
+        \code{lwip_tcp}).
+  \item[Build] \pfad{EdgeistFirmware.cmake} funktioniert aus einem anderen Projekt heraus
+        (\code{EDGEIST_ROOT_DIR}), \pfad{EdgeistEspIdf.cmake} baut ein ESP-IDF-Board mit derselben
+        Anwendung und denselben \code{EDGEIST_BOARD_*}-Einstellungen.
+\end{description}
+
+\subsection*{Der CodeCell C6: RISC-V, ein Kern, keine FPU}
+Für den zweiten ESP-IDF-Chip blieben Runtime, Protokoll, Anwendung und Netzwerkschicht unverändert;
+\pfad{platform/esp32} gilt auch für RISC-V. Neu oder anders:
+\begin{itemize}
+  \item \code{app_main()} legt die Anwendung auf einem Chip mit einem Kern auf Kern~0; die
+        \pfad{sdkconfig.defaults} des Boards schaltet die Watchdog-Prüfung der Idle-Task ab.
+  \item \code{board_wlan_max_tx_power_dbm()} in \pfad{edgeist_netif_espidf.h}: Das Board begrenzt die
+        Sendeleistung, die seine Versorgung trägt (C6: 13\,dBm gegen Brownouts). Jede ESP-IDF-Firmware
+        nennt beim Start den Grund des letzten Resets.
+  \item Gemeinsam für alle ESP-IDF-Boards: \pfad{boards/common/drivers/espidf_board} (Takt, Kennung,
+        Speicherpartition, Statuszeilen), \pfad{boards/common/drivers/ws2812_rmt} (die RGB-LED),
+        \pfad{boards/common/tools/esp_idf.sh} und \pfad{esp_console.py} (mit kleinen Wrappern je Board)
+        und eine lokale \pfad{boards/common/wlan_credentials.cmake}.
+\end{itemize}
+
+\subsection*{Sensoren als Datenquelle}
+\begin{itemize}
+  \item \pfad{edgeist_sensors.h}: neue Board-Schnittstelle für Sensorkanäle (Name, Einheit, typische
+        Größe, neueste Werte); \pfad{firmware/sensors_none.c} für Boards ohne Sensoren.
+  \item Sensortreiber in \pfad{boards/common/drivers} auf einem I2C-Gerät aus drei Funktionen:
+        \pfad{bno085} (schlanker SH-2/SHTP-Client) und \pfad{vcnl4040}.
+  \item Dritte Anwendung \code{EDGEIST_BOARD_APP=sensors} (\pfad{app_sensors.cpp}): Fenster aus
+        Live-Abtastwerten als Modelleingang, Anlernen übers Netz, Checkpoint; dazu
+        \pfad{boards/common/tools/sensor_teach.py}.
+  \item Befehlskanal in der Netzwerkschicht: \code{edgeist_net_command()}, \code{edgeist_net_reply()}
+        (UDP-Port 7012), für lwIP und ESP-IDF.
+  \item Ein Host-Test sichert zu, was die Anwendung voraussetzt: Eine Inferenz zwischen den
+        \code{train_sample()} eines Micro-Batches ändert weder Gradienten noch Schritt noch Gewichte.
+\end{itemize}
+
+\subsection*{Was es gebracht hat}
+Das neue Board brauchte keine Änderung an Runtime, Protokoll oder Anwendung, nur seine Hardware
+in \pfad{boards/esp32-thing-plus/}; der C6 danach nur die eigene in \pfad{boards/codecell-c6/}
+und die gemeinsamen ESP-IDF-Teile. Der ESP32 bildete mit PCs über WLAN einen Cluster, als Worker
+und als Koordinator, mit denselben Ergebnissen wie der PC allein (Abschnitt~\ref{sec:board-esp32}).
+Die fünf Bare-Metal-Firmwares bauen unverändert, die 70 Host-Tests bestehen.
+
+%===========================================================================================
+\section{ESP8266 und Statusanzeige (20.11.2026)}\label{sec:esp8266}
+
+\subsection*{Vorher}
+Die Firmware lief auf ESP-IDF und auf Bare Metal. Das ESP8266 RTOS SDK bringt GCC~8.4 mit, und
+dem fehlten an drei Stellen der Runtime Sprachmittel von C++20. Die Netzwerkschicht für ESP-IDF
+war eine einzige Datei auf \code{esp_netif}, und eine Anzeige kannte nur der MCB.
+
+\subsection*{Nachher}
+\begin{description}
+  \item[Runtime mit GCC 8] \code{Span} schränkt seine Konstruktoren per SFINAE statt mit
+        \code{requires} ein, \pfad{model_format.cpp} erkennt die optionalen Felder der Kopfstrukturen
+        mit Traits, und das neue \pfad{runtime/include/edgeist/runtime/float_bits.hpp} ersetzt
+        \code{std::bit_cast} und \code{std::endian} in \pfad{protocol.cpp} (und die Kopie in
+        \pfad{numeric.cpp}). Für die anderen Compiler ändert sich nichts; die Host-Tests bestehen
+        unverändert.
+  \item[Netzwerkschicht für beide SDKs] Was ESP-IDF und das ESP8266 RTOS SDK gemeinsam haben,
+        liegt in \pfad{boards/common/network/espressif/}: WLAN-Station, Dienst-Task (Meldung, Echo,
+        Statuszeilen, Befehle) und \code{posix_tcp}. \pfad{espidf/} macht die Schnittstellen auf
+        \code{esp_netif} (mit Ethernet), das neue \pfad{esp8266/} die WLAN-Station auf
+        \code{tcpip_adapter} und liefert das fehlende \code{poll()}. Die WLAN-Funktionen eines
+        Boards stehen in \pfad{edgeist_netif_wlan.h}. Am CodeCell C6 nachgeprüft.
+  \item[Statusanzeige] Die optionale Board-Funktion \code{board_status_address()} bekommt von
+        beiden Netzwerkvarianten die Adresse der primären Schnittstelle; neuer Treiber
+        \pfad{boards/common/drivers/ssd1306} (OLED-Controller, Textzeilen in der Schrift 5\,$\times$\,8
+        mit Latin-1, \pfad{make_font5x8.py}).
+  \item[Build] \code{edgeist_espidf_firmware()} erkennt das ESP8266 und wählt Backend, Plattform
+        (\pfad{platform/esp8266}) und SDK-Komponenten; neue Optionen \code{MODEL}/\code{TRAINABLE}
+        (Standardmodell eines Boards) und \code{APP_STACK_BYTES}. Auf dem ESP8266 wird Edgeist als
+        \code{gnu++2a} und ohne thread-sichere Statics übersetzt (das \code{pthread_once()} des SDK
+        ruft seine Routine nicht auf). \pfad{boards/common/tools/esp8266_sdk.sh} baut und flasht.
+  \item[Kleines Modell] MNIST mit 2\,000~Byte Parametern (\code{AdaptiveAvgPool2d(7)},
+        \code{Linear(49, 10)}) und denselben Proben, in \pfad{examples/mnist_tiny};
+        \code{make_model.py --hidden 16} macht daraus ein Modell für einen Cluster.
+  \item[Diagnose] Die Firmware auf Espressifs SDKs nennt beim Start der Anwendung den freien Heap
+        (auf dem ESP8266 auch den Anteil im Datenspeicher) und am Ende den Stackverbrauch;
+        \pfad{esp_console.py} schreibt sein Log zeilenweise.
+\end{description}
+
+\subsection*{Was es gebracht hat}
+Der Heltec WiFi Kit~8 rechnet Inferenz, Retraining und Checkpoints mit dem kleinen Modell, ist im
+WLAN erreichbar, zeigt die Statuszeilen des Netzes auf seinem OLED und rechnet als Worker in einem
+Cluster mit dem PC bitgleich mit (Abschnitt~\ref{sec:board-heltec}). Die beiden ESP32-Boards und
+die fünf Bare-Metal-Boards bauen unverändert, die 70 Host-Tests bestehen.
+
+%===========================================================================================
+\section{Wemos LOLIN32 und schnellere Kernel auf Xtensa (20.11.2026)}\label{sec:xtensa-floats}
+
+\subsection*{Vorher}
+Die Kernel laden und speichern jeden Gleitkommawert mit einer Vier-Byte-Kopie aus Byte-Zeigern, weil
+Parameterblöcke an beliebigen Stellen eines Modellabbilds liegen dürfen. ESP-IDF übersetzt mit
+\code{-fno-builtin-memcpy}: Jede dieser Kopien war ein Aufruf in die C-Bibliothek, einer für jeden
+geladenen oder gespeicherten Wert. Der ESP32 rechnete MNIST sechsmal langsamer als der F767, ein
+großer Teil davon wegen dieser Aufrufe.
+
+\subsection*{Nachher}
+\begin{description}
+  \item[Kopie ohne Aufruf] Die Einzelkopien der Codecs (\pfad{runtime/src/layers/typed_access.hpp}),
+        von \code{read_typed_value()} und \code{write_typed_value()} (\pfad{numeric.cpp}), der
+        int8-Skalen (\pfad{layers/common.hpp}) und von \pfad{float_bits.hpp} benutzen
+        \code{__builtin_memcpy}; der Compiler erweitert es auch unter \code{-fno-builtin-memcpy}
+        inline. Die Add-Schicht benutzt die Codecs. In den Elementschleifen der Kernel bleibt kein
+        Aufruf.
+  \item[Wortzugriff auf Xtensa] Mit \code{EDGEIST_ALIGNED_FLOAT_ACCESS} (an für \code{__XTENSA__})
+        prüft der Float-Codec die Adresse und lädt oder speichert einen ausgerichteten Wert mit einem
+        32-Bit-Zugriff; andere Adressen nehmen die Byte-Kopie. Die Bits bleiben gleich.
+  \item[Tests] Die Host-Tests bauen die Laufzeit ein zweites Mal mit dem ausgerichteten Pfad und lassen
+        die Kernel-Tests auch durch ihn laufen (\code{*_aligned_floats}, 74 Tests).
+  \item[Board] \pfad{boards/wemos-lolin32}: ESP32 der Revision v1.0 mit 4~MiB Flash, eine LED mit
+        Mustern (Abschnitt~\ref{sec:board-lolin32}).
+\end{description}
+
+\subsection*{Was es gebracht hat}
+Auf dem LOLIN32 Inferenz 1,56 statt 4,21\,ms und Training 5,6 statt 11,3\,ms je MNIST-Probe; Cluster
+mit dem PC als Worker und als Koordinator weiter bitgleich. Thing Plus, C6, Heltec und die fünf
+Bare-Metal-Boards bauen unverändert (auf ihnen nicht neu gemessen). Das RTOS SDK des ESP8266
+übersetzt ohne \code{-fno-builtin-memcpy}; dort waren die Kopien schon vorher inline, neu ist nur
+der Wortzugriff.
+
+%===========================================================================================
+\section{D1 Mini ESP32 und zwei Kerne (20.11.2026)}\label{sec:zwei-kerne}
+
+\subsection*{Vorher}
+Die Firmware eines ESP32 ließ die Anwendung auf dem zweiten Kern rechnen; der erste diente dem WLAN
+und dem Netz, die meist auf Pakete warten. Die Kernel liefen auf einem Kern. Außerdem gingen die
+Eingabe eines Modells (\code{encode_float_span()}, \code{decode_to_float_span()}) und der
+Optimiererschritt von \code{ModelRuntime} (\code{apply_typed_optimizer()}) für jedes Element durch
+\code{write_typed_value()} bzw. \code{read_typed_value()}, die jedes Mal den ganzen Tensor prüften:
+Auf dem ESP32 kostete das mehr als das Matrixprodukt der Schicht, und es teilte sich nicht auf Kerne
+auf.
+
+\subsection*{Nachher}
+\begin{description}
+  \item[\code{parallel_for()}] (\pfad{runtime/include/edgeist/runtime/parallel.hpp},
+        \pfad{src/parallel.cpp}): Eine Schleife aus unabhängigen Einheiten gibt sie an einen
+        \code{ParallelExecutor}, den ein Board mit zweitem Kern einsetzt
+        (\code{set_parallel_executor()}). Ohne ihn, wie auf jedem Board mit einem Kern, läuft der
+        Rumpf einmal für alle Einheiten. Nutzer: die Zeilen von \code{matvec} und
+        \code{rank1_accumulate}, die Spalten von \code{matvec_transposed}, die Zeilen des int8-Linear,
+        die Ausgangskanäle des Conv2d-Vorwärtspasses und die Parameter des Optimierers. Jede Einheit
+        rechnet ein Kern in der Reihenfolge der Schleife: dieselben Bits auf einem und zwei Kernen.
+  \item[Zwei Fäden] \pfad{parallel_split.hpp} (\code{TwoThreadSplit}): Stücke aus einem atomaren Zähler
+        und ein Handschlag, mit dem der Aufrufer nur auf eine Hilfstask wartet, die mitgearbeitet hat.
+  \item[ESP32] \pfad{platform/esp32/second_core.hpp} (\code{SecondCoreExecutor}): eine FreeRTOS-Task
+        auf dem Netz-Kern unter allen Netz-Prioritäten; \pfad{main_espidf.c} startet sie auf jedem
+        ESP32 mit zwei Kernen vor der Anwendung (\code{Kernels: on 2 cores}),
+        \code{EDGEIST_BOARD_KERNEL_CORES=1} lässt sie weg.
+  \item[Keine Prüfung je Element] Eingabe, Ausgabe und Optimiererschritt prüfen den Tensor einmal und
+        schreiben dann dieselben Bytes wie die Einzelfunktionen (der Optimierer über die Codecs der
+        Kernel).
+  \item[Tests] \code{edgeist_parallel_tests}; die Kernel-, Schicht-, Quantisierungs-, Rekurrenz-,
+        Optimierer- und Trainingstests laufen zweimal mehr mit einem Executor
+        (\code{EDGEIST_TEST_EXECUTOR=reversed|threads}): 89 Tests. Eine falsche Aufteilung besteht auf
+        einem Kern und fällt mit den umgekehrten Stücken durch; ThreadSanitizer findet nichts.
+  \item[Board] \pfad{boards/d1-mini-esp32}: ESP32 der Revision v1.0 mit 4~MiB Flash in der Größe
+        eines D1 Mini, eine LED an GPIO~2 (Abschnitt~\ref{sec:board-d1mini}).
+\end{description}
+
+\subsection*{Was es gebracht hat}
+Auf dem D1 Mini je MNIST-Probe Inferenz 0,98\,ms auf einem Kern und 0,70\,ms auf zweien (vorher
+1,53\,ms), Training 2,94 und 2,0\,ms (vorher 5,5\,ms); das Matrixprodukt allein läuft 1,92-mal so
+schnell. Auf dem PC wurde der Trainingsschritt desselben Modells von 297 auf 23\us{} schneller.
+Cluster mit dem PC weiter bitgleich. Thing Plus und LOLIN32 bekommen die Hilfstask ebenso, C6 und
+Heltec (ein Kern) nur den Wegfall der Prüfung; alle bauen ohne Warnung (dort nicht neu gemessen).
+
+%===========================================================================================
+\section{Raspberry Pi Zero W, Linux und die Kamera (21.11.2026)}\label{sec:linux-kamera}
+
+\subsection*{Vorher}
+Jedes Board war ein Mikrocontroller: Firmware ohne Betriebssystem oder auf FreeRTOS, Checkpoints im
+Flash, die Tests nur auf dem PC. Ein Board mit Linux hätte weder in die Firmware-Funktionen
+(Startcode, Linker-Skript, Herstellertreiber) noch in die Netzwerkschicht gepasst; die Dienste der
+ESP32-Boards (Meldung, Echo, Statuszeilen, Befehle) hingen an FreeRTOS. Bilder als Eingabe gab es
+nicht, und ein vortrainiertes Netz ließ sich nur mit PyTorch exportieren; Daten gingen nur als
+Antwort auf einen Befehl übers Netz, höchstens 1024~Byte. Die 1x1-Faltung las für
+jedes Ausgabeelement einen Wert je Kanalebene, eine Ebene auseinander, und jede Addition wartete auf
+die vorige.
+
+\subsection*{Nachher}
+\begin{description}
+  \item[Linux-Plattform] \pfad{boards/common/drivers/linux_board} (Takt, Gerätekennung, Statuszeilen,
+        die Checkpoint-Datei lesend eingeblendet), \pfad{platform/linux} (\code{LinuxFlashDriver}: die
+        Datei als NOR-Flash, gefunden über \pfad{/proc/self/maps}, jede Änderung mit \code{fdatasync}
+        auf dem Speicher; \code{CycleTimer} auf der monotonen Uhr) und \code{edgeist_linux_firmware()}
+        in \pfad{EdgeistFirmware.cmake}. Ein Bau für ein Betriebssystem ist jetzt ein Host-Bau, auch ein
+        Cross-Bau für Linux: Tests, Beispiele und Transports entstehen für das Board.
+  \item[Netzwerk] \pfad{boards/common/network/sockets}: Dienste und \code{posix_tcp} für alle
+        Socket-Stacks, mit einer kleinen Betriebssystem-Naht (FreeRTOS:
+        \pfad{espressif/edgeist_net_os_freertos.c}, POSIX: \pfad{linux/edgeist_net_os_posix.c});
+        \pfad{network/linux} liest Schnittstellen, Verbindung (operstate), Adresse (netlink) und
+        Signalstärke. Die Meldung nennt \code{echo=0}, wenn der Echo-Port nicht offen ist; eigene
+        Statuszeilen erscheinen nicht mehr doppelt.
+  \item[Cross-Bau und Tests] \pfad{cmake/toolchains/raspberry-pi-zero-w.cmake} (clang, lld, die
+        Bibliotheken des Boards als Sysroot, \code{-munaligned-access}); \pfad{run_on_pi.sh} ist der
+        Emulator von CTest und führt jedes Testprogramm per SSH auf dem Pi aus.
+  \item[Kamera] \pfad{edgeist_camera.h}, \pfad{boards/common/drivers/rpicam} (\code{rpicam-vid} als
+        Kindprozess, der mit der Firmware endet; YUV nach RGB im gemeldeten Farbraum) und die
+        Kamera-Anwendung \pfad{app_camera.cpp}; \pfad{runtime/include/edgeist/runtime/image.hpp}
+        schneidet und skaliert ein Bild mit ganzen Zahlen, auf jedem Gerät auf das Byte gleich.
+  \item[Bilder im Netz] Ein Stream in der Netzwerkschicht (\code{edgeist_net_stream_open()},
+        \code{_clients()}, \code{_send()}; \pfad{network/sockets/edgeist_net_stream.c}, eine eigene
+        Task): ein TCP-Port (\code{EDGEIST_BOARD_STREAM_PORT}, 7013), dessen Clients, bis zu vier,
+        jede Nachricht der Anwendung bekommen; wer sich verbindet, sofort die neueste, und ein
+        langsamer Client überspringt Nachrichten, ohne jemanden aufzuhalten. Die Adressmeldung nennt
+        ihn (\code{stream=camera:7013}). Die Kamera-Anwendung schickt jedes klassifizierte Bild (eine
+        Zeile JSON, dann die Pixel); \pfad{boards/common/tools/camera_stream.py} speichert die Bilder
+        als PNG oder zeigt sie in einem Fenster. Ein Linux-Board ignoriert jetzt \code{SIGPIPE}: Ein
+        Client des TCP-Echos, der die Verbindung schloss, während das Board sendete, konnte die
+        Firmware beenden (Stream und \code{posix_tcp} senden mit \code{MSG_NOSIGNAL}).
+  \item[MobileNets ohne PyTorch] \pfad{nmcm_common.frontends.torch_pickle} liest beide Formate von
+        \code{torch.save} und führt dabei nichts aus der Datei aus; \pfad{torchvision.py} baut
+        MobileNetV2 und MobileNetV3-Small daraus; \pfad{examples/camera/make_models.py} schreibt die
+        Kamera-Modelle (Pixel als Eingabe, die Normierung in der ersten Faltung, nur der Klassifikator
+        trainierbar), \pfad{classify.cpp} misst sie, auch je Schichtart
+        (\code{ModelRuntime::set_layer_observer()}).
+  \item[Faltungen] \code{run_tile()} und \code{run_tile_pair()}: acht Elemente einer Zeile und zwei
+        Ausgangskanäle zugleich in der 1x1-Faltung, acht innere Elemente in der depthwise-Faltung; jedes
+        Element behält seine Reihenfolge.
+  \item[Tests] \code{edgeist_image_tests}, \code{edgeist_linux_flash_tests},
+        \code{edgeist_rpicam_tests} (mit einem Ersatz für \code{rpicam-vid}),
+        \pfad{nmcm/tests/test_torchvision.py}, \code{edgeist_net_stream_tests} (der Stream über die
+        Loopback-Schnittstelle, mit \pfad{camera_stream.py} als Empfänger): 93 Tests im Preset
+        \code{host-debug}. Drei Tests verglichen mit Zahlen von x86-64 und kennen jetzt 32~Bit: der
+        Graph-Test die Arena bei einer Ausrichtung von 8~Byte, der Vergleich mit Version 2.0.0 das
+        Datenmodell seiner Aufzeichnung (\code{platform.layout}), der Exporter-Abgleich findet seine
+        Fälle über die Umgebung, die der Emulator auf das Board kopiert.
+  \item[Werkzeuge] \pfad{camera_vlc.py}: die Bilder mit den Klassen als Video für VLC (MJPEG über
+        HTTP); \pfad{distribute_model.py}: ein Modell über alle Knoten, die gerade da sind
+        (Abschnitt~\ref{sec:cluster-boards}).
+  \item[Board] \pfad{boards/raspberry-pi-zero-w} (Abschnitt~\ref{sec:board-rpi0w}), mit
+        \pfad{tools/sd_image.py} für die SD-Karte.
+\end{description}
+
+\subsection*{Was es gebracht hat}
+Edgeist läuft auf einem Linux-Board mit denselben Diensten wie auf den Mikrocontrollern, und seine
+Tests laufen auf dem Board selbst: alle 62 ohne Fehler in 36~Minuten, der Vergleich mit Version
+2.0.0 übersprungen, weil das 32-Bit-Datenmodell andere Arena-Größen hat (seine Gleitkomma-Ergebnisse
+sind dieselben Bits wie auf x86-64). Die Kamera klassifiziert mit MobileNetV3-Small in 1,3\,s je Bild
+und mit MobileNetV2 in 7,6\,s (vorher 21,6\,s), bitgleich mit dem PC für alle 15 Testfotos und ein
+Kamerabild, in float32, float16 und int8; Klassen lassen sich über das Netz anlernen und bleiben über
+einen Neustart erhalten. Jedes klassifizierte Bild geht per TCP an bis zu vier Empfänger zugleich; ein
+Empfänger, der nicht liest, hält weder die anderen noch die Klassifikation auf (1,45 statt 1,43\,s je
+Bild). Der erste Cluster mit dem Pi (PC, D1 Mini, Pi) trainierte so, dass ein einzelner Prozess
+dieselben Bits ergibt. Auf dem PC wurde MobileNetV2 von 200 auf 158\,ms schneller. Der D1 Mini lief
+mit der umgebauten Netzwerkschicht, auch mit dem Stream-Code (Meldung, Echo und Statuszeilen wie
+zuvor), ebenso am 22.11.2026 der Heltec WiFi Kit~8 (ESP8266, Dienst-Task höchstens 2\,656 von
+3\,584~Byte Stack); alle zehn anderen Boards bauen ohne Warnung.
+
+%===========================================================================================
+\section{Verhaltensänderungen und Kompatibilität}
+
+\begin{itemize}
+  \item \textbf{Modelle im Layout 2} (Version 2.0.0) laden und rechnen unverändert; Writer
+        schreiben standardmäßig Layout~3.
+  \item \textbf{Protokoll Version 2} ist mit Version 1 nicht verträglich; alle Knoten brauchen
+        denselben Stand.
+  \item \textbf{Verlust und letzte Schicht müssen passen}: \code{init} lehnt z.\,B.
+        \code{CrossEntropy} auf einem Modell ohne \code{Softmax} ab.
+  \item \textbf{Adam} zählt seine Schritte selbst (früher falsch bei ungleich großen Batches).
+  \item \textbf{Gradient am Eingang} vor der ersten trainierten Schicht ist ein Fehler statt eines
+        Ergebnisses (\code{provides_input_gradient()}).
+  \item \textbf{Netzwerk}: Ohne DHCP-Antwort nimmt ein Board eine Link-Local-Adresse statt der
+        statischen Adresse, die vorher alle Boards gemeinsam hatten. Bei Link-Verlust bleibt die
+        Adresse (vorher: freigegeben, alle TCP-Verbindungen abgebrochen); die Konsole meldet beim
+        nächsten Link \enquote{confirming the address} statt \enquote{asking for an address}.
+  \item \textbf{Presets und Pfade} der H563-Firmware heißen anders (Abschnitt~\ref{sec:board-struktur}).
+  \item \textbf{Netzwerkschicht auf ESP-IDF}: \pfad{edgeist_net_services.c} und
+        \pfad{edgeist_net_cluster.cpp} liegen jetzt in \pfad{network/sockets/} (vorher
+        \pfad{network/espressif/}), die WLAN-Funktionen eines Boards in \pfad{edgeist_netif_wlan.h}
+        (\pfad{edgeist_netif_espidf.h} bindet sie ein); der Code der ESP32-Boards bleibt gleich.
+  \item \textbf{Meldung}: \code{echo=0}, wenn der Echo-Port nicht geöffnet werden konnte (unter Linux
+        ohne \code{CAP_NET_BIND_SERVICE}); mit offenem Stream ein neues Feld \code{stream=camera:7013}
+        vor \code{uptime}. Wer die Meldung liest, überspringt unbekannte Felder
+        (\pfad{net_discover.py} tut das).
+  \item \textbf{Netzwerk-API}: \code{edgeist_net.h} hat drei Funktionen mehr
+        (\code{edgeist_net_stream_*()}); eine eigene Netzwerkschicht muss sie liefern (Bare-Metal-lwIP
+        und \code{none} geben -1 und 0 zurück). Ein Linux-Board ignoriert \code{SIGPIPE}.
+\end{itemize}
+
+\section{PSOC Edge E84 AI Kit und seine Sensoren (22.11.2026)}\label{sec:psoc-edge}
+
+\subsection*{Vorher}
+Die Mikrocontroller-Boards hatten einen Kern, der vom Reset an die Firmware ausführte, und das Netz
+ohne Betriebssystem kam über Ethernet; WLAN gab es nur über die Stacks von Espressif und Linux.
+Sensoren hatte nur der CodeCell C6, und Modelle für die Sensor- und die Kamera-Anwendung waren für alle
+Boards dieselben.
+
+\subsection*{Nachher}
+\begin{description}
+  \item[Zwei Kerne, zwei Abbilder] Auf dem PSOC Edge startet die Boot-Firmware des Chips zuerst den
+        \textbf{Starter} (\pfad{boards/psoc-edge-e84-ai/starter/}, sicher, Cortex-M33): Takte (Pfad~0
+        vom 24-MHz-Oszillator des Kits auf 400\,MHz), MPCs, PPCs, SAU, Busmaster, dann der Start des
+        Cortex-M55, auf dem Edgeist nicht-sicher aus dem SoCMEM läuft, auf FreeRTOS.
+  \item[WLAN mit lwIP] Infineons WLAN-Treiber (WHD) auf einer eigenen HAL (SDIO über den SD-Host-Treiber
+        der PDL) unter derselben lwIP-Schicht wie bei den Ethernet-Boards; die Ankündigung nennt
+        \code{link=wlan} und die Signalstärke.
+  \item[Sensoren] 16 Kanäle aus BMI270, BMM350, DPS368, SHT4x, zwei PDM-Mikrofonen und dem Radar
+        BGT60TR13C; neue gemeinsame Treiber in \pfad{boards/common/drivers}, ein eigenes Modell in
+        \pfad{examples/sensors/psoc_edge_e84_ai}; \code{edgeist_firmware_options()} nimmt Standardmodelle
+        eines Boards für die Sensor- und die Kamera-Anwendung.
+  \item[Compiler] GCC~14.2 übersetzt Schleifen für \code{-mcpu=cortex-m55} falsch (Low-Overhead-Schleifen:
+        nach der Schleife wurden deren Flags statt der Bedingung geprüft; die Prüfsumme von lwIP war
+        falsch). Die Toolchain-Datei setzt \code{-fno-branch-count-reg} für jeden Cortex-M55, auch für
+        das NUCLEO-N657X0-Q, das deshalb noch einmal am Board laufen sollte.
+  \item[Kamera am DVP-Stecker] Das OV7675-Modul des Kits: XCLK aus einem TCPWM, je PCLK-Puls ein
+        DMA-Transfer (DataWire~0) vom Eingangsregister von Port~16 in den Bildpuffer, Interrupts von
+        HREF und VSYNC für Zeilen und Bilder; die Registerwerte aus Infineons \code{camera-dvp-ov7675}
+        (Apache-2.0). Die Kamera-Anwendung nimmt das Modul, wenn es antwortet, sonst die USB-Kamera.
+        Am Board noch nicht geprüft (kein Modul gesteckt).
+  \item[Cluster über WLAN] Das Kit als Knoten~1 eines Clusters mit dem PC: bitgleich zum PC allein.
+  \item[Offen] Die USB-Kamera (Treiber auf emUSB-Host geschrieben, die Kamera beantwortet ihre ersten
+        Steueranfragen nicht, auch mit dem Referenztakt des USB-PHY direkt vom 24-MHz-Oszillator) und
+        die analogen Mikrofone.
+\end{description}
+
+\section{Alle Boards in einem Cluster (23.11.2026)}\label{sec:alle-boards}
+
+\subsection*{Vorher}
+\code{cluster_test.py} baute und flashte nur die fünf Ethernet-Boards; die WLAN-Boards und der
+Raspberry Pi kamen nur über \pfad{distribute_model.py} in einen Cluster, mit dem PC als Koordinator
+und einem MLP. \code{fitting_order()} probierte jede Reihenfolge der Knoten aus (bei zwölf Knoten
+wären das 11! Reihenfolgen, Stunden), und nur das Board mit Display durfte wegfallen.
+
+\subsection*{Nachher}
+\begin{description}
+  \item[Jede Board-Art] Das Feld \code{flash} der Labordatei sagt, wie gebaut und geflasht wird:
+        \code{psoc} über den KitProg3, \code{esp-idf} und \code{esp8266} mit \pfad{tools/idf.sh} und
+        \pfad{tools/sdk.sh} der Boards, \code{pi} per SSH nach \pfad{\textasciitilde/edgeist-cluster}
+        (der Pi kann auch Koordinator sein, sein Protokoll wird per SSH verfolgt). Ein
+        Build-Verzeichnis je Board für alle Szenarien, inkrementell gebaut.
+  \item[Labordatei für alle] \pfad{lab_mixed.json}: alle Boards (inzwischen dreizehn) in einem IP-Netz;
+        \code{--subnet} und \code{--gateway} verlegen die Adressen, \code{--skip} lässt ein Board weg.
+        Die Budgets der WLAN-Boards sind an ihren Knoten-Firmwares gemessen.
+  \item[Boards je Szenario] Zu kleine Boards und Boards über die Zahl der Teile des Modells hinaus
+        fallen weg, passt keine Aufteilung, zuerst die Displays, dann die kleinsten;
+        \code{--all-boards} macht das zum Fehler.
+  \item[Reihenfolge gesucht] \pfad{train_compare/nodes.py} berechnet Flash und RAM je
+        Schichtbereich einmal; ab neun Knoten sucht es die Reihenfolge lokal (zwei Boards tauschen,
+        eines versetzen), statt alle zu probieren.
+  \item[Standard-Firmware zurück] nach dem letzten Szenario auf jedem Board, das einen Knoten hatte.
+  \item[Verbindungen] lwIP erlaubte fest zehn TCP-Verbindungen, ein Knoten hält aber eine zu jedem
+        anderen: \pfad{EdgeistFirmware.cmake} gibt Clustern über sieben Knoten Knotenzahl~+~3. Das
+        RAM-Budget eines Boards sinkt je weiterem Knoten um Empfangsfenster und Verbindung (6\,004~Byte,
+        MCB 3\,084); das Heltec (16 Sockets im SDK) nimmt an Clustern über acht Knoten nicht teil.
+  \item[Kein alter Koordinator] Das Board des Koordinators bekommt seine Standard-Firmware, bevor
+        die Worker geflasht werden: Ein Knoten gibt für immer auf, wenn ihm ein niedrigerer Knoten mit
+        einer anderen Knotenzahl antwortet, und nach dem Einschalten lief auf dem H563 noch der
+        wartende Koordinator eines früheren Clusters. Damit \code{mobilenet_v1} auf vier
+        Ethernet-Boards mit PASS (23.11.2026).
+  \item[Gemischter Cluster] Am Nachmittag des 23.11.2026 lief er zum ersten Mal auf den Boards:
+        H563, F767 und MCXN am Switch, PSOC, Thing Plus und LOLIN32 im WLAN der Lab-Bridge,
+        \code{mobilenet_v1} und \code{lstm} mit PASS
+        (Abschnitt~\ref{sec:cluster-tests}). Mit allen dreizehn Boards ist er weiterhin nur gebaut.
+  \item[Offen] Dass ein Knoten bei einem fremden Hello aufgibt, statt es später erneut zu
+        versuchen, steckt noch in den Transports.
+\end{description}
+
+\section{Showcase und Adressprüfung (23.11.2026)}\label{sec:showcase-adressen}
+
+\subsection*{Vorher}
+Die Cluster-Firmware nahm die festen Adressen der Labordatei ungeprüft. Im Labornetz vergibt der
+DHCP-Server den ganzen Bereich, und drei der fünf Adressen von \pfad{lab_5boards.json}
+(.37, .39, .40) hatten inzwischen andere Geräte, eines davon eine Wetterstation, die nur ab und zu
+antwortet. Ein Cluster darauf startete seine Sitzung und verlor dann Rahmen: Im Showcase mit
+\code{--all-boards} kam ein Rahmen von einem Board zum nächsten nie an. Das sah nach einem Fehler
+im Transport aus.
+
+\subsection*{Nachher}
+\begin{description}
+  \item[Showcase] \pfad{examples/showcase} trainiert am PC, teilt das Netz und trainiert nur den
+        Kopf auf einem Board nach (Abschnitt~\ref{sec:showcase}); das Dashboard zeigt Knoten, Modell
+        und Training im Browser. Mit fünf Knoten (PC, H563, F767, MCXN947, N657 als Kopf)
+        bitgleich zu einem Prozess.
+  \item[Adressprüfung] \pfad{boards/common/tools/net_addresses.py} pingt jede Adresse und liest die
+        Nachbartabelle des Kernels, bis der Eintrag feststeht (so zählen auch Geräte, die Pings
+        ignorieren; ohne Root-Rechte). Die Boards nennen in ihrer Ankündigung ihre MAC-Adresse, so
+        ist ein Board auf seiner eigenen Adresse kein Konflikt. \pfad{cluster_test.py} und
+        \pfad{run.py} prüfen vor dem Flashen und brechen bei einem Konflikt mit freien Adressen ab;
+        die Labordatei nutzt jetzt 10.42.1.240 bis .244.
+  \item[Bitgleichheit] hing an der C-Bibliothek, wo ein Knoten Softmax, Verlust, Sigmoid oder Tanh
+        rechnet: Die newlib der Cortex-M33 und -M3 rechnet \code{expf} in einfacher Genauigkeit und
+        rundet in etwa 10\,\% der Fälle anders als glibc; F767 und N657 rechnen wie glibc. Mit dem
+        H563 oder MCXN947 als Kopf meldete die Prüfung deshalb andere letzte Bits bei gleicher
+        Genauigkeit. Behoben im nächsten Abschnitt.
+\end{description}
+
+\section{Eigene Elementarfunktionen (23.11.2026)}\label{sec:elementarfunktionen}
+
+\subsection*{Vorher}
+Softmax, Sigmoid, Tanh (und damit die Gates von LSTM und GRU), die Verluste und Adam riefen
+\code{expf}, \code{logf}, \code{log1pf}, \code{tanhf} und \code{powf} der C-Bibliothek. Deren
+letzte Bits unterscheiden sich zwischen Bibliotheken: Mit einem FRDM-MCXN947 als Kopf des Showcase
+waren 378 von 4\,000 Ausgaben anders als in einem Prozess am PC, danach die Verluste und der
+trainierte Kopf.
+
+\subsection*{Nachher}
+\begin{description}
+  \item[\pfad{edgeist/runtime/math.hpp}] \code{exp}, \code{log}, \code{log1p} und \code{tanh} in
+        float32 nur mit den Operationen von IEEE 754, einzeln und ohne Kontraktion, dazu
+        \code{one_minus_power} für Adams Bias-Korrektur ($1 - \beta^t$, die Potenz durch
+        wiederholtes Quadrieren in float64, einmal gerundet). Jede Plattform bekommt dieselben Bits.
+  \item[Genauigkeit] über jedes float32-Argument: \code{exp} höchstens 0,537~ulp (0,05\,\% nicht
+        korrekt gerundet), \code{log} und \code{log1p} 0,840~ulp, \code{tanh} 0,816~ulp. Am PC
+        kostet \code{exp} so viel wie bei glibc, \code{log} etwa das 1,7-fache, \code{tanh} das
+        2,7-fache.
+  \item[Auf den Boards] Showcase mit FRDM-MCXN947, NUCLEO-H563ZI oder NUCLEO-N657X0-Q als Kopf,
+        eine Kette aus PC, H563, F767 und MCXN947 und die Kette aus fünf Knoten mit dem N657 als
+        Kopf: bitgleich zu einem Prozess am PC.
+  \item[Tests] \pfad{tests/test_math.cpp} (Sonderwerte, Schranken, ein Digest von 28\,672
+        Ergebnissen, den jede Plattform treffen muss); \code{edgeist_math_exhaustive} prüft jedes
+        Argument. Der Vergleich mit 2.0.0 listet 166 Ergebnisse mehr als geändert und vergleicht die
+        Zahlen jetzt auf jeder Plattform.
+\end{description}

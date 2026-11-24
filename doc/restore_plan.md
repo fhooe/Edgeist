@@ -46,8 +46,8 @@ behavioural reference only; nothing is copied from their hot paths.
 - `examples/desktop`: full MNIST train/eval CLI (`--validate-only` keeps the
   old behaviour).
 - `examples/distributed_host`: N processes over `posix_tcp`.
-- `examples/stm32-h563zi`: NUCLEO-H563ZI firmware.
-- Presets `stm32h563zi-debug`, `stm32h563zi-release`
+- `boards/nucleo-h563zi`: NUCLEO-H563ZI firmware.
+- Presets `nucleo-h563zi-debug`, `nucleo-h563zi-release`
   (`cmake/toolchains/arm-none-eabi-gcc.cmake`).
 
 ## 3. Decisions on ambiguous points
@@ -213,11 +213,15 @@ heap overflow in `Model::train()`); its sources were not changed.
 
 ## 8. What is not verified, and how it was approximated
 
-No Arm GNU toolchain and no board were available while this work was done.
+No Arm GNU toolchain and no board were available while this work was done (state of
+2026-11-17; this table is history). Since 2026-11-19 the firmware is built with
+`arm-none-eabi-gcc` 14.2 and runs on the NUCLEO-H563ZI and twelve other boards, clusters
+of boards included ([`../README.md`](../README.md), "Verification status"). Of the rows
+below only the W5500 transport is still unverified; the CI job has not run yet.
 
 | Item | Done instead |
 | --- | --- |
-| `stm32h563zi-*` presets with `arm-none-eabi-gcc` | The CI job `firmware` builds them. Locally the whole firmware (HAL, lwIP, runtime, application, all configurations) was compiled for Cortex-M33 with clang 18, newlib headers and libc++ headers, and linked with lld against the board's linker script with only C library, math and C++ runtime symbols left unresolved. That check found two real errors (wrong `FlashDriver` override signatures), which are fixed. It does not replace the GCC build. |
+| `nucleo-h563zi-*` presets with `arm-none-eabi-gcc` | The CI job `firmware` builds them. Locally the whole firmware (HAL, lwIP, runtime, application, all configurations) was compiled for Cortex-M33 with clang 18, newlib headers and libc++ headers, and linked with lld against the board's linker script with only C library, math and C++ runtime symbols left unresolved. That check found two real errors (wrong `FlashDriver` override signatures), which are fixed. It does not replace the GCC build. |
 | Firmware on a NUCLEO-H563ZI | Nothing was run on hardware. HAL flash calls, ECC/NMI handling, Ethernet bring-up, the console and all timings are untested. |
 | Two boards over Ethernet | The same coordinator/worker code and the same lwIP sources pass the host tests; the board set-up was only compiled. |
 | W5500 transport | Compiled for host and Cortex-M33. No simulator and no hardware run; `doc/transports.md` has the manual test. |

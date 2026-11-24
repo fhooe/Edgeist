@@ -1,0 +1,621 @@
+\chapter{Fehlerbehandlung}\label{kap:fehler}
+
+Dieses Kapitel erklärt, wie Edgeist Fehler meldet, wie man sie eingrenzt, und sammelt alle
+Fehler, die bei der Inbetriebnahme der fünf Boards und des Clusters aufgetreten sind, mit
+Ursache und Abhilfe.
+
+\section{Wie Edgeist Fehler meldet}\label{sec:fehlermeldung}
+
+\textbf{In der Runtime.} Jeder Aufruf gibt einen \code{Status} zurück: einen \code{ErrorCode}
+und eine kurze Begründung. Es gibt keine Exceptions; ein Fehler ändert nichts, was der Aufrufer
+nicht sehen kann.
+
+\begin{xltabular}{\linewidth}{@{}P{5.0cm}L@{}}
+\toprule
+\code{ErrorCode} & Typische Ursache \\
+\midrule
+\code{InvalidArgument} & falsche Konfiguration: Verlust passt nicht zur letzten Schicht, \code{bptt_window = 0} bei
+  rekurrentem Training, Partition schneidet eine Skip-Verbindung, \code{micro_batch_size = 0} \\
+\code{OutOfMemory} & Arena zu klein (\code{EDGEIST_BOARD_ARENA_BYTES}) \\
+\code{InvalidModel} & Modell beschädigt, falsche Kennung, Version zu neu; im Cluster: anderes Modell auf einem Knoten \\
+\code{UnsupportedLayer} & ungelesener Ausgang; mehr als 16 gehaltene Tensoren; Training durch ein verschmolzenes
+  HardSwish; Training einer int8-\code{Conv2d} mit Gewichtsmaßstab \\
+\code{UnsupportedDataEncoding} & Gewichte nicht im Ausführungstyp; unzulässige Mischung von Kodierungen \\
+\code{ShapeMismatch}, \code{BufferTooSmall} & Ein- oder Ausgabepuffer passt nicht zum Modell \\
+\code{StorageError} & schreibgeschütztes Backend beim Training; Flash-Treiber meldet einen Fehler \\
+\code{DisabledFeature} & Training in einem Build mit \code{EDGEIST_ENABLE_TRAINING=OFF} \\
+\code{NotInitialized} & Aufruf vor \code{init}; Worker außerhalb einer Sitzung \\
+\code{NumericError} & nicht endliche Werte \\
+\code{Timeout}, \code{TransportError} & Knoten antwortet nicht; Verbindung verloren \\
+\code{ProtocolError}, \code{ChecksumMismatch} & Rahmen mit falscher Kennung, Version oder Prüfsumme;
+  beim Checkpoint: Zurücklesen stimmt nicht \\
+\bottomrule
+\end{xltabular}
+
+\textbf{In der Firmware.} Bricht die Anwendung ab, druckt sie
+\enquote{\textit{was}: \textit{ErrorCode}: \textit{Begründung}} und \code{Edgeist: stopped}, schaltet die rote LED ein
+und bedient danach weiter das Netzwerk (Ping und Echo gehen also noch). Ein Fehler beim
+Hochfahren der Hardware (\code{Error_Handler}) und ein Fault (\code{HardFault_Handler} usw.)
+bleiben in einer Endlosschleife stehen, wo ein Debugger sie findet; dann gibt es keine Ausgabe.
+
+\section{Vorgehen bei der Fehlersuche}\label{sec:vorgehen}
+
+\begin{enumerate}
+  \item \textbf{Konsole lesen.} Steht ein Banner da? Bis wohin kommt der Lauf? Die letzte Zeile vor
+        \code{Edgeist: stopped} nennt den Grund.
+  \item \textbf{LEDs ansehen} (Abschnitt~\ref{sec:konsole}): grün fertig, blau/gelb kein Link, rot
+        Abbruch; beim N657 blinkendes Rot = Loader-Fehler.
+  \item \textbf{Keine Ausgabe, keine LED:} Die Firmware hängt vor der Konsole. Mit dem Debugger
+        anhalten und nachsehen, wo der Prozessor steht:
+\begin{lstlisting}[style=sh]
+openocd <interface> <target> -c "init" -c "halt" -c "reg pc" -c "reg sp" \
+    -c "mdw 0xE000ED28 1" -c "mdw 0xE000ED2C 1" -c "mdw 0xE000ED38 1" -c "mdw 0x08000000 4" -c "shutdown"
+arm-none-eabi-addr2line -f -e <firmware.elf> <pc-wert>
+\end{lstlisting}
+        \code{0xE000ED28} ist CFSR (welche Art von Fault), \code{0xE000ED2C} HFSR, \code{0xE000ED38}
+        BFAR (Adresse eines Bus-Faults). Die ersten zwei Wörter des Flashs müssen Stackpointer
+        (\code{0x2...}) und Reset-Handler (ungerade) sein; \code{0xFFFFFFFF} heißt, die Firmware ist
+        nicht an dieser Adresse gelandet. Im Fault-Handler zeigt der gestapelte Rahmen
+        (\code{mdw <sp> 8}) die Stelle des Fehlers: Wort 6 ist der PC.
+  \item \textbf{Variablen lesen, ohne anzuhalten:} Die Adresse aus \code{arm-none-eabi-nm} und
+        \code{read_memory <adresse> 32 <anzahl>} in OpenOCD; so wurden z.\,B. der Netzwerkzustand
+        des F767 und der Fehlercode des N657-Loaders gefunden. Nur lesen: \code{verify_image}
+        und andere Befehle, die ein Programm in den Chip laden, überschreiben den Arbeitsbereich
+        von OpenOCD (STM32F2/F7: \code{0x20000000}, ohne Sicherung) und damit Daten der laufenden
+        Firmware (Abschnitt~\ref{sec:fehler-f767}).
+  \item \textbf{Am PC nachstellen:} \code{edgeist-desktop --validate-only} prüft das Modell;
+        das Geräteprogramm \code{edgeist-train-compare} läuft am PC mit genau der Arena des Geräts.
+\end{enumerate}
+
+\section{Typische Meldungen}\label{sec:meldungen}
+
+\begin{xltabular}{\linewidth}{@{}P{5.6cm}L@{}}
+\toprule
+Meldung & Ursache und Abhilfe \\
+\midrule
+\code{OutOfMemory: scratch arena exhausted} & Arena zu klein: \code{EDGEIST_BOARD_ARENA_BYTES} erhöhen
+  (\code{train_compare}: \code{case}); den Bedarf zeigt \enquote{Memory plan} \\
+\code{model, weights and samples do not fit this firmware build} & Standard-Firmware braucht 784
+  Eingänge und höchstens 64 Klassen; Probendatei muss ganze Datensätze enthalten \\
+\code{the output of a layer is not read by any later layer} & Export mit unbenutzter Schicht;
+  Modell prüfen \\
+Verlust passt nicht zur letzten Schicht & \code{CrossEntropy} braucht ein \code{Softmax} am Ende,
+  \code{SoftmaxCrossEntropy} Logits \\
+\code{a recurrent model is trained ... bptt_window} & Fenster angeben oder nur den Kopf trainieren \\
+\code{UnsupportedLayer} bei Training mit HardSwish & ein Gradient müsste durch ein verschmolzenes HardSwish;
+  mit \code{--fuse_hardswish never} exportieren \\
+Exporter nennt einen Aufruf, den er nicht kennt & \code{torch.cat}, Multiplikation mit Konstanten u.\,ä. umbauen;
+  bei Operationen im \code{forward()} \code{--frontend fx} \\
+\code{the PC result and the device log do not belong to the same case} & zwischen den Läufen neu
+  exportiert; einmal exportieren, beide Seiten aus diesem Verzeichnis, Firmware neu bauen \\
+\code{the log holds no complete run} & Mitschnitt nach dem Reset gestartet; erst mitschneiden,
+  dann RESET \\
+\code{the log is damaged} & ein zweites Programm las denselben Port \\
+\code{Verdict: FAIL} & \code{train_pc.py --sensitivity} zeigt, ob das Rezept Rundung aufschaukelt
+  (z.\,B. LSTM ohne Normbegrenzung) \\
+\bottomrule
+\end{xltabular}
+
+\section{Netzwerk und Cluster}\label{sec:fehler-netz}
+
+\begin{xltabular}{\linewidth}{@{}P{5.2cm}L@{}}
+\toprule
+Symptom & Ursache und Abhilfe \\
+\midrule
+Board meldet sich nicht (\code{net_discover.py} leer) & Kabel, Link-LED der Buchse; Firewall für UDP 7007;
+  Laptop und Board im selben Segment; die Anwendung muss fertig sein oder das Netz abfragen \\
+\code{via=link-local}, Board nicht erreichbar & kein DHCP-Server: dem Laptop eine 169.254-Adresse geben
+  oder \code{EDGEIST_BOARD_USE_DHCP=OFF} mit fester Adresse \\
+Ethernet-Buchse dunkel & Board ohne Strom (USB nicht verbunden) oder PHY nicht gestartet \\
+Ping ohne Antwort, \code{nstat} zählt \code{IcmpInCsumErrors} & alte Firmware vor der ICMP-Korrektur:
+  neu bauen \\
+TCP stockt in Schritten von 2\,s & alte Firmware mit 1000-Byte-Empfangspuffern: neu bauen \\
+Ping und kleine UDP-Pakete gehen, TCP bricht ein; UDP mit 1024~Byte braucht 2\,ms statt 0,5\,ms &
+  Link mit 10\,Mbit/s Halbduplex, weil der PHY seine Konfiguration verloren hat. Aktuelle Firmware
+  stellt sie wieder her (Konsole: \enquote{PHY lost its configuration}); alte Firmware: neu bauen,
+  bis dahin Board stromlos machen (Abschnitt~\ref{sec:fehler-f767}) \\
+Board hat nach längerer Zeit eine andere DHCP-Adresse & Lease beim DHCP-Server abgelaufen, während
+  das Board stand (z.\,B. angehalten im Debugger); normal. Adressen mit \code{net_discover.py}
+  nachsehen, nicht fest in Skripte schreiben \\
+Laufende TCP-Verbindung bricht beim Umstecken des Kabels ab & alte Firmware gab die Adresse bei
+  Link-Verlust zurück; aktuelle Firmware behält sie und lässt sie bestätigen \\
+\code{Cluster: waiting for N other board(s)} bleibt stehen & Peer-Liste auf allen Knoten gleich?
+  Adressen frei und erreichbar? Jeder Knoten mit seiner Nummer gebaut? Alle Knoten mit derselben
+  Firmware-Version (Protokoll 2) \\
+Sitzung startet, dann \code{inference failed: Timeout: a remote node reported an error}; ein
+  Worker meldet \enquote{requests refused}, der nächste hat nach dem Sitzungsstart nichts
+  empfangen & Ein anderes Gerät antwortet auf der festen Adresse eines Knotens (der DHCP-Server
+  hat sie vergeben), Rahmen an diese Adresse gehen verloren. \code{boards/common/tools/net_addresses.py
+  check <Adresse>} zeigt, wer antwortet (auch Geräte, die Pings ignorieren), \code{net_addresses.py
+  free 10.42.1} freie Adressen. \code{cluster_test.py} und \code{examples/showcase/run.py} prüfen die
+  Adressen vor dem Flashen (gefunden am 23.11.2026: drei der festen Adressen des Labors waren vergeben) \\
+\code{Single-process check: ... DIFFERENT} bei gleicher Genauigkeit, Softmax oder Verlust auf
+  NUCLEO-H563ZI, FRDM-MCXN947 oder MCBSTM32F200 & Firmware von vor dem 23.11.2026: Softmax, Verluste,
+  Sigmoid und Tanh riefen \code{exp}/\code{tanh} der C-Bibliothek, und die newlib der Cortex-M33
+  und -M3 rundet \code{expf} in etwa 10\,\% der Fälle anders als glibc. Neu bauen: Die Laufzeit
+  rechnet diese Funktionen jetzt selbst, auf jeder Plattform bitgleich
+  (Abschnitt~\ref{sec:elementarfunktionen}) \\
+Bitgleichheit auf einer neuen Plattform fraglich & \code{edgeist_math_tests} dort laufen lassen:
+  der Digest der Elementarfunktionen muss stimmen. Weicht er ab, rechnet die Plattform float32
+  anders (Kontraktion zu FMA, Subnormale auf null) \\
+\code{session handshake failed: InvalidModel} & anderes Modell oder andere Gewichte auf einem Knoten \\
+\code{session handshake failed: InvalidArgument} & andere Trainingskonfiguration, Aufteilung oder
+  Knotenzahl auf einem Knoten \\
+\code{session handshake failed: Timeout} & ein Worker hängt im Verbindungsaufbau. Ältere
+  Firmware: ein Worker, der nach seiner ersten Verbindung zurückgesetzt wurde, blieb ausgesperrt
+  (Abschnitt~\ref{sec:cluster-vier}); neu bauen. Aktuelle Firmware wartet bis zu 30\,s auf jeden
+  Worker; bleibt es, auf der Konsole des Workers nachsehen, ob \enquote{Cluster: connected}
+  kommt \\
+Linker: \code{region `RAM' overflowed} bei einem Cluster-Build & je Partner ein TCP-Fenster
+  zusätzlich, dazu das ganze trainierbare Abbild im SRAM: Worker mit kleiner Arena bauen
+  (\code{-DEDGEIST_BOARD_ARENA_BYTES}, ein Worker braucht 1--2~KiB) \\
+Koordinator neu gestartet, Cluster kommt nicht wieder & Firmware ohne TCP-Keepalive: neu bauen;
+  sonst die Worker zurücksetzen \\
+\code{network: Timeout: no network link} & Cluster-Knoten hatte 30\,s keinen Link \\
+WLAN-Board in \code{net_discover.py} nur manchmal & Broadcasts gehen im WLAN ohne Bestätigung und
+  können verloren gehen: länger lauschen (\code{--time 12}) \\
+Ethernet- und WLAN-Knoten finden sich nicht & Die Knoten müssen sich über IP erreichen: dasselbe
+  Subnetz oder Routing. Hinter dem NAT eines Laptops kommen Verbindungen nur von den
+  Ethernet-Boards ins WLAN: den WLAN-Knoten die kleineren Indizes geben (Abschnitt~\ref{sec:netzwerk}) \\
+\bottomrule
+\end{xltabular}
+
+%===========================================================================================
+\section{NUCLEO-H563ZI}\label{sec:fehler-h563}
+
+\begin{xltabular}{\linewidth}{@{}P{4.6cm}P{4.4cm}L@{}}
+\toprule
+Symptom & Ursache & Abhilfe \\
+\midrule
+Nach dem Flashen weder LED noch Ausgabe; PC im HardFault, BFAR im Bereich \code{0x08FFF...} &
+  Lesen der UID durch den ICACHE mit cachebaren Attributen löst einen Bus-Fault aus &
+  behoben: MPU-Bereich \code{0x08FFF000}--\code{0x08FFFFFF} nicht cachebar, vor dem Einschalten des ICACHE \\
+OpenOCD meldet \code{Error executing event examine-end on target stm32h5x.cpu}
+  (\code{stm32h5x.cfg:129}) & tritt bei jedem Lauf mit der Target-Datei von ST auf &
+  harmlos, wenn danach \code{** Verified OK **} folgt \\
+OpenOCD findet den Chip nicht & Board ohne Strom, Kabel nicht am ST-LINK-Anschluss, anderer
+  Debugger gewählt & Kabel prüfen; mit mehreren Boards \code{adapter serial} setzen \\
+Verbindung mit \code{interface/stlink.cfg} klappt nicht & getestet ist der DAP-Modus &
+  OpenOCD von ST mit \code{interface/stlink-dap.cfg} und \code{transport select dapdirect_swd} \\
+Programmieren bricht ab & zu hohe SWD-Frequenz & \code{adapter speed 200} \\
+Ethernet-Buchse dunkel, Board nicht sichtbar & USB nicht verbunden, Board stromlos & anstecken \\
+\code{flash ECC errors seen} > 0 & Reset mitten im Commit; halb geschriebener Slot &
+  normal: der vorige Stand wird geladen, der nächste Commit gelingt \\
+\bottomrule
+\end{xltabular}
+
+%===========================================================================================
+\section{NUCLEO-F767ZI}\label{sec:fehler-f767}
+
+\begin{xltabular}{\linewidth}{@{}P{4.6cm}P{4.4cm}L@{}}
+\toprule
+Symptom & Ursache & Abhilfe \\
+\midrule
+ST-LINK meldet 3,2\,V, aber kein SWD (\code{st-info --probe}: Chip-ID 0) & Jumper zwischen ST-LINK und
+  Zielchip nicht in Auslieferungsstellung & Jumper laut Board-Handbuch setzen \\
+Falsches Board wird programmiert & externer ST-LINK oder ein anderes Board angeschlossen &
+  \code{st-info --probe}, dann \code{adapter serial <nr>} \\
+Commit dauert über eine Sekunde, Board reagiert so lange nicht & 256-KiB-Sektor wird gelöscht, die
+  CPU steht (Single-Bank) & normal \\
+Daten der Ethernet-DMA veraltet & D-Cache und DMA & gelöst: Deskriptoren und Empfangspuffer in
+  nicht cachebarem SRAM2, Sendedaten vorher aus dem Cache zurückschreiben \\
+Ping ohne Antwort, TCP stockt & ICMP-Prüfsumme, geteilte Frames & behoben (Abschnitt~\ref{sec:trennschicht}) \\
+Zyklenzähler zählt nicht & DWT gesperrt & behoben: \code{CycleTimer} entsperrt \code{DWT->LAR} \\
+Ping geht, TCP-Echo bricht ab oder kommt nicht zurück; \code{MACCR} = \code{0x0200860c}
+  (10\,Mbit/s, Halbduplex) & der LAN8742A wurde allein zurückgesetzt (mit angeschlossenem Debugger
+  und Last auf dem Link beobachtet) und übernahm MODE 000 aus seinen Strap-Pins: Autonegotiation
+  aus. Die MAC verwarf nach HAL-Standard jeden kollidierten Frame. MODE 000 überstand Resets des
+  Boards & behoben: \pfad{lan8742_guard.c} stellt Autonegotiation und MODE 111 wieder her, die MAC
+  folgt Geschwindigkeit und Duplex und wiederholt nach Kollisionen. Einmalige Konsolenmeldung
+  \enquote{PHY lost its configuration (control 0000, advertised 01a1)} ist dann normal \\
+HardFault (CFSR \code{0x01000000}: UNALIGNED) im \code{printf}, \code{_impure_ptr} =
+  \code{0x40480609} & \code{verify_image} bei laufender Firmware: OpenOCD lädt seine CRC-Routine
+  nach \code{0x20000000} (\code{-work-area-backup 0}) und überschreibt \code{.data} &
+  \code{verify_image} nur direkt nach dem Programmieren mit anschließendem Reset
+  (\code{program ... verify reset exit}); Board zurücksetzen \\
+\bottomrule
+\end{xltabular}
+
+\begin{hinweis}[So wurde der PHY-Fehler gefunden]
+Die DMA-Register zeigten einen leergelaufenen Empfangsring (\code{DMASR}: RBUS, RPS = 4;
+\code{DMAMFBOCR} zählte verlorene Frames), der HAL-Zustand war aber in Ordnung. Entscheidend waren
+\code{MACCR} und die PHY-Register über MDIO: BCR \code{0x0000}, Special Modes \code{0x6000}
+(MODE 000). Nachgestellt wurde der Fehler, indem BCR über den Debugger auf 0 gesetzt wurde; mit der
+aktuellen Firmware ist der Link danach nach etwa 3\,s mit derselben Adresse wieder da, und eine
+laufende 30-MB-TCP-Übertragung wird fertig.
+\end{hinweis}
+
+%===========================================================================================
+\section{NUCLEO-N657X0-Q}\label{sec:fehler-n657}
+
+\begin{xltabular}{\linewidth}{@{}P{4.6cm}P{4.4cm}L@{}}
+\toprule
+Symptom & Ursache & Abhilfe \\
+\midrule
+\code{Examination failed}, \code{Unable to get core ID} & nicht im Development Boot, oder der Kern
+  läuft noch im Boot aus dem Flash & BOOT1 auf 2-3, RESET; \code{n6_ram.cfg} wartet danach auf den
+  Boot-ROM (einzelne \code{Examination failed} beim Warten sind normal) \\
+Rote LED blinkt nach Umstellen auf Flash-Boot & der Loader findet kein gültiges Abbild oder erreicht
+  den NOR-Flash nicht; direkt nach dem Programmieren steht der Flash im Modus des externen Loaders &
+  USB ab- und anstecken (Kaltstart); bleibt es, neu schreiben (\code{n6_flash.sh} prüft mit
+  \code{-v}) \\
+Flash-Skript schreibt, aber nichts ändert sich & STM32CubeProgrammer löscht nicht zuverlässig, wenn
+  eine Firmware XSPI2 benutzt hat; oder falscher ST-LINK & nur im Development Boot schreiben;
+  \code{N6_PROBE=<seriennummer>} \\
+Neuladen endet im Lockup & alte Firmware hatte die MPU gesetzt; ein Fault blieb aktiv &
+  behoben: \code{n6_ram.cfg} setzt in den Boot-ROM zurück und schaltet die MPU aus \\
+HardFault bei der ersten Gleitkomma-Operation & FPU im Development Boot aus &
+  behoben in \code{SystemInit()} \\
+Checkpoints nach Reset weg & frühe Version mit Checkpoints im RAM & behoben: NOR-Flash \\
+NOR-Flash meldet ID 00 00 00, Löschen läuft in Timeouts & XSPI zu schnell (200\,MHz) &
+  behoben: höchstens 50\,MHz, ID-Prüfung \\
+Instabil bei 800\,MHz & Board-Revision vor C01: SMPS ohne Overdrive-Umschaltung über PB12 &
+  in \pfad{board/board.c} auf 600\,MHz zurück (PLL1 N=75, IC2/3, Voltage Scale 1) \\
+\code{-mcmse} fehlt: Fehler in SAU/RIF-Makros & das ST-Systemfile nutzt die Secure-API &
+  im Preset gesetzt; Abschnitt \code{.gnu.sgstubs} im Linker-Skript \\
+\bottomrule
+\end{xltabular}
+
+%===========================================================================================
+\section{FRDM-MCXN947}\label{sec:fehler-mcxn}
+
+\begin{xltabular}{\linewidth}{@{}P{4.6cm}P{4.4cm}L@{}}
+\toprule
+Symptom & Ursache & Abhilfe \\
+\midrule
+\code{pyocd flash} programmiert nicht & Debugzugang nach normalem Boot geschlossen; Reset-Sequenz des
+  Packs schlägt fehl & \pfad{tools/mcxn_flash.py flash <elf>} \\
+SWD ohne Antwort (\code{No ACK}), auch im ISP-Modus und nach neuem Anstecken; am 19.11.
+  zeitweise auch \code{WAIT} auf allen Access Ports & Nach dem Einschalten ist der Debug-Port im
+  JTAG-Modus und antwortet auf SWD erst nach der SWJ-Umschaltsequenz (Line-Reset, JTAG→SWD,
+  Line-Reset), die \pfad{mcxn_flash.py} bis zum 20.11. nicht sendete & behoben: Das Skript sendet
+  sie vor jedem DPIDR-Lesezugriff. Bleibt SWD stumm: J22 gesteckt, J19 offen prüfen; USB an einem
+  anderen Port neu anstecken \\
+Chip gar nicht erreichbar, nach dem Flashen sofort Fault & Firmware stürzt vor der Debug-Mailbox ab &
+  ISP-Modus: USB ab, SW3 halten, USB an, loslassen; dann \code{flash} \\
+\code{pyOCD} fragt nach einem Debugger & mehrere Debugger angeschlossen & Skript wählt den MCU-Link
+  selbst; sonst \code{MCXN_PROBE=<nr>} \\
+Bus-Fault gleich nach dem Reset (CFSR 0x9200, BFAR 0x20067FF8) & Stack in einer SRAM-Bank ohne Takt &
+  behoben: Stack in RAMA \\
+\code{kStatus_FLASH_AlignmentError} (101) & ROM-\code{FLASH_Program} nimmt nur 128-Byte-Seiten &
+  behoben: Phrasen über die FMU \\
+Fault beim Lesen eines halb geschriebenen Slots & ECC-Fehler werden als Bus-Fault gemeldet, auch im
+  ROM & behoben: \code{flash ECC errors seen: 1}, voriger Stand wird geladen \\
+RGB-LED magenta & blau + rot: Abbruch ohne Netzwerk-Link & Konsole lesen \\
+TCP-Echo langsamer als bei den ST-Boards & Treiber kopiert Frames (Kopiermodus) & erwartet (4\,MB/s) \\
+\bottomrule
+\end{xltabular}
+
+%===========================================================================================
+\section{Keil MCBSTM32F200}\label{sec:fehler-mcb}
+
+\begin{xltabular}{\linewidth}{@{}P{4.6cm}P{4.4cm}L@{}}
+\toprule
+Symptom & Ursache & Abhilfe \\
+\midrule
+OpenOCD findet keinen Adapter (\code{unable to find a matching CMSIS-DAP device}) & ULINK nicht
+  angesteckt oder ohne Zugriffsrechte; anderer Adapter gewählt & USB prüfen; udev-Regeln des
+  OpenOCD-Pakets; mit mehreren Keil-Adaptern \code{MCB_PROBE=<seriennummer>} \\
+\pfad{console.py} zeigt nichts & Konsole und Flashen gleichzeitig: nur ein OpenOCD je Adapter;
+  oder die Firmware läuft noch nicht & Konsole schließen, flashen, dann
+  \code{console.py --reset} \\
+Anfang des Laufs fehlt in der Konsole & ohne Leser behält die Firmware nur die ersten 1,5~KiB &
+  \code{console.py --reset} zeigt den Lauf von Anfang an \\
+Konsole: \enquote{the Ethernet MAC does not start (no 50 MHz reference clock ...)} & der Software-Reset
+  der Ethernet-DMA endet nur mit dem 50-MHz-Takt des PHY an PA1 & Jumper und Takt des PHY laut
+  Board-Handbuch prüfen \\
+Konsole: \enquote{no Ethernet PHY answers on MDIO} & PHY ohne Strom oder MDIO/MDC nicht verbunden &
+  Board-Version und Jumper prüfen \\
+\code{OutOfMemory} oder Linker meldet zu wenig RAM & 128~KiB SRAM; die Standard-Arena von 256~KiB
+  passt nicht & \code{ARENA_BYTES} des Boards (47\,616) nur für kleine Modelle; größere Modelle
+  brauchen das externe SRAM (nicht eingerichtet) \\
+Inferenz und Training sehr langsam & keine FPU, Software-Gleitkomma & erwartet (6,1\,ms Inferenz
+  MNIST) \\
+LEDs bleiben dunkel & Jumper J18 (LED\_EN) offen & J18 stecken \\
+\bottomrule
+\end{xltabular}
+
+%===========================================================================================
+\section{SparkFun Thing Plus ESP32}\label{sec:fehler-esp32}
+
+\begin{xltabular}{\linewidth}{@{}P{5.2cm}L@{}}
+\toprule
+Symptom & Ursache und Abhilfe \\
+\midrule
+\pfad{/dev/ttyUSB0} fehlt & USB-Kabel nur zum Laden, oder ein anderer Dienst belegt den CH340
+  (unter Debian etwa \code{brltty}): \code{lsusb} muss \code{1a86:7523} zeigen \\
+\code{Permission denied} auf \pfad{/dev/ttyUSB0} & Benutzer nicht in der Gruppe \code{dialout} \\
+\code{ESP-IDF not found} & \code{IDF_PATH} setzen oder ESP-IDF nach \pfad{~/esp/esp-idf-v6.1.1} legen
+  (Abschnitt~\ref{sec:board-esp32}) \\
+\code{no WLAN configured}, Funk bleibt aus & \pfad{wlan_credentials.cmake} fehlt oder ist leer;
+  anlegen und neu bauen \\
+\code{not joined (reason 201: network not found)} & SSID falsch, Netz außer Reichweite oder nur im
+  5-GHz-Band (der ESP32 kann nur 2,4\,GHz) \\
+\code{not joined (reason 202 ...)} gleich nach einem Reset & meist harmlos: Der Access Point hält
+  die alte Verbindung noch, der nächste Versuch 2\,s später gelingt. Kommt es immer wieder, ist
+  das Passwort falsch \\
+Linker: \code{dram0_0_seg overflowed} & Arena und SRAM-Kopie der Gewichte sind statisch und dürfen
+  zusammen etwa 150~KiB nicht überschreiten: \code{-D EDGEIST_BOARD_ARENA_BYTES} kleiner wählen (ein
+  Worker braucht wenige KiB) \\
+Antworten schwanken zwischen 2 und 200\,ms & WLAN; prüfen, ob der Laptop im WLAN stromspart. Der
+  ESP32 selbst spart nicht \\
+Neustart mit \code{Guru Meditation Error} & Absturz; die Konsole zeigt Register und Rücksprungadressen,
+  \code{idf.py monitor} übersetzt sie in Quellzeilen \\
+\bottomrule
+\end{xltabular}
+
+%===========================================================================================
+\section{Microbots CodeCell C6}\label{sec:fehler-c6}
+
+\begin{xltabular}{\linewidth}{@{}P{5.2cm}L@{}}
+\toprule
+Symptom & Ursache und Abhilfe \\
+\midrule
+\code{E BOD: Brownout detector was triggered}, Neustart; oder \code{Guru Meditation Error} kurz nach
+  dem Start & Die Versorgung bricht bei den Stromspitzen des Funks ein. Die Firmware begrenzt die
+  Sendeleistung auf 13\,dBm; tritt es trotzdem auf: kürzeres Kabel, aktiver USB-Hub, Akku am Board,
+  oder in \pfad{network/network.c} weiter senken. Die Startzeile nennt den Grund
+  (\code{started after BROWNOUT}) \\
+\pfad{/dev/ttyACM0} fehlt & das Board meldet sich als \code{303a:1001} (\code{lsusb}); USB-Kabel nur
+  zum Laden, oder ein anderes Gerät belegt \pfad{/dev/ttyACM0} (dann \pfad{/dev/serial/by-id/} nehmen) \\
+\code{riscv32-esp-elf-gcc is not a full path} & RISC-V-Compiler fehlt:
+  \code{idf_tools.py install riscv32-esp-elf}; \pfad{tools/idf.sh} statt \code{idf.py} direkt nehmen \\
+\code{Task watchdog got triggered} während des Trainings & alte \pfad{sdkconfig} im Build-Verzeichnis:
+  \pfad{build/codecell-c6} löschen und neu bauen \\
+Konsole stumm & Die USB-Seriell/JTAG-Konsole verwirft, was niemand liest: \pfad{tools/console.py --reset}
+  zeigt den Lauf von Anfang an \\
+Board startet neu, sobald man die Konsole öffnet & ältere \pfad{esp_console.py}: Sie öffnete den Port
+  mit DTR und RTS aus und durchlief dabei das Reset-Signal der USB-Seriell/JTAG-Einheit; die aktuelle
+  öffnet mit beiden an \\
+\code{sensor_teach.py}: \code{no answer} & Sensor-Anwendung geflasht? WLAN schon verbunden
+  (\code{net_discover.py})? Antwortet \code{info}, aber \code{record} liefert nichts: Firewall des
+  Laptops für die Antworten (UDP an den Absenderport) \\
+\code{model input is not a window of the board's samples} & Eingänge des Modells $\neq$ Schritte
+  $\times$ Kanäle: ein Modell mit passender Eingangszahl erzeugen (\pfad{examples/sensors/README.md}),
+  oder ein Sensor antwortet nicht (Startzeile \code{Sensors: ... not found}) \\
+\bottomrule
+\end{xltabular}
+
+%===========================================================================================
+\section{Heltec WiFi Kit 8 (ESP8266)}\label{sec:fehler-heltec}
+
+\begin{xltabular}{\linewidth}{@{}P{5.2cm}L@{}}
+\toprule
+Symptom & Ursache und Abhilfe \\
+\midrule
+Kein neues Gerät in \code{lsusb}, \pfad{/dev/ttyUSB0} fehlt & Das Board meldet sich als
+  \code{10c4:ea60} (CP2104). Erscheint nichts, ist das Kabel meist nur zum Laden: ein Datenkabel
+  nehmen (so geschehen am 20.11.2026) \\
+\code{ESP8266 RTOS SDK not found}, \code{xtensa-lx106-elf-gcc not found} & SDK und Compiler nach
+  \pfad{~/esp} entpacken (Abschnitt~\ref{sec:board-heltec}) oder \code{IDF_PATH},
+  \code{EDGEIST_LX106_TOOLCHAIN} setzen \\
+\code{Some Python dependencies must be installed} & das \pfad{idf.py} des SDK direkt benutzt:
+  \pfad{tools/sdk.sh} nehmen, es prüft die Pakete nicht nach der alten Liste \\
+Einstellung aus \pfad{sdkconfig.defaults} wirkt nicht & Die \pfad{sdkconfig} im Build-Verzeichnis
+  behält ihre Werte: \code{tools/sdk.sh fullclean build} \\
+\code{abort() was called} gleich nach \code{Edgeist ... on HELTEC-WIFI-KIT-8}, Rückverfolgung in
+  \code{_Unwind_RaiseException} & libstdc++ wirft, meist beim Schutz einer lokalen
+  \code{static}-Variable, weil das \code{pthread_once()} des SDK seine Routine nicht aufruft:
+  Edgeist muss mit \code{-fno-threadsafe-statics} gebaut sein (macht
+  \pfad{EdgeistEspIdf.cmake}); eigener C++-Code ebenso \\
+\code{Stack canary watchpoint triggered (sys_evt)} & Der Event-Task des SDK ist zu klein für die
+  WLAN-Handler: \code{CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=3584} (in
+  \pfad{sdkconfig.defaults}), dann \code{fullclean} \\
+\code{runtime init failed (arena too small?)} oder \code{coordinator init failed: OutOfMemory} &
+  Arena zu klein: \code{-D EDGEIST_BOARD_ARENA_BYTES}; der Speicherplan steht in der Konsole. Jedes
+  KiB mehr fehlt aber dem Datenspeicher (nächste Zeile) \\
+TCP-Echo oder Cluster bleibt stehen, UDP geht, danach antwortet das Board gar nicht mehr & zu wenig
+  Datenspeicher für die Paketpuffer (\code{Heap: ... of them in data RAM} beim Start, unter etwa
+  8~KB wird es eng): Arena, Stacks oder Modell verkleinern; das TCP-Fenster auf zwei Segmenten
+  lassen \\
+Text auf dem Display steht kopf & \code{OLED_ROTATE_180} in \pfad{board/board_pins.h} auf 1 \\
+\code{Display: no SSD1306 answers} & OLED auf anderen Pins: \pfad{board/board_pins.h} anpassen; die
+  Konsole nennt, auf welchem Paar es antwortet \\
+Inferenz einmal 4, einmal 18\,ms & Lage des Codes im 16-KiB-Befehls-Cache, je nach Build; mit dem
+  Flash auf 40 statt 80\,MHz langsamer \\
+Zeichensalat am Anfang der Konsole & der ROM-Lader sendet mit 74880\,Baud; die Firmware danach mit
+  115200 \\
+\bottomrule
+\end{xltabular}
+
+%===========================================================================================
+\section{Wemos LOLIN32}\label{sec:fehler-lolin32}
+
+\begin{xltabular}{\linewidth}{@{}P{5.2cm}L@{}}
+\toprule
+Symptom & Ursache und Abhilfe \\
+\midrule
+\code{flash read err, 1000} nach jedem Reset, dann \code{started after watchdog} & Eigenheit dieses
+  Boards (frühe Chip-Revision v1.0): Der ROM-Lader liest den Flash nach einem Reset über EN beim ersten
+  Mal nicht, sein Watchdog startet ihn nach etwa einer Sekunde neu. Harmlos; trat schon mit der
+  Arduino-Firmware auf \\
+\pfad{/dev/ttyUSB0} fehlt & \code{lsusb} muss \code{10c4:ea60} (CP2104) zeigen; sonst Kabel nur zum
+  Laden. Mit einem zweiten CP2104-Board (Heltec) die Seriennummer in \pfad{/dev/serial/by-id/} nehmen \\
+LED blinkt schnell & Die Anwendung stoppte mit einem Fehler: Konsole lesen
+  (\pfad{tools/console.py --reset}) \\
+LED blinkt langsam und hört nicht auf & kein WLAN: SSID, Passwort, 2,4\,GHz prüfen
+  (\code{not joined (reason ...)} auf der Konsole) \\
+Linker: \code{dram0_0_seg overflowed} & wie beim Thing Plus: Arena und SRAM-Kopie der Gewichte sind
+  statisch; ein Worker braucht wenige KiB Arena \\
+\bottomrule
+\end{xltabular}
+
+
+%===========================================================================================
+\section{D1 Mini ESP32}\label{sec:fehler-d1mini}
+
+\begin{xltabular}{\linewidth}{@{}P{5.2cm}L@{}}
+\toprule
+Symptom & Ursache und Abhilfe \\
+\midrule
+Koordinator: \code{checkpoint commit failed: Timeout: peer did not send the expected bytes in time},
+  danach \code{Edgeist: stopped}; der PC-Worker meldet \code{Timeout: no peer sent anything} &
+  Der Koordinator wartet beim Commit höchstens 2\,s auf jede Antwort
+  (\code{NodeConfig::io_timeout_ms}). Während des Commits schreibt das Board seinen Flash; jedes
+  Löschen hält den ersten Kern und damit das WLAN an, und das Signal dieses Boards war schwach
+  (\code{rssi=-69}). Einer von sechs Läufen brach so ab, mit einem Kern für die Kernel ebenso wie mit
+  zweien. Lauf wiederholen, das Board näher an den Access Point \\
+Die Inferenz vor dem Training ist schon gut, obwohl die Werksgewichte erwartet waren & \code{idf.py
+  flash} startet die neue Firmware sofort; sie trainiert und speichert einen Checkpoint, bevor eine
+  Konsole hängt. Danach die Checkpoint-Partition löschen, ohne den Chip zu starten:
+  \code{esptool --after no-reset erase-region 0x300000 0x100000}, dann \pfad{tools/console.py --reset} \\
+\code{Kernels: on 1 core} & mit \code{-D EDGEIST_BOARD_KERNEL_CORES=1} gebaut; sonst konnte die
+  Hilfstask nicht angelegt werden (kein Heap): Die Kernel rechnen dann auf einem Kern, mit denselben
+  Ergebnissen \\
+\pfad{/dev/ttyUSB0} gehört zum falschen Board & LOLIN32, Heltec und D1 Mini haben alle einen CP2104
+  (\code{10c4:ea60}): die Seriennummer in \pfad{/dev/serial/by-id/} nehmen \\
+\bottomrule
+\end{xltabular}
+
+\section{Raspberry Pi Zero W}\label{sec:fehler-rpi0w}
+
+\begin{xltabular}{\linewidth}{@{}P{5.2cm}L@{}}
+\toprule
+Symptom & Ursache und Abhilfe \\
+\midrule
+\code{Camera frontend has timed out! Please check that your camera sensor connector is attached
+  securely}, keine Bilder, auch nach einem Neustart; \code{rpicam-hello --list-cameras} nennt den
+  Sensor trotzdem &
+  Das Flachbandkabel hat keinen sicheren Kontakt: Der Sensor antwortet über I2C, die Bilddaten kommen
+  über CSI nicht an. Pi ausschalten, das Kabel an beiden Enden neu stecken (Kontakte richtig herum,
+  Verriegelung zu). So geschehen, nachdem die Kamera aufgedeckt worden war \\
+\code{failed to acquire camera} & Ein anderes Programm hält die Kamera, z.\,B. ein \code{rpicam-vid}
+  von früher: \code{pgrep -x rpicam-vid}, beenden. Seit dem 21.11.2026 startet der Treiber es mit
+  \code{PR_SET_PDEATHSIG}, sodass es mit der Firmware endet, auch nach \code{kill -9} \\
+Fast schwarze Bilder, Klassen wie \code{matchstick} mit wenigen Prozent & Die Linse ist abgedeckt oder
+  die Szene dunkel: \code{sensor_teach.py <board> snapshot} legt das Modellbild als PPM auf den Pi
+  (\code{pi.sh fetch}) \\
+\code{LED: no write access to /sys/class/leds/ACT/} & Die udev-Regel fehlt:
+  \pfad{tools/setup_pi.sh} einmal ausführen (Gruppe \code{gpio}) \\
+Die Meldung nennt \code{echo=0}, \pfad{net_echo.py} bekommt keine Antwort & Port~7 liegt unter 1024 und
+  braucht \code{CAP_NET_BIND_SERVICE}: mit \code{pi.sh deploy} kopieren (es ruft \code{setcap} auf) \\
+\pfad{sensor_teach.py}: \code{no answer} bei der Kamera-Anwendung & Sie antwortet zwischen zwei
+  Klassifikationen, mit MobileNetV2 erst nach Sekunden: \code{--wait} (Vorgabe 10\,s) \\
+\pfad{camera_stream.py}: \code{no board announced a camera stream} & Die Meldungen gehen im WLAN
+  ohne Quittung verloren, oder die Firewall des Laptops lässt UDP~7007 nicht herein: länger warten
+  (\code{--discover 20}) oder die Adresse angeben \\
+\pfad{camera_stream.py}: \code{no stream at ...} & Auf dem Pi läuft nicht die Kamera-Anwendung (die
+  Standardanwendung hat keinen Stream), oder sie wurde mit \code{EDGEIST_BOARD_STREAM_PORT=0} gebaut \\
+\pfad{camera_stream.py}: \code{closed the connection without a frame} & Vier Empfänger sind schon
+  verbunden; der Stream nimmt höchstens vier \\
+\pfad{camera_stream.py --show}: \code{No module named 'tkinter'} & Tk für Python fehlt am PC (Debian:
+  Paket \code{python3-tk}); ohne \code{--show} schreibt das Programm die Bilder als PNG \\
+Cross-Bau: \code{'asm/types.h' file not found} & In der Sysroot fehlt \pfad{usr/lib/linux}, auf das
+  \pfad{usr/include/arm-linux-gnueabihf/asm} zeigt: \pfad{tools/sysroot.sh} kopiert es mit \\
+Linker: \pfad{/lib/ld-linux-armhf.so.3} nicht gefunden & Die Verknüpfung des Laders fehlt in der
+  Sysroot (\pfad{usr/lib/ld-linux-armhf.so.3}): \pfad{tools/sysroot.sh} \\
+Faltungen 1,7-mal langsamer als in Abschnitt~\ref{sec:board-rpi0w} & Ohne
+  \code{-munaligned-access} gebaut (eigene Toolchain-Datei): clang lädt dann jede Gleitkommazahl
+  eines Parameterblocks byteweise \\
+Die ersten Proben brauchen 3 bis 11\,ms, danach 0,3\,ms & Der Regler \code{ondemand} taktet den Kern
+  erst hoch; für Messungen mehrmals rechnen (\code{edgeist-classify --repeat}) \\
+\code{ctest}: \code{run_on_pi.sh: the board ... does not answer} (Ergebnis 125) & Der Pi ist aus oder
+  heißt anders: \code{EDGEIST_RPI_HOST=<Adresse>} setzen \\
+Nach der Kamera-Anwendung lädt die Standardanwendung nur die Werksgewichte (\code{checkpoint
+  generation 0}), oder umgekehrt & Beide teilen die Datei \pfad{raspberry-pi-zero-w-checkpoints.bin}:
+  Jede übergeht die Checkpoints der anderen (anderes Modell), schreibt aber beim Speichern in den Slot,
+  der nicht ihren eigenen neuesten Checkpoint hält. Angelernte Klassen mit eigener Datei starten:
+  \code{EDGEIST_STORAGE_FILE=~/.local/state/edgeist/camera.bin} \\
+\code{Storage: ... has ... bytes, this firmware expects ...: not used} & \code{EDGEIST_BOARD_STORAGE_BYTES}
+  wurde geändert: die alte Datei in \pfad{~/.local/state/edgeist/} wegräumen (die Checkpoints darin
+  sind dann weg) \\
+\code{pkill -f ...} über SSH beendet die SSH-Sitzung & Das Muster steht auch in der Befehlszeile der
+  eigenen Shell: \code{pkill -x edgeist-raspber} (die ersten 15 Zeichen des Programmnamens) \\
+int8-Export von MobileNetV3-Small bricht mit \code{VerificationError} ab & Erwartet: Mit Skalen aus
+  Minimum und Maximum von 15 Fotos weichen die Ausgaben fast vollständig ab. float32 oder float16
+  nehmen, oder MobileNetV2 int8 mit mehr Kalibrierbildern der Kamera (\code{--images}) \\
+\bottomrule
+\end{xltabular}
+
+%===========================================================================================
+\section{PSOC Edge E84 AI Kit}\label{sec:fehler-psoc}
+
+\begin{xltabular}{\linewidth}{@{}P{5.2cm}L@{}}
+\toprule
+Symptom & Ursache und Abhilfe \\
+\midrule
+Kein KitProg3 und kein \pfad{/dev/ttyACM0} am PC & Das Kabel steckt in der USB-C-Buchse des Chips statt
+  in der des KitProg3, oder es ist ein reines Ladekabel \\
+\pfad{flash.sh} schreibt 0~Bytes & OpenOCD kennt die QSPI-Bänke nicht: \pfad{flash.sh} setzt
+  \code{SMIF_BANKS}; ein eigener OpenOCD-Aufruf braucht das auch \\
+Konsole stumm, keine Starter-Zeile & Der Starter fehlt oder ist alt: beide Dateien flashen (Starter
+  und Firmware) \\
+\code{WLAN: joining ... failed (33555455, 7700 ms), again at once} nach einem Reset & Normal: Der Router
+  hält die alte, mit Management Frame Protection geschützte Verbindung noch fest und ignoriert die neue
+  Anmeldung; der zweite Versuch gelingt in 0,2\,s \\
+\code{whd_wifi_on failed}, \code{Could not set Country code} & Das Land steht nicht im CLM-Blob des
+  Moduls (Österreich, E0, XX fehlen): \code{EDGEIST_BOARD_WLAN_COUNTRY} auf GERMANY, UNITED\_STATES
+  oder JAPAN \\
+DHCP-Angebote kommen an, das Board nimmt sie nicht (\code{failing checksum}) & Mit GCC~14.2 ohne
+  \code{-fno-branch-count-reg} gebaut: Die Toolchain-Datei setzt es für jeden Cortex-M55; eine eigene
+  Toolchain-Datei muss es auch tun \\
+\code{Sensors: no PDM microphones (the audio clock CLK\_HF7 is off ...)} & Ein alter Starter: den
+  Starter dieses Baus flashen \\
+\code{Sensors: the model takes 200 inputs, the board has 16 channels} & Ein Modell für ein anderes Board:
+  ohne \code{EDGEIST_BOARD_MODEL} bauen (dann das Modell aus \pfad{examples/sensors/psoc_edge_e84_ai}) oder
+  eines mit 16~$\times$ Schritte Eingängen nehmen \\
+Kamera-Anwendung: \code{Edgeist: stopped by exit or abort (out of memory?)} & Ein Modell, dessen
+  trainierbares Abbild nicht neben die Arena in den SoCMEM passt: das Standardmodell des Boards
+  (MobileNetV3-Small \enquote{teach3}) nehmen \\
+\code{USB: enumeration failed (... USBH\_STATUS\_NOTRESPONDING)} mit der USB-Kamera & Offen: Die Kamera
+  wird erkannt und handelt High Speed aus, beantwortet aber ihre ersten Steueranfragen nicht \\
+Flashen der Kamera-Firmware dauert 90\,s & Das MobileNet liegt mit im Flash (10,8~MB, etwa
+  120~KiB/s) \\
+\code{Camera: no OV7675 at the camera connector} & Das Modul steckt nicht oder falsch im
+  Kamerastecker; die Anwendung nimmt dann die USB-Kamera \\
+\code{... sends no complete frame ...} & Die Meldung nennt, wie viele Bilder begannen, wie viele Zeilen
+  das letzte hatte und den Zustand des DMA-Kanals: keine Bilder heißt kein VSYNC, zu wenige Zeilen
+  heißt verlorene PCLK-Pulse \\
+\bottomrule
+\end{xltabular}
+
+%===========================================================================================
+\section{Sipeed M0S Dock}\label{sec:fehler-m0s}
+
+\begin{xltabular}{\linewidth}{@{}P{5.2cm}L@{}}
+\toprule
+Symptom & Ursache und Abhilfe \\
+\midrule
+\pfad{flash.py} wartet auf das Boot-ROM (\code{349b:6160} erscheint nicht) & Auf dem Chip läuft keine
+  Edgeist-Firmware (etwa die des Herstellers): BOOT gedrückt halten, das Kabel einstecken, BOOT
+  loslassen; das Skript wartet so lange \\
+Nach dem Flashen wieder im Download-Modus & Ein Programm hat den Port bei 1200~Baud geöffnet und
+  geschlossen: Linux öffnet einen Port mit der letzten Geschwindigkeit seiner Nummer. Noch einmal
+  flashen. Kommt das ROM nach jedem Reset wieder: Bouffalos Boot-Auswahl im HBN-Bereich (von einer
+  fremden Firmware gesetzt) übersteht jeden Reset außer einem Stromzyklus: Kabel kurz abziehen \\
+Konsole zeigt den Anfang eines Laufs nicht & Vor dem Öffnen des Ports kam mehr, als sie puffert
+  (16~KiB, ohne WLAN 64~KiB): \pfad{console.py --reset} startet neu und liest von Anfang an; für
+  \pfad{train_compare} ohne WLAN bauen \\
+\code{Network: WLAN "..." not joined (reason 0: network not found ...)} & Das Netz ist nicht da: die
+  Lab-Bridge (\code{edgeist-lab}) aus oder nicht gestartet, oder ein Handy-Hotspot hat sich ohne Geräte
+  abgeschaltet. Einschalten; das Board tritt von selbst bei, die Service-Task fragt den WLAN-Manager
+  spätestens nach 30\,s erneut \\
+\code{CTRL-EVENT-ASSOC-REJECT ... timeout} mit WPA3- oder WPA2/WPA3-Netzen, nur WPA2 geht & mbedTLS
+  ohne Entropiequelle, SAE bekommt keine Zufallszahlen: \code{CONFIG_MBEDTLS_ENTROPY_POLL} gehört in
+  \pfad{drivers/bouffalo_config.h} \\
+Ping geht, UDP-Antworten des Boards kommen nicht an, TCP schon & \code{LWIP_TCPIP_FORCE_TX_COPY} fehlt
+  (\pfad{drivers/bouffalo_wlan.cmake}): Der WLAN-Treiber sendet nur Daten aus dem WRAM \\
+Fast nichts kommt zurück, Ping meist verloren, ARP scheitert & Die DMA der MAC-Software ist aus:
+  \code{__macsw_conf_plat_dma_enable = 1} gehört ins Linker-Skript \\
+\code{net_echo.py}: UDP \code{lost}, danach lauter \code{wrong} & Der Hotspot hält einzelne Pakete bis
+  zu 2\,s auf; eine verspätete Antwort zählt das Werkzeug als verloren und jede weitere als falsch:
+  \code{--timeout 6}. 1 bis 2 von 100 Paketen verliert schon die Strecke zwischen Laptop und Handy \\
+Das WLAN-Passwort steht auf der Konsole (\code{Exec psk ...}) & Die Firmware ist gegen Bouffalos
+  Originalbibliothek gelinkt statt gegen die Kopie mit \code{bouffalo_fhost_printf()}
+  (\pfad{drivers/bouffalo_wlan.cmake}) \\
+\code{board=Sipeed} in \code{net_discover.py} & Alte Firmware: Der Name darf kein Leerzeichen haben
+  (\code{SIPEED-M0S-DOCK}) \\
+Ein statisches C++-Objekt hat nach dem Start nur Nullen, auch keinen Zeiger auf seine virtuelle
+  Tabelle & Kein Konstruktor lief: Picolibcs \code{__libc_init_array()} geht von
+  \code{__bothinit_array_start} bis \code{__bothinit_array_end}; fehlen die Symbole im Linker-Skript,
+  sind beide 0 (so bis zum 23.11.2026; ein Cluster-Knoten hätte sein Transportobjekt mit Sockets 0
+  und ohne virtuelle Tabelle gehabt). Sie gehören wie in Picolibcs \pfad{picolibc.ld} um
+  \code{.preinit_array} und \code{.init_array} (\pfad{startup/sipeed_m0s_dock.ld}). Die Konstruktoren
+  laufen vor \code{board_init()}, ohne Konsole und ohne Scheduler \\
+Vor \code{main()} sind schon 12\,828~Byte des Heaps belegt; das RAM-Budget eines Cluster-Knotens
+  reicht nicht mehr & Der Notfallpool von libstdc++ für Ausnahmen (\pfad{eh_alloc.cc}) holt sich
+  64~Objekte zu je 200~Byte, sobald die Konstruktoren laufen. \pfad{startup/syscalls.c} schaltet ihn
+  mit der Umgebung \code{GLIBCXX_TUNABLES=glibcxx.eh_pool.obj_count=0} ab; die Firmware hat keine
+  Ausnahmen. Wer \code{environ} anders setzt, muss diesen Eintrag behalten \\
+\bottomrule
+\end{xltabular}

@@ -1,0 +1,211 @@
+\chapter{Setup von Edgeist}\label{kap:setup}
+
+Dieses Kapitel richtet den PC ein: zuerst alles, was ohne Hardware gebraucht wird, dann die
+Werkzeuge für die Boards. Am Ende steht ein erster Test, der ohne Board zeigt, dass alles
+funktioniert.
+
+\section{Voraussetzungen}
+
+\begin{xltabular}{\linewidth}{@{}P{4.2cm}P{4.2cm}L@{}}
+\toprule
+Werkzeug & Benutzte Version & Wofür \\
+\midrule
+Linux (x86-64) & Debian & Entwicklungsrechner; macOS geht für die Host-Teile ebenso,
+  Windows für die Mitschnitt-Skripte nicht \\
+C++20-Compiler & g++ 13 / 14 & Runtime, Tests, Host-Programme \\
+CMake & ab 3.21 (benutzt: 3.31) & Build über Presets \\
+Ninja & 1.12 & Generator der Presets \\
+Python & ab 3.12 (benutzt: 3.13) & Referenzmodell der Tests, Exporter, Skripte \\
+numpy & 2.x & Exporter, \code{train_compare}; ohne numpy lässt CMake diese Tests weg \\
+PyTorch & 2.x, optional & nur, um eigene PyTorch-Modelle zu exportieren \\
+\midrule
+\code{arm-none-eabi-gcc} & 14.2 (mit newlib und libstdc++) & Firmware aller Boards \\
+OpenOCD von ST & aus den Quellen (GitHub: STMicro\-electronics/OpenOCD) & Flashen und Debuggen der
+  STM32-Boards; nötig für STLINK-V3 (H563, N657) im DAP-Modus \\
+OpenOCD der Distribution & 0.12 & reicht für F767 (ST-LINK/V2-1) und MCBSTM32F200
+  (Keil ULINK-ME/ULINK2 als CMSIS-DAP); dort auch Konsole über RTT \\
+pyOCD & 0.39 mit Pack \code{NXP.MCXN947_DFP} & FRDM-MCXN947 \\
+STM32CubeProgrammer & 2.24 mit \code{STM32_SigningTool_CLI} & nur NUCLEO-N657X0-Q:
+  Loader signieren, externen Flash beschreiben \\
+\bottomrule
+\end{xltabular}
+
+\begin{hinweis}[Serielle Schnittstellen unter Linux]
+Die Konsolen der Boards erscheinen als \pfad{/dev/ttyACM*} (außer beim MCBSTM32F200, dessen
+Konsole über den Debugger läuft, Abschnitt~\ref{sec:board-mcb}). Der Benutzer muss in der Gruppe
+des Ports sein (\code{dialout} unter Debian und Ubuntu). Sind mehrere Boards angeschlossen,
+die stabilen Namen unter \pfad{/dev/serial/by-id/} verwenden; sie enthalten die Seriennummer
+des Debuggers (Abschnitt~\ref{sec:mehrere-boards}).
+\end{hinweis}
+
+\section{Aufbau des Repositorys}
+
+\begin{lstlisting}
+runtime/          Runtime-Bibliothek edgeist::runtime (Header: include/edgeist/)
+distributed/      ein Modell auf mehreren Geräten; Transports in transports/
+platform/         Edgeist-Treiber je Chipfamilie: stm32h5, stm32f7, mcxn, stm32n6, stm32f2
+boards/           Board-Firmware, getrennt von Edgeist
+  common/         main(), Anwendung, Netzwerkschicht, Werkzeuge am Laptop
+  nucleo-h563zi/  nucleo-f767zi/  nucleo-n657x0-q/  frdm-mcxn947/  mcbstm32f200/
+nmcm/             Exporter (Python): common, parser, checker, packer, generator
+examples/         desktop, distributed_host, train_compare, embedded,
+                  mnist_training
+tools/            Python-Referenzmodell, validate_model.py, Testskripte
+tests/            C++-Tests gegen das Referenzmodell
+third_party/      lwIP 2.1.2, WIZnet ioLibrary
+cmake/            Compiler-Optionen, lwIP-Einbindung, Toolchain-Dateien
+doc/              Dokumentation (englisch); doc/de/ deutsche Dokumente
+\end{lstlisting}
+
+\section{Bauen und Testen am PC}\label{sec:host-build}
+
+Gebaut wird mit CMake-Presets. Die Host-Presets bauen Runtime, Beispiele und Tests:
+
+\begin{lstlisting}[style=sh]
+cmake --preset host-debug
+cmake --build --preset host-debug
+ctest --preset host-debug --output-on-failure
+\end{lstlisting}
+
+\begin{xltabular}{\linewidth}{@{}P{3.2cm}L@{}}
+\toprule
+Preset & Zweck \\
+\midrule
+\code{host-debug} & Entwicklung, mit Debug-Informationen \\
+\code{host-release} & optimiert; die Beispiele (\code{edgeist-desktop},
+  \code{edgeist-train-compare}, \code{edgeist-distributed-host}) laufen hiermit schnell \\
+\code{asan}, \code{ubsan} & mit AddressSanitizer bzw. UndefinedBehaviorSanitizer \\
+\code{inference-only} & ohne Trainingscode (\code{EDGEIST_ENABLE_TRAINING=OFF}) \\
+\code{<board>-debug}, \code{<board>-release} & Firmware eines Boards, z.\,B.
+  \code{nucleo-f767zi-release} (Kapitel~\ref{kap:knoten}) \\
+\bottomrule
+\end{xltabular}
+
+\code{tools/run_host_presets.sh} baut und testet alle fünf Host-Presets nacheinander. Im
+Stand dieses Handbuchs laufen im Preset \code{host-debug} 62~Tests ohne Fehler und ohne
+Compiler-Warnung. Die Tests vergleichen jeden Rechenweg mit dem Python-Referenzmodell
+(\pfad{tools/golden_*.py}), ganze Netze über alle gültigen Aufteilungen und einen Cluster,
+den lwIP-Transport und den Echo-Dienst der Firmware über lwIPs Loopback-Schnittstelle sowie
+alte Modelle bitweise gegen den Stand 2.0.0.
+
+\section{Python-Umgebung}
+
+Für Tests und Exporter genügt numpy. Der Exporter liegt im Repository und muss nicht
+installiert werden; die Skripte finden ihn selbst. Wer ihn als Paket möchte:
+
+\begin{lstlisting}[style=sh]
+python3 -m venv .venv && . .venv/bin/activate
+pip install numpy
+pip install -e nmcm/common            # numpy reicht; mit PyTorch: pip install torch
+PYTHONPATH=nmcm/common:nmcm/parser python3 -m nmcm_parser --help
+\end{lstlisting}
+
+\pfad{requirements.txt} nennt die Versionen, mit denen die Werkzeuge entwickelt wurden
+(numpy~2.3, torch~2.8, torchvision~0.23). Ob die PyTorch-Anbindung auf einem Rechner
+funktioniert, zeigen zwei Tests, die sich ohne PyTorch selbst überspringen:
+
+\begin{lstlisting}[style=sh]
+python3 -m unittest discover -s examples/train_compare/tests -p "test_torch.py" -v
+python3 -m unittest discover -s nmcm/tests -p "test_frontend_torch.py" -v
+\end{lstlisting}
+
+\section{Cross-Toolchain und Debug-Werkzeuge}\label{sec:debug-werkzeuge}
+
+\begin{description}
+  \item[\code{arm-none-eabi-gcc}] aus der Distribution (Debian: Pakete
+        \code{gcc-arm-none-eabi}, \code{libnewlib-arm-none-eabi},
+        \code{libstdc++-arm-none-eabi-newlib}). Die Toolchain-Datei ist
+        \pfad{cmake/toolchains/arm-none-eabi-gcc.cmake}; die Board-Presets setzen sie.
+  \item[OpenOCD von STMicroelectronics] aus den Quellen bauen
+        (\code{github.com/STMicroelectronics/OpenOCD}) und z.\,B. nach
+        \pfad{~/.local/openocd-st} installieren. Für das NUCLEO-F767ZI (ST-LINK/V2-1) genügt
+        das OpenOCD der Distribution. H563 und N657 werden mit dem OpenOCD von ST über ihren
+        STLINK-V3 im DAP-Modus angesprochen (\code{interface/stlink-dap.cfg}); nur so ist es
+        getestet, und für das N657 ist es nötig, weil OpenOCD keine Target-Datei für den STM32N6
+        hat.
+  \item[OpenOCD der Distribution] (Debian: Paket \code{openocd}, 0.12) für das MCBSTM32F200:
+        Der Keil ULINK-ME bzw.\ ULINK2 meldet sich als CMSIS-DAP-Adapter (USB-Kennung
+        \code{c251:2722} bzw.\ \code{c251:2723}); \pfad{boards/mcbstm32f200/tools/mcbstm32f200.cfg}
+        wählt ihn auch dann, wenn andere CMSIS-DAP-Adapter (etwa die MCU-Link des FRDM-Boards)
+        angeschlossen sind. Die udev-Regeln des Pakets geben dem Benutzer Zugriff.
+  \item[pyOCD] mit pipx installieren (\code{pipx install pyocd}), dann das Pack des MCXN947
+        laden: \code{pyocd pack install mcxn947vdf}. Die Board-Skripte rufen das Python von
+        pyOCD direkt auf (\pfad{~/.local/share/pipx/venvs/pyocd/bin/python}).
+  \item[STM32CubeProgrammer] nur für das NUCLEO-N657X0-Q. Die Skripte erwarten ihn unter
+        \pfad{~/STMicroelectronics/STM32Cube/STM32CubeProgrammer}; ein anderes Verzeichnis nennt
+        die Umgebungsvariable \code{CUBEPROG}. Gebraucht werden \code{STM32_Programmer_CLI},
+        \code{STM32_SigningTool_CLI} und der externe Loader für den NOR-Flash des Boards:
+        \begin{center}\code{MX25UM51245G_STM32N6570-NUCLEO.stldr}\end{center}
+\end{description}
+
+\section{Herstellerpakete}
+
+Die Herstellerteile, die eine Firmware braucht, liegen bereits im Repository, je Board unter
+\pfad{boards/<board>/drivers/}: die STM32-HAL-Treiber (H5, F7, N6, F2), die CMSIS-Header, für das
+N657 die XSPI-Teile des NUCLEO-BSP und der Treiber des NOR-Flashs, für das MCXN947 eine
+Auswahl aus dem MCUXpresso-SDK. Herkunft, Version und Lizenz stehen in der README jedes
+Boards. Sie wurden unverändert aus den GitHub-Repositorys der Hersteller übernommen;
+geändert ist nur, was die READMEs ausdrücklich nennen (z.\,B. das Einschalten der FPU im
+\code{SystemInit()} des N657).
+
+\section{STM32CubeMX und STM32CubeIDE werden nicht gebraucht}\label{sec:cube}
+
+Takt, Pins, Caches, MPU und Startcode sind auf allen Boards von Hand geschrieben, in
+\pfad{boards/<board>/board/board.c} und \pfad{boards/<board>/startup/}. Jede README hat eine
+Tabelle \enquote{What is configured where}. Das hält jede Einstellung an einer lesbaren Stelle
+und macht die Firmware unabhängig von generiertem Code.
+
+STM32CubeIDE wurde geprüft und ist nicht nötig: Was sie mitbringt (Compiler, ST-OpenOCD,
+CubeProgrammer, CubeMX) ist einzeln vorhanden oder wird nicht gebraucht, und keiner der
+Fehler bei der Inbetriebnahme lag am Werkzeug (Kapitel~\ref{kap:fehler}). Das ehemalige
+CubeMX-Projekt des H563 liegt nur noch zum Nachschlagen in
+\pfad{boards/nucleo-h563zi/reference/} und wird nicht gebaut. Für das MCXN947 gilt dasselbe
+für die MCUXpresso Config Tools.
+
+\section{Erster Test ohne Hardware}\label{sec:erster-test}
+
+Drei kurze Läufe zeigen, dass Runtime, Modell und Training am PC funktionieren.
+
+\textbf{1. Ein Modell prüfen und seinen Speicherbedarf ansehen:}
+
+\begin{lstlisting}[style=sh]
+cmake --preset host-release && cmake --build --preset host-release
+./build/host-release/examples/desktop/edgeist-desktop \
+    --model examples/mnist_training/model.hex \
+    --trainable examples/mnist_training/model_trainable.hex --validate-only
+\end{lstlisting}
+
+Die Ausgabe nennt Schichtzahl, Größe des Modellabbilds (109~Byte) und des trainierbaren Abbilds
+(31\,400~Byte) dieses MNIST-Modells (\code{Linear(784, 10)} mit \code{Softmax}).
+\code{edgeist-desktop --help} zeigt, wie dasselbe Programm MNIST trainiert und auswertet.
+
+\textbf{2. Ein Modell auf drei Prozesse verteilt rechnen:}
+
+\begin{lstlisting}[style=sh]
+examples/distributed_host/run_local.sh build/host-release 3
+\end{lstlisting}
+
+Drei Prozesse auf \code{127.0.0.1} rechnen ein Modell über TCP; Knoten~0 wiederholt den Lauf
+auf einer einzelnen Runtime und verlangt identische Bits (Abschnitt~\ref{sec:distributed-host}).
+
+\textbf{3. Am PC und mit dem Geräteprogramm trainieren und vergleichen}
+(Abschnitt~\ref{sec:train-compare}):
+
+\begin{lstlisting}[style=sh]
+cmake --build --preset host-release --target edgeist-train-compare
+TC=build/host-release/examples/train_compare/edgeist-train-compare
+python3 examples/train_compare/export_case.py --arch mobilenet \
+    --out build/train_compare/mobilenet --planner $TC
+python3 examples/train_compare/train_pc.py --case build/train_compare/mobilenet
+$TC --case build/train_compare/mobilenet --log build/train_compare/mobilenet/device.log
+python3 examples/train_compare/compare.py --case build/train_compare/mobilenet
+\end{lstlisting}
+
+Die letzte Zeile endet mit \code{Verdict: PASS}. Damit sind Exporter, Runtime und Training
+am PC eingerichtet; als Nächstes kommt ein Board (Kapitel~\ref{kap:knoten}).
+
+\begin{hinweis}[Entwicklungscontainer]
+Das README beschreibt einen VS-Code-Entwicklungscontainer mit allen Werkzeugen. In der
+vorliegenden Kopie des Repositorys fehlt der Ordner \pfad{.devcontainer}; die Einrichtung
+oben ist deshalb von Hand beschrieben.
+\end{hinweis}

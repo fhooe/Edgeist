@@ -1,0 +1,1655 @@
+\chapter{Setup der Knoten}\label{kap:knoten}
+
+Ein \emph{Knoten} ist ein Board mit Edgeist-Firmware. Dieses Kapitel beschreibt zuerst, was
+für alle Boards gleich ist (Aufbau, Konfiguration, Konsole, Netzwerk), dann jedes Board im
+Einzelnen und zuletzt, wie ein weiteres Board dazukommt.
+
+\section{Gemeinsamer Aufbau der Firmware}\label{sec:fw-aufbau}
+
+Alles Boardspezifische liegt in \pfad{boards/<board>/}, deutlich getrennt von der
+Edgeist-Implementierung. Die gemeinsame Firmware in \pfad{boards/common/} benutzt die Boards nur
+über drei kleine C-Schnittstellen.
+
+\begin{center}
+\begin{tikzpicture}[
+  b/.style={draw=accent, fill=accent!6, rounded corners=2pt, align=left, font=\small, text width=3.7cm, inner sep=5pt},
+  h/.style={draw=black!45, fill=boxgrey, rounded corners=2pt, align=left, font=\small, text width=6.3cm, inner sep=5pt},
+  a/.style={-Stealth, thick, accent!70!black},
+  lab/.style={font=\scriptsize\ttfamily, fill=white, inner sep=1pt}]
+\node[h] (brd) {\code{boards/<board>/board/}\\Takt, Caches, MPU, Konsole, LEDs, UID};
+\node[h, below=0.55cm of brd] (net) {\code{boards/common/network/}\\lwIP, DHCP, Echo, Adressmeldung};
+\node[h, below=0.75cm of net] (nif) {\code{boards/<board>/network/}\\MAC, PHY, Pins, DMA};
+\node[h, below=0.55cm of nif] (plt) {\code{platform/<familie>/}\\Checkpoint-Flash, Zyklenzähler};
+\node[b, left=3.2cm of net] (app) {\code{boards/common/app/}\\Anwendung: Inferenz, Retraining, Cluster};
+\node[b, above=1.0cm of app] (edg) {\code{runtime/}, \code{distributed/}\\Edgeist};
+\draw[a] (app) -- (edg);
+\draw[a] (app.east) -- node[lab, sloped, above]{edgeist\_board.h} (brd.west);
+\draw[a] (app.east) -- node[lab, above]{edgeist\_net.h} (net.west);
+\draw[a] (net.south) -- node[lab, right]{edgeist\_netif.h} (nif.north);
+\draw[a] (app.south) |- node[lab, pos=0.72, above]{board\_platform.hpp} (plt.west);
+\end{tikzpicture}
+\end{center}
+
+\begin{xltabular}{\linewidth}{@{}P{4.2cm}L@{}}
+\toprule
+Verzeichnis eines Boards & Inhalt \\
+\midrule
+\pfad{CMakeLists.txt} & Herstellertreiber als OBJECT-Bibliothek, dann \code{edgeist_firmware(...)} \\
+\pfad{startup/} & Vektortabelle, Reset-Handler, \code{SystemInit}, newlib-Stubs, Linker-Skript mit dem Bereich \code{CHECKPOINT} \\
+\pfad{board/} & \pfad{board.c} (\code{board_init()} und \pfad{edgeist_board.h}), Exception-Handler, HAL-Konfiguration \\
+\pfad{network/} & \pfad{ethernetif.c}: der Netzwerktreiber (\pfad{edgeist_netif.h}) \\
+\pfad{edgeist/} & \pfad{board_platform.hpp}: welche \pfad{platform/<familie>} der Chip benutzt \\
+\pfad{drivers/} & Herstellercode: HAL oder SDK, CMSIS, BSP \\
+\pfad{tools/} & nur N657, MCXN947 und MCBSTM32F200: Skripte zum Laden und Flashen, beim MCB auch die Konsole \\
+\bottomrule
+\end{xltabular}
+
+\section{Firmware bauen und konfigurieren}\label{sec:fw-konfig}
+
+Jedes Board hat die Presets \code{<board>-debug} und \code{<board>-release}:
+
+\begin{lstlisting}[style=sh]
+cmake --preset nucleo-f767zi-release
+cmake --build --preset nucleo-f767zi-release
+# -> build/nucleo-f767zi-release/boards/nucleo-f767zi/edgeist-nucleo-f767zi.{elf,bin,hex,map}
+\end{lstlisting}
+
+Für Varianten ein eigenes Build-Verzeichnis mit \code{-B} und den Variablen mit \code{-D}
+angeben. Die Firmware-Variablen (\pfad{boards/common/cmake/EdgeistFirmware.cmake}):
+
+\begin{xltabular}{\linewidth}{@{}P{5.4cm}P{2.6cm}L@{}}
+\toprule
+Variable & Standard & Bedeutung \\
+\midrule
+\code{EDGEIST_BOARD_APP} & \code{default} & \code{default} oder \code{train_compare} (Abschnitt~\ref{sec:train-compare}) \\
+\code{EDGEIST_BOARD_CASE_DIR} & leer & Fallverzeichnis für \code{train_compare} \\
+\code{EDGEIST_BOARD_MODEL}, \code{_TRAINABLE} & MNIST-Beispiel & Modellabbild und Werksgewichte \\
+\code{EDGEIST_BOARD_SAMPLES} & MNIST, 5 Proben & eingebettete Proben \\
+\code{EDGEIST_BOARD_TRAIN_EPOCHS} & 3 & 0 schaltet Retraining ab \\
+\code{EDGEIST_BOARD_BATCH_SIZE} & 5 & Mikro-Batch \\
+\code{EDGEIST_BOARD_LEARNING_RATE} & 0.01 & SGD \\
+\code{EDGEIST_BOARD_ARENA_BYTES} & 262144 (MCB: 47616) & Arena; bei \code{train_compare} \code{case} = so viel, wie der Fall braucht \\
+\code{EDGEIST_BOARD_USE_DHCP} & ON & DHCP mit Link-Local-Rückfall; OFF: feste Adresse \\
+\code{EDGEIST_BOARD_STATIC_IP} & 192.168.31.250 & feste Adresse (bei OFF) \\
+\code{EDGEIST_BOARD_NETMASK}, \code{_GATEWAY} & /24, 192.168.31.1 & Netzmaske, Gateway \\
+\code{EDGEIST_BOARD_ECHO_PORT} & 7 & UDP/TCP-Echo; 0 = aus \\
+\code{EDGEIST_BOARD_ANNOUNCE_PORT} & 7007 & Adressmeldung; 0 = aus \\
+\code{EDGEIST_BOARD_PEERS} & leer & Cluster: \code{ip:port;ip:port;...} \\
+\code{EDGEIST_BOARD_NODE_INDEX} & 0 & Cluster: Nummer dieses Knotens \\
+\code{EDGEIST_BOARD_SPLIT} & leer & Cluster: erste Schicht von Knoten 1, 2, \dots \\
+\code{EDGEIST_BOARD_NODE_IMAGES} & leer (= \pfad{<Fall>/nodes}, falls vorhanden) & Cluster mit \code{train_compare}: Partitionsabbilder aus \code{split_case.py}; jeder Knoten bettet nur seine Schichten ein, die Aufteilung ist die der Abbilder (Abschnitt~\ref{sec:partitionsabbilder}) \\
+\code{EDGEIST_ENABLE_TRAINING} & ON & OFF baut Trainingscode aus \\
+\bottomrule
+\end{xltabular}
+
+Nach einer Änderung an Modell oder Fall das Konfigurieren und Bauen wiederholen; CMake bettet
+die Dateien beim Bauen ein.
+
+\section{Konsole und LEDs}\label{sec:konsole}
+
+Die Boards geben über den virtuellen COM-Port ihres Debuggers aus, \textbf{115200~Baud, 8N1};
+nur das MCBSTM32F200 schreibt über den Debugger (RTT, Abschnitt~\ref{sec:board-mcb}).
+Mitschneiden z.\,B. mit
+
+\begin{lstlisting}[style=sh]
+stty -F /dev/ttyACM0 115200 raw -echo && cat /dev/ttyACM0
+python3 examples/train_compare/capture_log.py --list     # Ports der ST-LINKs finden
+\end{lstlisting}
+
+Nur \emph{ein} Programm darf einen Port lesen; zwei Leser teilen sich die Zeichen, und die
+Ausgabe erscheint zerstückelt.
+
+\begin{xltabular}{\linewidth}{@{}P{3.2cm}P{3.0cm}P{3.0cm}L@{}}
+\toprule
+Board & grün: fertig & blau/gelb: kein Link & rot: Fehler \\
+\midrule
+NUCLEO-H563ZI & LD1 & LD2 (gelb) & LD3 \\
+NUCLEO-F767ZI & LD1 (PB0) & LD2 blau (PB7) & LD3 (PB14) \\
+NUCLEO-N657X0-Q & PG0 & PG8 & PG10 (blinkt: Loader-Fehler) \\
+FRDM-MCXN947 & RGB grün (P0\_27) & RGB blau (P1\_2) & RGB rot (P0\_10); blau+rot = magenta \\
+MCBSTM32F200 & PG6 & PG7 & PG8 (Jumper J18 LED\_EN gesteckt) \\
+\bottomrule
+\end{xltabular}
+
+Auf einem Worker im Cluster leuchtet grün, während er eine Sitzung bedient.
+
+\section{Netzwerk im Betrieb}\label{sec:netzwerk}
+
+Die Firmware erreicht das Netz über eine \textbf{abstrakte Netzwerkschicht}
+(\pfad{edgeist_net.h}, \pfad{edgeist_net_cluster.hpp}; englisch ausführlich in
+\pfad{doc/networking.md}). Anwendung und Cluster-Protokoll sehen weder das Medium (Ethernet oder
+WLAN) noch den IP-Stack darunter. Ein Board hat eine oder mehrere Schnittstellen; die erste ist
+die primäre und trägt die Adresse des Knotens. Den Transport für den Cluster liefert die Schicht
+passend zu ihrem Stack: \code{lwip_tcp} auf den Bare-Metal-Boards, \code{posix_tcp} auf den
+Sockets von ESP-IDF. Weil alle TCP-Transporte dasselbe Protokoll sprechen, bilden Ethernet- und
+WLAN-Knoten einen gemeinsamen Cluster.
+
+Jedes Board mit Ethernet verhält sich gleich; der Code liegt in
+\pfad{boards/common/network/lwip/} und läuft aus der Hauptschleife (\code{edgeist_net_poll()}).
+Das ESP32-Board macht dasselbe im WLAN, aus einer eigenen Task
+(\pfad{boards/common/network/espidf/}, Abschnitt~\ref{sec:board-esp32}).
+
+\begin{description}
+  \item[Adresse] Ein einzelnes Board fragt per DHCP, solange der Link steht. Antwortet nach drei
+        Versuchen kein Server, nimmt es eine Link-Local-Adresse (169.254.x.x, per ARP gegen
+        andere Geräte geprüft) und fragt weiter; eine DHCP-Adresse ersetzt sie. Ein Cluster-Knoten
+        benutzt seine feste Adresse aus der Peer-Liste.
+  \item[Meldung an den Laptop] Jede neue Adresse erscheint auf der Konsole
+        (\enquote{Network: address 10.42.1.7 (dhcp)}). Solange das Board eine Adresse hat,
+        sendet es alle 5\,s und sofort bei jeder Änderung eine Zeile als UDP-Broadcast an Port
+        7007:\\
+        \code{edgeist board=NUCLEO-F767ZI ip=10.42.1.7 mac=02:ed:00:00:f7:67 via=dhcp link=ethernet echo=7 uptime=42}\\
+        Eine WLAN-Schnittstelle meldet \code{link=wlan} und die Signalstärke (\code{rssi=-52}).
+  \item[Link] Der Treiber fragt den PHY alle 100\,ms ab. Die MAC folgt jeder Änderung von
+        Geschwindigkeit oder Duplex, auch ohne verlorenen Link dazwischen. Hat der PHY seine
+        Konfiguration verloren (Autonegotiation aus, etwa nach einem Reset nur des PHY), stellt
+        der Treiber sie wieder her; die Konsole meldet dann \enquote{Network: PHY lost its
+        configuration \dots, autonegotiation restarted}. Im Halbduplex wiederholt die MAC
+        einen Frame nach einer Kollision.
+  \item[Adresse bei Link-Verlust] Die Adresse bleibt. Steht der Link wieder, lässt lwIP sie vom
+        DHCP-Server bestätigen (\enquote{Network: link up, confirming the address by DHCP});
+        TCP-Verbindungen überstehen so einen kurzen Ausfall, etwa ein umgestecktes Kabel. Nur
+        wenn der Server die Adresse ablehnt, gibt es eine neue.
+  \item[Echo] UDP und TCP Port 7 senden zurück, was ankommt (RFC 862); bis zu vier
+        TCP-Verbindungen gleichzeitig.
+  \item[Befehle und Stream] Befehle an die Anwendung kommen per UDP auf Port 7012
+        (\code{edgeist_net_command()}), die Antwort geht an den Absender. Auf den Boards mit
+        Sockets (ESP-IDF, ESP8266, Linux) kann die Anwendung zudem einen \emph{Stream} öffnen
+        (\code{edgeist_net_stream_open()}, TCP-Port 7013): Bis zu vier Clients bekommen jede
+        ihrer Nachrichten, ein langsamer überspringt welche und hält niemanden auf; die
+        Adressmeldung nennt ihn (\code{stream=camera:7013}). Die Kamera-Anwendung schickt so jedes
+        klassifizierte Bild (Abschnitt~\ref{sec:board-rpi0w}).
+  \item[MAC-Adresse] \code{02:ED:xx:xx:xx:xx}, lokal verwaltet; die letzten vier Bytes kommen aus
+        der eindeutigen Kennung des Chips, so kollidieren Boards im selben Netz nicht. Der ESP32
+        benutzt seine Werks-MAC.
+\end{description}
+
+\begin{lstlisting}[style=sh]
+python3 boards/common/tools/net_discover.py              # Tabelle der Boards (6 s lauschen)
+python3 boards/common/tools/net_discover.py --follow     # jede Meldung anzeigen
+python3 boards/common/tools/net_discover.py --echo       # zusätzlich jedes Board testen
+python3 boards/common/tools/net_echo.py 10.42.1.7 --tcp-bytes 2000000
+\end{lstlisting}
+
+\begin{lstlisting}
+board              address          via         mac                echo  uptime
+FRDM-MCXN947       10.42.1.38       dhcp        02:ed:00:00:94:01  7     113 s
+MCBSTM32F200       10.42.1.39       dhcp        02:ed:00:00:f2:00  7     871 s
+NUCLEO-F767ZI      10.42.1.7        dhcp        02:ed:00:00:f7:67  7     3699 s
+NUCLEO-H563ZI      10.42.1.37       dhcp        02:ed:00:00:56:34  7     3623 s
+NUCLEO-N657X0-Q    10.42.1.34       dhcp        02:ed:00:00:65:70  7     663 s
+\end{lstlisting}
+
+Seit der abstrakten Netzwerkschicht hat die Tabelle eine Spalte für das Medium, beim ESP32 im WLAN
+(20.11.2026):
+
+\begin{lstlisting}
+board              address          via         link           mac                echo  uptime
+ESP32-THING-PLUS   192.168.178.76   dhcp        wlan -51dBm    b8:d6:1a:00:00:0c  7     13 s
+\end{lstlisting}
+
+\begin{hinweis}[Voraussetzungen am Laptop]
+Laptop und Boards am selben Ethernet-Segment (Switch). Die Firewall muss UDP 7007 hereinlassen.
+Hat ein Board eine Link-Local-Adresse (\code{via=link-local}), ist es nur erreichbar, wenn der
+Laptop an dieser Schnittstelle ebenfalls eine 169.254-Adresse hat (NetworkManager:
+\code{ipv4.method link-local}). Das Netz wird bedient, wann immer die Anwendung es abfragt;
+während Training und Commit antwortet ein Board deshalb verzögert.
+\end{hinweis}
+
+\begin{hinweis}[WLAN und gemischte Cluster]
+Ein WLAN überträgt Broadcasts ohne Bestätigung und wiederholt einen verlorenen nicht:
+\code{net_discover.py --time 12} wartet zwei bis drei Meldungen ab. Ein Cluster aus Ethernet- und
+WLAN-Knoten braucht nur IP: Am einfachsten liegen alle in einem Subnetz, etwa an einem WLAN-Router,
+dessen LAN-Ports und WLAN ein Netz bilden. Liegen die Ethernet-Boards hinter dem NAT eines Laptops
+(NetworkManager \enquote{shared}), können sie Verbindungen ins WLAN aufbauen, aber nicht
+umgekehrt; dann bekommen die WLAN-Knoten die \emph{kleineren} Indizes, denn der kleinere Index
+lauscht und der größere verbindet sich.
+\end{hinweis}
+
+\section{Mehrere Boards an einem Rechner}\label{sec:mehrere-boards}
+
+Mit mehreren Debuggern muss jedes Werkzeug den richtigen wählen:
+
+\begin{itemize}
+  \item Seriennummern zeigen \code{st-info --probe} (ST-LINK), \code{pyocd list} und
+        \pfad{/dev/serial/by-id/}.
+  \item OpenOCD: \code{-c "adapter serial <seriennummer>"} vor der Target-Datei.
+  \item N657-Skripte: Umgebungsvariable \code{N6_PROBE=<seriennummer>}.
+  \item \pfad{boards/frdm-mcxn947/tools/mcxn_flash.py} wählt den MCU-Link selbst
+        (sonst \code{MCXN_PROBE=<seriennummer>}).
+  \item MCBSTM32F200: Die Skripte wählen den Keil-Adapter an seiner USB-Kennung; mehrere
+        Keil-Adapter unterscheidet \code{MCB_PROBE=<seriennummer>} (OpenOCD zeigt sie beim
+        Verbinden als \enquote{CMSIS-DAP: Serial\# = \dots}).
+  \item Konsole über \pfad{/dev/serial/by-id/...} öffnen; \pfad{/dev/ttyACM*} kann sich nach
+        einem Neu-Anstecken ändern.
+\end{itemize}
+
+%===========================================================================================
+\section{NUCLEO-H563ZI}\label{sec:board-h563}
+
+\begin{merke}[NUCLEO-H563ZI auf einen Blick]
+STM32H563ZI, Cortex-M33 mit FPU, \textbf{250\,MHz}, 2~MiB Flash, 640~KiB RAM, Ethernet mit
+PHY LAN8742, Debugger STLINK-V3E mit virtuellem COM-Port. Preset \code{nucleo-h563zi-release}.
+\end{merke}
+
+\textbf{Konfiguration (von Hand, ohne CubeMX):}
+
+\begin{xltabular}{\linewidth}{@{}P{2.6cm}P{3.3cm}L@{}}
+\toprule
+Was & Wo & Einstellung \\
+\midrule
+Takt & \pfad{board/board.c} & HSE 8\,MHz vom ST-LINK (Bypass), PLL1 M=4, N=250, P=2 = 250\,MHz;
+  Voltage Scale 0, 5 Wartezyklen \\
+MPU, Cache & \pfad{board/board.c} & Bereich \code{0x08FFF000}--\code{0x08FFFFFF} (UID, OTP) nicht
+  cachebar, \emph{bevor} der ICACHE eingeschaltet wird \\
+Konsole & \pfad{board/board.c} (BSP) & USART3 auf PD8/PD9 \\
+LEDs & \pfad{board/board.c} (BSP) & LD1 grün, LD2 gelb, LD3 rot \\
+Ethernet & \pfad{network/ethernetif.c} & RMII, AF11: PA1, PA2, PA7, PC1, PC4, PC5, PB15, PG11, PG13;
+  12 Empfangspuffer zu 1536~Byte \\
+Speicher & \pfad{startup/STM32H563xx_FLASH.ld} & Firmware 1856~KiB ab \code{0x08000000};
+  Checkpoints 128~KiB ab \code{0x081D0000} (zwei Slots zu 8 Sektoren à 8~KiB); RAM 640~KiB \\
+Edgeist-Treiber & \pfad{edgeist/board_platform.hpp} & \pfad{platform/stm32h5}: \code{Stm32H5FlashDriver}
+  (mit ECC-Behandlung im NMI), \code{CycleTimer} \\
+\bottomrule
+\end{xltabular}
+
+\textbf{Bauen und flashen} (OpenOCD von ST, STLINK-V3E im DAP-Modus):
+
+\begin{lstlisting}[style=sh]
+cmake --preset nucleo-h563zi-release && cmake --build --preset nucleo-h563zi-release
+openocd -f interface/stlink-dap.cfg -c "transport select dapdirect_swd" \
+    -f target/stm32h5x.cfg -c "adapter speed 4000" \
+    -c "program build/nucleo-h563zi-release/boards/nucleo-h563zi/edgeist-nucleo-h563zi.elf verify reset exit"
+\end{lstlisting}
+
+Mit \pfad{boards/nucleo-h563zi/.vscode/} lässt sich das Board in VS Code bauen, flashen und mit
+Cortex-Debug debuggen.
+
+\textbf{Gemessen:} Inferenz 0,91--0,96\,ms, Training 3,9--4,0\,ms je Probe (MNIST), Commit
+114--118\,ms; Ping 0,15\,ms, UDP-Echo 0,50\,ms, TCP-Echo 6,8\,MB/s.
+
+%===========================================================================================
+\section{NUCLEO-F767ZI}\label{sec:board-f767}
+
+\begin{merke}[NUCLEO-F767ZI auf einen Blick]
+STM32F767ZI, Cortex-M7 mit doppeltgenauer FPU und L1-Caches, \textbf{216\,MHz}, 2~MiB Flash,
+512~KiB SRAM, Ethernet mit LAN8742A, Debugger ST-LINK/V2-1. Preset \code{nucleo-f767zi-release}.
+\end{merke}
+
+\begin{xltabular}{\linewidth}{@{}P{2.6cm}P{3.3cm}L@{}}
+\toprule
+Was & Wo & Einstellung \\
+\midrule
+Takt & \pfad{board/board.c} & HSE 8\,MHz Bypass (MCO des ST-LINK), PLL M=4, N=216, P=2, Q=9:
+  216\,MHz mit Over-Drive, 7 Wartezyklen; APB1 54\,MHz, APB2 108\,MHz \\
+Caches, MPU & \pfad{board/board.c} & I- und D-Cache an; SRAM2 (16~KiB ab \code{0x2007C000})
+  nicht cachebar für die Ethernet-DMA \\
+Konsole & \pfad{board/board.c} & USART3, PD8 TX / PD9 RX, AF7 \\
+LEDs & \pfad{board/board.c} & LD1 grün PB0, LD2 blau PB7, LD3 rot PB14 \\
+Ethernet & \pfad{network/ethernetif.c} & RMII, AF11: PA1, PA2, PA7, PC1, PC4, PC5, PG11, PG13, PB13;
+  Deskriptoren und 9 Empfangspuffer zu 1536~Byte in SRAM2; vor dem Senden wird der Cache
+  zurückgeschrieben \\
+Speicher & \pfad{startup/STM32F767ZI_FLASH.ld} & Firmware 1536~KiB; Checkpoints 512~KiB ab
+  \code{0x08180000} (Sektoren 10 und 11 zu 256~KiB); RAM 496~KiB (DTCM + SRAM1), DMA-RAM 16~KiB \\
+Edgeist-Treiber & \pfad{edgeist/board_platform.hpp} & \pfad{platform/stm32f7}:
+  \code{Stm32F7FlashDriver} (Programmiereinheit 4~Byte, liest die Bank-Organisation aus dem Chip),
+  \code{CycleTimer} (DWT muss entsperrt werden) \\
+\bottomrule
+\end{xltabular}
+
+\textbf{Bauen und flashen} (Standard-OpenOCD genügt):
+
+\begin{lstlisting}[style=sh]
+cmake --preset nucleo-f767zi-release && cmake --build --preset nucleo-f767zi-release
+openocd -f interface/stlink.cfg -f target/stm32f7x.cfg \
+    -c "program build/nucleo-f767zi-release/boards/nucleo-f767zi/edgeist-nucleo-f767zi.elf verify reset exit"
+\end{lstlisting}
+
+\textbf{Besonderheiten:} Ein Checkpoint-Slot ist ein 256-KiB-Sektor; sein Löschen dauert etwa
+eine Sekunde und hält die CPU an (Single-Bank). Kein Flash-ECC; ein unterbrochener Commit wird
+über die CRC erkannt. Die Jumper zwischen ST-LINK und Zielchip müssen in der
+Auslieferungsstellung stecken (sonst Kapitel~\ref{sec:fehler-f767}).
+
+\textbf{Gemessen:} Inferenz 0,69\,ms, Training 3,15\,ms je Probe, Commit 1,04--1,08\,s;
+\code{train_compare} PASS mit 18,3\,ms je Probe; Ping 0,37\,ms, UDP-Echo 0,46\,ms, TCP-Echo
+6,6\,MB/s.
+
+%===========================================================================================
+\section{NUCLEO-N657X0-Q}\label{sec:board-n657}
+
+\begin{merke}[NUCLEO-N657X0-Q auf einen Blick]
+STM32N657X0, Cortex-M55 mit Helium, \textbf{800\,MHz}, \emph{kein interner Flash}, 4,2~MiB
+AXI-SRAM, 64~MiB Octal-NOR-Flash (MX25UM51245G) an XSPI2, Ethernet mit LAN8742, Debugger
+STLINK-V3. Preset \code{nucleo-n657x0-q-release}. Die Firmware läuft immer aus dem SRAM.
+\end{merke}
+
+\subsection*{Zwei Arten zu starten}
+
+\begin{xltabular}{\linewidth}{@{}P{3.2cm}P{3.4cm}L@{}}
+\toprule
+Art & Jumper & Wie die Firmware ins SRAM kommt \\
+\midrule
+Development Boot & BOOT1 auf 2-3 (BOOT0 egal), dann RESET &
+  der Debugger lädt sie: \pfad{tools/n6_load.sh} \\
+Boot aus dem Flash & BOOT0 1-2, BOOT1 1-2 &
+  der Boot-ROM startet den signierten Loader (\pfad{loader/}), der die Firmware aus dem NOR-Flash
+  ins SRAM kopiert, die CRC prüft und startet \\
+\bottomrule
+\end{xltabular}
+
+\textbf{Development Boot} (zum Entwickeln):
+
+\begin{lstlisting}[style=sh]
+cmake --preset nucleo-n657x0-q-release && cmake --build --preset nucleo-n657x0-q-release
+OPENOCD=~/.local/openocd-st/bin/openocd N6_PROBE=<seriennummer> \
+    boards/nucleo-n657x0-q/tools/n6_load.sh \
+    build/nucleo-n657x0-q-release/boards/nucleo-n657x0-q/edgeist-nucleo-n657x0-q.elf
+\end{lstlisting}
+
+\pfad{tools/n6_ram.cfg} erreicht den Cortex-M55 als allgemeinen Cortex-M an Access Port~1. Vor dem
+Laden setzt es das System zurück und wartet, bis der Boot-ROM den Debugger wieder hereinlässt,
+schaltet Caches und MPU aus und lädt dann. So lässt sich auch über eine laufende oder
+abgestürzte Firmware neu laden.
+
+\textbf{Boot aus dem Flash} (für den Betrieb ohne Debugger):
+
+\begin{lstlisting}[style=sh]
+# 1. Development Boot: BOOT1 auf 2-3, RESET drücken
+OPENOCD=~/.local/openocd-st/bin/openocd N6_PROBE=<seriennummer> \
+    boards/nucleo-n657x0-q/tools/n6_flash.sh build/nucleo-n657x0-q-release/boards/nucleo-n657x0-q
+# 2. BOOT0 1-2, BOOT1 1-2, dann USB ab- und wieder anstecken (nicht nur RESET)
+\end{lstlisting}
+
+\pfad{n6_flash.sh} signiert den Loader (\code{STM32_SigningTool_CLI}, FSBL-Header 2.3), verpackt
+die Firmware mit \pfad{tools/n6_image.py} (Kennung, Größe, CRC-32, Ladeadresse), setzt den Chip in
+den Boot-ROM zurück und schreibt und verifiziert beides mit \code{STM32_Programmer_CLI} und dem
+externen Loader von ST. Belegung des NOR-Flashs:
+
+\begin{xltabular}{\linewidth}{@{}P{3.0cm}L@{}}
+\toprule
+Offset & Inhalt \\
+\midrule
+\code{0x00000000} & signierter Loader \\
+\code{0x00100000} & Firmware-Abbild: 16 Byte Header + Binärdatei des Code-Bereichs (bis 1~MiB) \\
+\code{0x03FE0000} & Checkpoint-Slots A und B (128~KiB, 32 Blöcke zu 4~KiB) \\
+\bottomrule
+\end{xltabular}
+
+\begin{achtung}[Nach dem Programmieren einmal stromlos machen]
+Direkt nach dem Schreiben mit STM32CubeProgrammer steht der NOR-Flash noch in dem Modus, den
+der externe Loader hinterlassen hat; ein RESET reicht nicht, der Loader blinkt rot. Ein
+Kaltstart (USB ab und an) behebt das. Spätere RESETs im laufenden Betrieb sind in Ordnung.
+Geschrieben werden kann der Flash nur im Development Boot.
+\end{achtung}
+
+\begin{xltabular}{\linewidth}{@{}P{2.6cm}P{3.3cm}L@{}}
+\toprule
+Was & Wo & Einstellung \\
+\midrule
+Takt & \pfad{board/board.c} & HSI 64\,MHz, PLL1 (M=4, N=100) 1600\,MHz, IC1/2 = CPU
+  \textbf{800\,MHz}; Systembus 400\,MHz, AHB 200\,MHz; Voltage Scale 0 und externer SMPS im
+  Overdrive (PB12 high, ab Board-Revision C01) \\
+FPU & \pfad{startup/system_stm32n6xx_fsbl.c} & CP10/CP11 am Anfang von \code{SystemInit()} \\
+Caches, MPU & \pfad{board/board.c} & I- und D-Cache an; DMA-RAM (\code{0x341F0000}, 64~KiB) nicht cachebar \\
+Konsole & \pfad{board/board.c} & USART1, PE5 TX / PE6 RX, AF7 \\
+LEDs & \pfad{board/board.c} & grün PG0, blau PG8, rot PG10 (aktiv low) \\
+Externer Flash & \pfad{board/board_nor.c} & MX25UM51245G über das BSP, SPI einfach, höchstens 50\,MHz;
+  prüft die Hersteller-ID (0xC2) \\
+Ethernet & \pfad{network/ethernetif.c} & ETH1 RMII, AF11: PF4/5/7/10/11/12/13/14/15, PG11 (MDC);
+  RIF: ETH1 als sicherer, privilegierter Master \\
+Speicher & \pfad{startup/STM32N657X0_RAM.ld} & Code 1~MiB in AXISRAM1 ab \code{0x34000000};
+  RAM 896~KiB und DMA-RAM 64~KiB in AXISRAM2 \\
+Loader & \pfad{loader/} & FSBL für \code{0x34180400}, wird mit der Firmware gebaut \\
+Build & \pfad{CMakePresets.json} & \code{-mcpu=cortex-m55 -mfloat-abi=hard -mcmse} \\
+Edgeist-Treiber & \pfad{edgeist/board_platform.hpp} & \pfad{platform/stm32n6}: \code{XspiNorFlashDriver}
+  (über \pfad{nor_port.h}), \code{CycleTimer} \\
+\bottomrule
+\end{xltabular}
+
+\textbf{Gemessen (800\,MHz):} Inferenz 0,32\,ms, Training 1,30\,ms je Probe, Commit
+230--238\,ms; \code{train_compare} PASS mit 8,35\,ms je Probe; Ping 0,15\,ms, UDP-Echo 0,45\,ms,
+TCP-Echo 7,3\,MB/s; Checkpoints überstehen Reset, Reset während des Commits und Stromausfall.
+
+%===========================================================================================
+\section{FRDM-MCXN947}\label{sec:board-mcxn}
+
+\begin{merke}[FRDM-MCXN947 auf einen Blick]
+NXP MCXN947 mit zwei Cortex-M33 (Kern 0 benutzt), \textbf{150\,MHz}, 2~MiB Flash, 416~KiB SRAM
+benutzt, Ethernet mit LAN8741A, Debugger MCU-Link mit virtuellem COM-Port. Preset
+\code{frdm-mcxn947-release}. Herstellercode aus dem MCUXpresso-SDK, ohne Config Tools.
+\end{merke}
+
+\textbf{Bauen und flashen} (pyOCD mit Pack \code{NXP.MCXN947_DFP}):
+
+\begin{lstlisting}[style=sh]
+cmake --preset frdm-mcxn947-release && cmake --build --preset frdm-mcxn947-release
+~/.local/share/pipx/venvs/pyocd/bin/python boards/frdm-mcxn947/tools/mcxn_flash.py \
+    flash build/frdm-mcxn947-release/boards/frdm-mcxn947/edgeist-frdm-mcxn947.elf
+\end{lstlisting}
+
+\pfad{mcxn_flash.py} statt \code{pyocd flash}: Nach einem normalen Boot ist der Debugzugang
+geschlossen, bis der Boot-ROM über die \emph{Debug-Mailbox} eine Debug-Sitzung öffnet, und die
+Reset-Sequenz des Packs schlägt auf diesem Board fehl. Das Skript öffnet die Sitzung, programmiert
+ohne Reset und pulst danach nRESET; \code{reset} und \code{unlock} tun nur das.
+
+\textbf{Jumper:} J22 (SWD-Takt des MCU-Link) gesteckt, J19 offen (sonst ist SWD für den MCU-Link
+abgeschaltet), J21 offen. Für Ethernet ist kein Jumper nötig. ISP-Modus: USB ab, SW3 (ISP) halten,
+USB an, loslassen.
+
+\begin{xltabular}{\linewidth}{@{}P{2.6cm}P{3.3cm}L@{}}
+\toprule
+Was & Wo & Einstellung \\
+\midrule
+Takt & \pfad{board/board.c} & DCDC und Core-LDO 1,2\,V (Overdrive), 3 Wartezyklen, SRAM bei 1,2\,V,
+  FRO HF 48\,MHz $\to$ PLL0 (N 8, M 50, P 1) = 150\,MHz \\
+SRAM & \pfad{board/board.c} (\code{SystemInitHook}) & Takte aller SRAM-Bänke an, bevor
+  \code{.data}/\code{.bss} geschrieben werden \\
+Konsole & \pfad{board/board.c} & LP\_FLEXCOMM4 als LPUART, P1\_8 RX / P1\_9 TX (ALT2) \\
+LEDs & \pfad{board/board.c} & RGB: grün P0\_27, blau P1\_2, rot P0\_10 (aktiv low) \\
+UID & \pfad{board/board.c} & 128-Bit-UUID aus dem FFR (ROM-API), für die MAC-Adresse gefaltet \\
+Ethernet & \pfad{network/ethernetif.c} & ENET0 RMII, ALT9 auf P1\_4/5/6/7/13/14/15/20/21; 50\,MHz vom
+  PHY; Kopiermodus, gepollt; Prüfsummen vom MAC \\
+Speicher & \pfad{startup/MCXN947_flash.ld} & Stack 16~KiB ab \code{0x20000000} (RAMA), RAM 400~KiB
+  darüber; Firmware 1920~KiB; Checkpoints 128~KiB ab \code{0x001E0000} (Flash-Block 1) \\
+Edgeist-Treiber & \pfad{edgeist/board_platform.hpp} & \pfad{platform/mcxn}: \code{McxnFlashDriver}
+  (ROM-Löschen, Phrasen-Programmierung über die FMU, ECC-sicheres Lesen), \code{CycleTimer} \\
+\bottomrule
+\end{xltabular}
+
+\textbf{Gemessen:} Inferenz 1,51\,ms, Training 6,50\,ms je Probe, Commit 292--295\,ms;
+\code{train_compare} PASS mit 42,3\,ms je Probe; Ping 0,20\,ms, UDP-Echo 0,52\,ms, TCP-Echo
+4,0\,MB/s; fünf Resets mitten im Commit laden jedes Mal die vorige Generation.
+
+%===========================================================================================
+\section{Keil MCBSTM32F200}\label{sec:board-mcb}
+
+\begin{merke}[MCBSTM32F200 auf einen Blick]
+STM32F207IGH6, Cortex-M3 \textbf{ohne FPU}, \textbf{120\,MHz}, 1~MiB Flash, \textbf{128~KiB SRAM},
+Ethernet mit RMII-PHY (Board-Version 1.1: ST802RT1A, 1.2: KSZ8081RNA), Debugger Keil ULINK-ME
+oder ULINK2 (CMSIS-DAP). Keine serielle Konsole: Ausgabe über den Debugger (RTT). Preset
+\code{mcbstm32f200-release}.
+\end{merke}
+
+\textbf{Bauen, flashen, Konsole} (das OpenOCD der Distribution genügt):
+
+\begin{lstlisting}[style=sh]
+cmake --preset mcbstm32f200-release && cmake --build --preset mcbstm32f200-release
+boards/mcbstm32f200/tools/flash.sh \
+    build/mcbstm32f200-release/boards/mcbstm32f200/edgeist-mcbstm32f200.elf
+python3 boards/mcbstm32f200/tools/console.py --reset --until "Edgeist: done"
+\end{lstlisting}
+
+\begin{description}
+  \item[Debugger] ULINK-ME oder ULINK2 am 10-poligen Cortex-Debug-Stecker. Beide melden sich als
+        CMSIS-DAP-Adapter (USB \code{c251:2722} bzw.\ \code{c251:2723});
+        \pfad{tools/mcbstm32f200.cfg} wählt den Keil-Adapter an dieser Kennung, auch wenn andere
+        CMSIS-DAP-Adapter angeschlossen sind. \code{MCB_PROBE} wählt zwischen mehreren
+        Keil-Adaptern, \code{OPENOCD} das OpenOCD-Programm. Flashen dauert etwa 15\,s.
+  \item[Konsole über RTT] \code{printf} schreibt in einen Ringpuffer im RAM
+        (\pfad{board/rtt_console.c}: Steuerblock im Format von SEGGERs RTT, ohne SEGGER-Code), den
+        \pfad{tools/console.py} über OpenOCD liest (\code{rtt}-Befehle, TCP-Port 19021).
+        \code{--reset} zeigt einen Lauf von Anfang an, \code{--out} schreibt zusätzlich eine
+        Datei, \code{--until} und \code{--timeout} beenden. Ohne Leser behält die Firmware die
+        ersten 1,5~KiB und verwirft den Rest; ist beim Start ein Debugger angeschlossen, wartet
+        sie einmal bis zu 3\,s auf den Leser, und solange ein Leser aktiv ist, wartet sie bis zu
+        200\,ms auf Platz. Im Konsolenlauf geht so nichts verloren.
+  \item[Ein OpenOCD je Adapter] Vor dem Flashen die Konsole schließen.
+\end{description}
+
+\begin{xltabular}{\linewidth}{@{}P{2.6cm}P{3.3cm}L@{}}
+\toprule
+Was & Wo & Einstellung \\
+\midrule
+Takt & \pfad{board/board.c} & Quarz 25\,MHz (HSE), PLL M=25, N=240, P=2, Q=5: 120\,MHz (USB
+  48\,MHz); APB1 30\,MHz, APB2 60\,MHz; 3 Wartezyklen; ART-Beschleuniger an \\
+Konsole & \pfad{board/rtt_console.c} & RTT: ein Ausgabekanal mit 1536~Byte, ein Eingabekanal mit
+  16~Byte \\
+LEDs & \pfad{board/board.c} & aktiv high, Jumper J18 (LED\_EN) gesteckt: PG6 fertig, PG7 kein Link,
+  PG8 Fehler \\
+Ethernet & \pfad{network/ethernetif.c} & RMII, AF11: PA1, PA2, PA7, PC1, PC4, PC5, PG11, PG13, PG14;
+  eigener Treiber auf Registerebene, Kopiermodus, 4 Empfangs- und 2 Sendepuffer zu 1536~Byte \\
+Speicher & \pfad{startup/STM32F207IG_FLASH.ld} & Firmware 768~KiB; Checkpoints 256~KiB ab
+  \code{0x080C0000} (Sektoren 10 und 11 zu 128~KiB); RAM 128~KiB; Heap und Stack je 6~KiB. Das
+  externe SRAM des Boards (2~MiB über FSMC) bleibt ungenutzt \\
+RAM-Budget & \pfad{CMakeLists.txt} & \code{ARENA_BYTES 47616}; lwIP \code{MEM_SIZE=6144} und
+  \code{PBUF_POOL_SIZE=8} über \code{LWIP_DEFINITIONS} \\
+Edgeist-Treiber & \pfad{edgeist/board_platform.hpp} & \pfad{platform/stm32f2}:
+  \code{Stm32F2FlashDriver} (Sektoren 16, 64 und 128~KiB, Programmiereinheit 4~Byte, setzt nach
+  Löschen und Schreiben den ART-Datencache zurück), \code{CycleTimer} \\
+\bottomrule
+\end{xltabular}
+
+\textbf{Besonderheiten:}
+\begin{itemize}
+  \item \textbf{Keine FPU:} Die Presets bauen mit \code{-mcpu=cortex-m3 -mfloat-abi=soft};
+        Gleitkomma wird in Software gerechnet. Mit dem niedrigeren Takt ist die Inferenz etwa
+        neun-, das Training etwa siebenmal langsamer als auf dem F767.
+  \item \textbf{128~KiB RAM:} Die Standard-Arena von 256~KiB passt nicht; \code{ARENA_BYTES} setzt
+        47\,616~Byte, genug für das MNIST-Modell (Spitze 47\,120). Die Firmware belegt 130\,376 von
+        131\,072~Byte; gemessen wurden höchstens 2,1~KiB Stack und etwa 1~KiB Heap. Der
+        MobileNetV1-Fall von \code{train_compare} passt nicht, ein GRU-Fall schon.
+  \item \textbf{Eigener Ethernet-Treiber:} Der Ethernet-HAL des STM32F2 (alte API) wartet in
+        \code{HAL_ETH_Init()} auf einen Link und liest Geschwindigkeit und Duplex aus einem
+        Herstellerregister eines bestimmten PHY. Weil es das Board mit zwei PHYs gibt, benutzt der
+        Treiber nur die IEEE-802.3-Register: Er sucht den PHY über alle 32 Adressen (Konsole:
+        \enquote{Network: PHY 0022:1560 at address 0} beim KSZ8081RNA) und nimmt Geschwindigkeit und
+        Duplex aus dem, was beide Seiten anbieten.
+\end{itemize}
+
+\textbf{Gemessen} (Board-Version 1.2): Inferenz 6,1\,ms, Training 22,8\,ms je Probe (MNIST),
+Commit 1,23--1,32\,s; Resets 0,3 und 0,9\,s nach Beginn eines Commits laden die vorige
+Generation; \code{train_compare} mit GRU PASS (27,2\,ms Inferenz, 57,8\,ms Training je Probe);
+Ping 0,15\,ms, UDP-Echo 0,48\,ms, TCP-Echo 4,0\,MB/s. Im Cluster aus fünf Boards Knoten~4
+(Abschnitt~\ref{sec:cluster-vier}); dafür mit \code{-DEDGEIST_BOARD_ARENA_BYTES=8192} bauen, der
+Cluster-Build setzt \code{TCP_WND} auf zwei Segmente (124\,264 von 131\,072~Byte RAM).
+
+%===========================================================================================
+\section{SparkFun Thing Plus ESP32 (WLAN)}\label{sec:board-esp32}
+
+\begin{merke}[ESP32 Thing Plus auf einen Blick]
+SparkFun Thing Plus -- ESP32 WROOM (USB-C): ESP32-D0WD-V3 mit \textbf{zwei Xtensa-LX6-Kernen},
+\textbf{240\,MHz}, FPU für einfache Genauigkeit, \textbf{520~KiB SRAM}, Modul ESP32-WROOM-32E mit
+16~MiB Flash, \textbf{WLAN} (2,4\,GHz), kein Ethernet. USB über einen CH340C: Konsole (115200 8N1)
+und Flashen. Das erste Board auf \textbf{ESP-IDF} (v6.1.1) statt eines Herstellertreibers ohne
+RTOS; Verzeichnis \pfad{boards/esp32-thing-plus/}.
+\end{merke}
+
+\textbf{Einmal einrichten} (ESP-IDF und seine Werkzeuge, zusammen etwa 2,5~GB):
+
+\begin{lstlisting}[style=sh]
+mkdir -p ~/esp && cd ~/esp
+git clone -b v6.1.1 --recursive --depth 1 --shallow-submodules \
+    https://github.com/espressif/esp-idf.git esp-idf-v6.1.1
+~/esp/esp-idf-v6.1.1/install.sh esp32
+\end{lstlisting}
+
+Einen USB-Treiber braucht Linux nicht: Den CH340C bedient der Kernel (\code{ch341}), das Board
+erscheint als \pfad{/dev/ttyUSB0}; der Benutzer muss in der Gruppe \code{dialout} sein. Das WLAN
+steht in einer lokalen Datei, die nicht zu den Quellen gehört und für alle ESP-IDF-Boards gilt:
+
+\begin{lstlisting}[style=sh]
+cp boards/common/wlan_credentials.cmake.example \
+   boards/common/wlan_credentials.cmake
+# darin EDGEIST_BOARD_WLAN_SSID und EDGEIST_BOARD_WLAN_PASSWORD setzen
+\end{lstlisting}
+
+\textbf{Bauen, flashen, Konsole:}
+
+\begin{lstlisting}[style=sh]
+boards/esp32-thing-plus/tools/idf.sh build
+boards/esp32-thing-plus/tools/idf.sh -p /dev/ttyUSB0 flash
+boards/esp32-thing-plus/tools/console.py --reset --until "Network: address"
+\end{lstlisting}
+
+\pfad{tools/idf.sh} richtet ESP-IDF ein (\code{IDF_PATH}, Vorgabe \pfad{~/esp/esp-idf-v6.1.1})
+und ruft \code{idf.py} mit diesem Projekt und dem Build-Verzeichnis
+\pfad{build/esp32-thing-plus} auf; \code{EDGEIST_ESP_BUILD_DIR} wählt ein anderes, etwa eines
+je Cluster-Knoten. Die \code{EDGEIST_BOARD_*}-Einstellungen sind dieselben wie bei den anderen
+Boards und werden als \code{-D} an \pfad{idf.sh} übergeben. \pfad{tools/console.py} setzt das Board
+über die Auto-Reset-Schaltung zurück, zeigt die Konsole bis zu einem Muster oder einer Zeit und
+schreibt auf Wunsch ein Protokoll (\code{--log}).
+
+\begin{lstlisting}
+Network: WLAN started, joining "<SSID>"
+Edgeist 2.1.0 on ESP32-THING-PLUS, node 0 of 1, training enabled, core clock 240000000 Hz
+Weights: loaded from slot B, checkpoint generation 2 (flash ECC errors seen: 0)
+Inference before training: 5 of 5 correct, mean loss 2.293, 4197 us per sample
+Training epoch 1 of 3: mean loss 2.293, 11289 us per sample
+Checkpoint: generation 3 committed to slot A in 404 ms
+Edgeist: done
+Heap: 85044 bytes free, at least 79216 free since start, largest block 77824 bytes
+Network: WLAN joined "<SSID>", channel 11
+Network: address 192.168.178.76 on wlan0 (dhcp, wlan)
+\end{lstlisting}
+
+\begin{xltabular}{\linewidth}{@{}P{2.6cm}P{3.3cm}L@{}}
+\toprule
+Was & Wo & Einstellung \\
+\midrule
+Aufbau & \pfad{CMakeLists.txt} & ESP-IDF-Projekt mit zwei Komponenten: \pfad{board/} (Hardware,
+  kein Edgeist-Code) und \pfad{main/} (\code{edgeist_espidf_firmware()} aus
+  \pfad{boards/common/cmake/EdgeistEspIdf.cmake}) \\
+Takt, Laufzeit & \pfad{sdkconfig.defaults} & 240\,MHz, 1-ms-Tick, \code{-O2}; die Anwendung läuft in
+  einer Task auf dem zweiten Kern, WLAN und Netzwerkschicht auf dem ersten, ebenso eine Hilfstask der
+  Kernel (Abschnitt~\ref{sec:board-d1mini}); der Task-Watchdog überwacht nur den ersten \\
+LEDs & \pfad{board/board.c} & blaue STAT-LED an GPIO~13 = fertig; WS2812-RGB-LED an GPIO~2: rot
+  Fehler, blau kein Netz, grün fertig \\
+Netz & \pfad{network/network.c} & WLAN-Station als primäre Schnittstelle, kein Ethernet; SSID und
+  Passwort aus \pfad{wlan_credentials.cmake}; WLAN-Stromsparen aus \\
+Speicher & \pfad{partitions.csv} & Anwendung 3~MiB (Modell, Gewichte, Proben im Flash), Checkpoints in
+  der Partition \code{edgeist} (1~MiB ab \code{0x310000}, 4-KiB-Sektoren) \\
+RAM-Budget & \pfad{main/CMakeLists.txt} & statisch höchstens 176,5~KiB (Arena und SRAM-Kopie der
+  Gewichte); \code{ARENA_BYTES 65536} lässt 85~KiB Heap für WLAN und lwIP \\
+Edgeist-Treiber & \pfad{edgeist/board_platform.hpp} & \pfad{platform/esp32}:
+  \code{Esp32FlashDriver} (Partition über \code{esp_partition_mmap}, löscht und schreibt mit
+  \code{esp_flash}), \code{CycleTimer} (CCOUNT, über \code{esp_timer} verlängert) \\
+\bottomrule
+\end{xltabular}
+
+\textbf{Gemessen} (20.11.2026, WLAN eines Heim-Routers, 2,4\,GHz, Laptop im selben WLAN):
+\begin{itemize}
+  \item \textbf{Allein:} Inferenz 4,2\,ms, Training 11,3\,ms je Probe (MNIST), Commit 0,4\,s;
+        Checkpoints überstehen Resets (Generationen 1, 2, 3 abwechselnd in Slot A und B).
+  \item \textbf{WLAN:} DHCP-Adresse, Meldung an den Laptop, Ping 2 bis 180\,ms (im Mittel 33\,ms),
+        UDP-Echo 100 von 100 bei 26\,ms je Umlauf, TCP-Echo 143~KiB/s, Statuszeilen vom Laptop
+        (Broadcast und direkt).
+  \item \textbf{Cluster mit dem PC, ESP32 als Worker:} MLP 784--32--10, Knoten~0 und~2 auf dem PC,
+        Knoten~1 (ReLU und \code{Linear} 32$\to$10) auf dem ESP32, 5 Epochen. Die Wiederholung des
+        Koordinators in einem Prozess ergibt \textbf{identische} Ausgaben (100 Werte), Verluste (25)
+        und Parameter (101\,800~Byte); Checkpoint auf allen drei Knoten festgeschrieben.
+  \item \textbf{Cluster mit dem PC, ESP32 als Koordinator:} Standardmodell und die eingebetteten
+        Proben, das Softmax auf dem PC: Verluste 2,303 / 2,299 / 2,296 und 2,293 nach dem
+        Training, 1 und danach 5 von 5 richtig, wie der PC allein rechnet (2,30259 / 2,29934 /
+        2,29609 / 2,29285).
+\end{itemize}
+
+\textbf{Besonderheiten:}
+\begin{itemize}
+  \item \textbf{WLAN ist langsamer als Ethernet:} Über das WLAN brauchte die verteilte Inferenz 14
+        bis 191\,ms je Probe statt 4,2\,ms allein. Der Laptop selbst zeigte zum Router dieselbe
+        Streuung (Stromsparen von NetworkManager); der ESP32 läuft ohne Stromsparen.
+  \item \textbf{Rechenzeit:} Die Runtime liest jeden Gleitkommawert mit \code{memcpy} aus einem
+        Byte-Zeiger. Der Xtensa-Kern kann nicht unausgerichtet laden, deshalb wird daraus ein
+        Funktionsaufruf je Wert, auf Cortex-M ein einzelner Ladebefehl. Daher ist der ESP32 trotz
+        FPU und 240\,MHz langsamer als der F767.
+  \item \textbf{Erster Anmeldeversuch:} Nach einem Reset lehnt der Access Point den ersten Versuch
+        manchmal ab (\enquote{reason 202}), der zweite gelingt 2\,s später: Ein zurückgesetztes
+        Board meldet sich nicht ab.
+  \item \textbf{Ethernet am ESP32} unterstützt die Netzwerkschicht (\code{board_ethernet_install()},
+        neben dem WLAN). Auf diesem Board sind die RMII-Pins aber belegt (I2C des
+        Qwiic-Anschlusses, BOOT-Taster).
+\end{itemize}
+
+%===========================================================================================
+\section{Microbots CodeCell C6 (ESP32-C6, RISC-V)}\label{sec:board-c6}
+
+\begin{merke}[CodeCell C6 auf einen Blick]
+ESP32-C6FH8: \textbf{ein RISC-V-Kern} (RV32IMAC) mit \textbf{160\,MHz} und \textbf{ohne FPU},
+512~KiB SRAM, 8~MiB Flash im Gehäuse, WLAN~6 (2,4\,GHz), Bluetooth LE, IEEE~802.15.4. USB-C an
+der \textbf{USB-Seriell/JTAG-Einheit} des Chips (\pfad{/dev/ttyACM0}, kein Wandler, kein Treiber).
+Eine adressierbare RGB-LED, Licht- und Abstandssensor VCNL4040, Bewegungssensor BNO085 (I2C) als
+Datenquelle der Sensor-Anwendung.
+Zweites ESP-IDF-Board; Verzeichnis \pfad{boards/codecell-c6/}.
+\end{merke}
+
+\textbf{Einmal einrichten:} ESP-IDF wie beim ESP32 (Abschnitt~\ref{sec:board-esp32}), dazu sein
+RISC-V-Compiler (394~MB). Ohne den Debugger, den \code{install.sh esp32c6} zusätzlich lädt, setzt
+ESP-IDFs \pfad{export.sh} den Compiler nicht in den Suchpfad; \pfad{tools/idf.sh} holt das nach.
+
+\begin{lstlisting}[style=sh]
+~/.espressif/python_env/idf6.1_py3.13_env/bin/python \
+    ~/esp/esp-idf-v6.1.1/tools/idf_tools.py install riscv32-esp-elf
+\end{lstlisting}
+
+Das WLAN steht in der gemeinsamen Datei \pfad{boards/common/wlan_credentials.cmake}, die für alle
+ESP-IDF-Boards gilt (eine eigene \pfad{boards/codecell-c6/wlan_credentials.cmake} hätte Vorrang).
+
+\textbf{Bauen, flashen, Konsole:}
+
+\begin{lstlisting}[style=sh]
+boards/codecell-c6/tools/idf.sh build
+boards/codecell-c6/tools/idf.sh -p /dev/ttyACM0 flash
+boards/codecell-c6/tools/console.py --reset --until "Network: address"
+\end{lstlisting}
+
+\begin{lstlisting}
+Board: CODECELL-C6, started after reset over USB
+Network: WLAN transmit power limited to 13 dBm (board supply)
+Edgeist 2.1.0 on CODECELL-C6, node 0 of 1, training enabled, core clock 160000000 Hz
+Inference before training: 5 of 5 correct, mean loss 2.283, 5395 us per sample
+Training epoch 1 of 3: mean loss 2.283, 18124 us per sample
+Checkpoint: generation 3 committed to slot A in 141 ms
+Edgeist: done
+Heap: 187140 bytes free, at least 180004 free since start, largest block 163840 bytes
+Network: address 192.168.178.96 on wlan0 (dhcp, wlan)
+\end{lstlisting}
+
+\begin{xltabular}{\linewidth}{@{}P{2.6cm}P{3.3cm}L@{}}
+\toprule
+Was & Wo & Einstellung \\
+\midrule
+Takt, Laufzeit & \pfad{sdkconfig.defaults} & ESP32-C6, 160\,MHz, 1-ms-Tick, \code{-O2}; ein Kern: die
+  Anwendung läuft auf Kern~0, WLAN und Netz unterbrechen sie mit höherer Priorität; der Watchdog
+  überwacht die Idle-Task nicht \\
+Konsole & \pfad{sdkconfig.defaults} & USB-Seriell/JTAG; ohne Leser verwirft sie die Ausgabe nach
+  50\,ms, die Firmware wartet nicht \\
+LED & \pfad{board/board.c} & RGB-LED an GPIO~19, ihre Versorgung an GPIO~20: rot Fehler, blau kein
+  Netz, grün fertig \\
+Sensoren & \pfad{board/sensors.c} & Regler an GPIO~18, I2C an GPIO~8/9 (400\,kHz, Clock-Stretching):
+  BNO085 und VCNL4040, 8 Kanäle; nur die Sensor-Anwendung schaltet sie ein \\
+Netz & \pfad{network/network.c} & WLAN-Station, Sendeleistung höchstens 13\,dBm (siehe unten) \\
+Speicher & \pfad{partitions.csv} & Anwendung 3~MiB, Checkpoints in \code{edgeist} (1~MiB ab
+  \code{0x310000}), 4~MiB frei; SRAM 244 von 452~KiB belegt, 187~KiB Heap frei \\
+Edgeist-Treiber & \pfad{edgeist/board_platform.hpp} & \pfad{platform/esp32} wie beim ESP32: der
+  Zykluszähler kommt auf RISC-V aus dem Leistungszähler des Kerns \\
+\bottomrule
+\end{xltabular}
+
+\textbf{Gemessen} (20.11.2026, dasselbe WLAN wie beim ESP32):
+\begin{itemize}
+  \item \textbf{Allein:} Inferenz 5,4\,ms, Training 18,1\,ms je Probe (MNIST) mit Gleitkomma in
+        Software, Commit 0,07--0,14\,s; Checkpoints über Resets (Generationen 1 bis 6).
+  \item \textbf{WLAN:} DHCP, Meldung (\code{link=wlan rssi=-43}), Ping 20 von 20, UDP-Echo 100 von
+        100 bei 21\,ms, TCP-Echo 277~KiB/s, Statuszeilen vom Laptop (Broadcast und direkt).
+  \item \textbf{Cluster mit dem PC, C6 als Worker:} wie beim ESP32 (MLP 784--32--10, Knoten~1 mit
+        ReLU und \code{Linear}); Ausgaben, Verluste und Parameter (101\,800~Byte) \textbf{identisch}
+        zum PC allein: Die Gleitkomma-Routinen von libgcc runden nach IEEE~754 wie der PC.
+  \item \textbf{Cluster mit dem PC, C6 als Koordinator:} Verluste 2,303 / 2,299 / 2,296 und 2,293,
+        1 und danach 5 von 5 richtig, wie der PC allein; Checkpoint auf beiden Knoten in 0,95\,s.
+\end{itemize}
+
+\subsection*{Sensoren als Datenquelle}\label{sec:sensoren}
+
+Die Sensoren des CodeCell liefern mit der Anwendung \code{EDGEIST_BOARD_APP=sensors} die Daten für
+Edgeist: Der Board tastet alle Kanäle ab, schickt Fenster der Abtastwerte durch das Modell und lernt
+auf dem Board, mit Klassen, die man ihm übers Netz gibt, während die Sensoren sehen, was die Klasse
+bedeutet (ausführlich: \pfad{examples/sensors/README.md}).
+
+\begin{lstlisting}[style=sh]
+EDGEIST_ESP_BUILD_DIR=$PWD/build/codecell-c6-sensors boards/codecell-c6/tools/idf.sh \
+    -D EDGEIST_BOARD_APP=sensors -p /dev/ttyACM0 flash
+T="python3 boards/common/tools/sensor_teach.py 192.168.178.96"
+$T info                      # Kanäle, Fenster, Klassen, Checkpoint-Generation
+$T watch --time 10           # Vorhersagen
+$T label 1 --time 15         # 15 s lang Klasse 1 anlernen (Board bewegen, wie die Klasse gemeint ist)
+$T save                      # als Checkpoint behalten
+$T record --time 30 --out daten.csv
+\end{lstlisting}
+
+\begin{description}
+  \item[Board-Seite] \pfad{edgeist_sensors.h} nennt die Kanäle (Name, Einheit, typische Größe) und
+        liefert ihre neuesten Werte. Der CodeCell (\pfad{board/sensors.c}) schaltet den Regler der
+        Sensoren ein (GPIO~18), richtet den I2C-Bus ein und startet, was antwortet: BNO085
+        (Beschleunigung mit Schwerkraft, Drehrate) und VCNL4040 (Licht, Nähe), zusammen 8 Kanäle.
+        Die Treiber in \pfad{boards/common/drivers} kennen nur ihren Chip und ein I2C-Gerät aus drei
+        Funktionen; andere Boards können sie nutzen.
+  \item[Edgeist-Seite] \pfad{boards/common/app/app_sensors.cpp} tastet mit 25\,Hz ab
+        (\code{EDGEIST_BOARD_SENSOR_RATE_HZ}), bildet aus den letzten \emph{Schritten} ein Fenster
+        (Eingänge des Modells = Schritte $\times$ Kanäle, jeder Wert durch die typische Größe seines
+        Kanals geteilt) und schickt es alle halbe Fensterlänge durch das Modell. Mit \code{label}
+        trainiert jedes Fenster das Modell (Micro-Batches zu 5 Fenstern, SGD); ein Klassenwechsel
+        geht als Statuszeile ins Netz.
+  \item[Befehle] über den neuen Befehlskanal der Netzwerkschicht (UDP-Port 7012,
+        \code{edgeist_net_command()}, Antwort an den Absender): \code{info}, \code{watch on|off},
+        \code{label <k>|off}, \code{save}, \code{forget}, \code{record on|off}.
+  \item[Startmodell] \pfad{examples/sensors/model.hex}: MLP mit 200 Eingängen (25 Schritte
+        $\times$ 8 Kanäle), 16 versteckten Einheiten und 3 Klassen mit zufälligen Werksgewichten.
+        Was die Klassen bedeuten, bestimmt allein das Anlernen.
+\end{description}
+
+\textbf{Gemessen:} alle 8 Kanäle in 1,0\,ms gelesen, Abtastung genau 25,0\,Hz; flach liegend
+9,56\,m/s² fast nur auf z, Drehrate 0, Raumlicht 25,7\,lux, Nähe 1--3; ein Fenster durch das Modell in
+3,5\,ms. 8\,s Anlernen von Klasse~2: Verluste 1,500 / 1,259 / 1,097, die Vorhersage wechselte von
+Klasse~0 auf Klasse~2; nach \code{save} und Reset lud der Board Generation~1 und sagte sofort
+Klasse~2 voraus. Die Statuszeilen der Klassenwechsel kamen am Laptop an.
+
+\begin{hinweis}[Brownout bei voller Sendeleistung]
+Bei voller Sendeleistung (etwa 20\,dBm) zogen die Stromspitzen des Funks die Versorgung am
+USB-Anschluss des Laptops so weit herunter, dass der Brownout-Detektor den Chip beim ersten
+Anmeldeversuch zurücksetzte (\enquote{E BOD: Brownout detector was triggered}). Ein anderes Mal stürzte
+die Firmware gleich danach in ESP-IDFs Heap-Verwaltung ab, an einem Block mit verfälschter Größe.
+Auf 13\,dBm begrenzt (\code{board_wlan_max_tx_power_dbm()} in \pfad{network/network.c}) liefen
+14 Starts nacheinander ohne beides. Mit Akku am Board, kürzerem Kabel oder aktivem USB-Hub sollte
+mehr gehen. Jede ESP-IDF-Firmware nennt beim Start den Grund (\code{Board: ..., started after ...}).
+\end{hinweis}
+
+%===========================================================================================
+\section{Heltec WiFi Kit 8 (ESP8266, OLED als Statusanzeige)}\label{sec:board-heltec}
+
+\begin{merke}[Heltec WiFi Kit 8 auf einen Blick]
+HTIT-W8266 mit \textbf{ESP8266EX}: ein Xtensa-L106-Kern mit \textbf{160\,MHz}, \textbf{ohne FPU}
+(Gleitkomma in Software, die Grundrechenarten im ROM des Chips), \textbf{80~KiB Datenspeicher} für
+alles, 4~MiB Flash (Winbond W25Q32), WLAN 802.11\,b/g/n. Micro-USB an einem CP2104
+(\pfad{/dev/ttyUSB0}, Treiber \code{cp210x} im Kernel). \textbf{0,91''-OLED} mit 128\,$\times$\,32
+Pixeln (SSD1306 an I2C, SDA GPIO~4, SCL GPIO~5, Reset GPIO~16) als \textbf{Statusanzeige wie beim
+MCBSTM32F200}. Erstes Board ohne ESP-IDF: \textbf{ESP8266 RTOS SDK v3.4} mit GCC~8.4; Verzeichnis
+\pfad{boards/heltec-wifi-kit-8/}.
+\end{merke}
+
+\textbf{Einmal einrichten:} SDK und Compiler von Espressif (158,7 und 88,9~MB) nach \pfad{~/esp}
+entpacken; Python-Pakete braucht es keine eigenen, \pfad{tools/sdk.sh} nimmt die Python-Umgebung von
+ESP-IDF (pyelftools, pyparsing, esptool~5, das den ESP8266 noch flasht). Das \pfad{idf.py} des SDK
+bleibt außen vor: Es bricht ab, weil die Pakete neuer sind, als seine \pfad{requirements.txt} von
+2021 erlaubt, obwohl der Build mit ihnen läuft.
+
+\begin{lstlisting}[style=sh]
+cd ~/esp
+curl -LO https://github.com/espressif/ESP8266_RTOS_SDK/releases/download/v3.4/ESP8266_RTOS_SDK-v3.4.zip
+unzip -q ESP8266_RTOS_SDK-v3.4.zip && mv ESP8266_RTOS_SDK ESP8266_RTOS_SDK-v3.4
+curl -LO https://dl.espressif.com/dl/xtensa-lx106-elf-gcc8_4_0-esp-2020r3-linux-amd64.tar.gz
+mkdir xtensa-lx106-elf-gcc8_4_0-esp-2020r3
+tar xzf xtensa-lx106-elf-gcc8_4_0-esp-2020r3-linux-amd64.tar.gz -C xtensa-lx106-elf-gcc8_4_0-esp-2020r3
+\end{lstlisting}
+
+Das WLAN kommt wie bei den ESP32-Boards aus \pfad{boards/common/wlan_credentials.cmake}.
+
+\textbf{Bauen, flashen, Konsole:}
+
+\begin{lstlisting}[style=sh]
+boards/heltec-wifi-kit-8/tools/sdk.sh build
+boards/heltec-wifi-kit-8/tools/sdk.sh -p /dev/ttyUSB0 flash
+boards/heltec-wifi-kit-8/tools/console.py --reset --until "Network: address"
+\end{lstlisting}
+
+\pfad{sdk.sh} kennt \code{build}, \code{flash}, \code{size}, \code{erase-flash} und
+\code{fullclean} und nimmt \code{-D EDGEIST_BOARD_...} wie \pfad{idf.sh}. Die \pfad{sdkconfig}
+liegt im Build-Verzeichnis und behält ihre Werte: Nach einer Änderung von
+\pfad{sdkconfig.defaults} mit \code{fullclean build} bauen.
+
+\begin{lstlisting}
+Display: SSD1306 on SDA GPIO 4, SCL GPIO 5
+Board: HELTEC-WIFI-KIT-8, started after reset (pin or software)
+Heap: 31200 bytes free when the application starts, 11924 of them in data RAM
+Edgeist 2.1.0 on HELTEC-WIFI-KIT-8, node 0 of 1, training enabled, core clock 160000000 Hz
+Model: 4 layers, 228 bytes, trainable image 2000 bytes, 784 inputs, 10 outputs
+Inference before training: 1 of 5 correct, mean loss 2.303, 17974 us per sample (worst 20972 us)
+Checkpoint: generation 1 committed to slot A in 45 ms
+Stack of the application: 3080 of 6144 bytes used at most
+Network: address 192.168.178.101 on wlan0 (dhcp, wlan)
+\end{lstlisting}
+
+\textbf{Die Statusanzeige.} Vier Zeilen zu 25 Zeichen (X11-Schrift misc-fixed 5\,$\times$\,8 mit
+Latin-1, also mit Umlauten): oben invers \enquote{Edgeist} und die Adresse des Boards (ohne Netz
+\enquote{ohne Netz}), darunter die neuesten Statuszeilen des Netzes, lange Zeilen umbrochen und um
+zwei Leerzeichen eingerückt. Es sind dieselben Zeilen wie auf dem Display des MCB: vom Laptop
+(\code{net_status.py}), von anderen Boards (die Klassenwechsel der Sensor-Anwendung des CodeCell
+C6, der Fortschritt eines \code{train_compare}-Koordinators) und eigene (Adresse;
+\enquote{FEHLER: Anwendung gestoppt}). Die Adresse für die Kopfzeile meldet die Netzwerkschicht über
+\code{board_status_address()}, eine optionale Funktion in \pfad{edgeist_board.h}, die jedes Board
+ohne Display ignoriert. Die Hardware dahinter: \pfad{board/display.c} auf dem gemeinsamen Treiber
+\pfad{boards/common/drivers/ssd1306}; ein verkehrt herum eingebautes Panel dreht
+\code{OLED_ROTATE_180} in \pfad{board/board_pins.h}.
+
+\begin{xltabular}{\linewidth}{@{}P{2.6cm}P{3.3cm}L@{}}
+\toprule
+Was & Wo & Einstellung \\
+\midrule
+Takt, Laufzeit & \pfad{sdkconfig.defaults} & 160\,MHz, Flash im Dual-I/O mit 80\,MHz, 1-ms-Tick, SDK mit
+  \code{-Os}, Edgeist mit \code{-O2}; Watchdog 26\,s (die Idle-Task füttert ihn) \\
+Konsole & \pfad{sdkconfig.defaults} & UART0 über den CP2104 mit 115200 (der ROM-Lader sendet vorher mit
+  74880: Zeichensalat) \\
+Display & \pfad{board/display.c}, \pfad{board_pins.h} & SSD1306 an GPIO~4/5, Reset GPIO~16; antwortet
+  dort nichts, versucht es GPIO~14/12 \\
+Netz & \pfad{network/network.c} & WLAN-Station, volle Sendeleistung \\
+Speicher & \pfad{partitions.csv}, \pfad{main/CMakeLists.txt} & Anwendung 832~KiB, Checkpoints in
+  \code{edgeist} (128~KiB ab \code{0xE0000}, im ersten MiB, das der Cache abbildet); Arena 18~KiB,
+  Stack der Anwendung 6~KiB, Standardmodell aus \pfad{examples/mnist_tiny} \\
+Edgeist-Treiber & \pfad{edgeist/board_platform.hpp} & \pfad{platform/esp8266}: Zykluszähler CCOUNT,
+  Checkpoint-Flash über \code{spi_flash} \\
+\bottomrule
+\end{xltabular}
+
+\textbf{Der Datenspeicher entscheidet.} Von den 96~KiB Datenspeicher bleiben für den Heap, was
+Firmware und SDK statisch nicht belegen; ein Teil des Befehlsspeichers dient als Heap, der nur
+32-Bit-Zugriffe kennt. Paketpuffer und Stacks kommen aus dem Datenspeicher, und was dort übrig
+bleibt, entscheidet, ob TCP läuft. Deshalb rechnet die Standardanwendung das kleine MNIST-Modell aus
+\pfad{examples/mnist_tiny} (\code{AdaptiveAvgPool2d(7)}, \code{Linear(49, 10)}: 2~KB Parameter statt
+31~KB, dieselben Proben), und das TCP-Fenster hat zwei Segmente. Die Firmware nennt beim Start, wie
+viel Heap frei ist und wie viel davon Datenspeicher.
+
+\textbf{Gemessen} (20.11.2026, der Laptop am Ethernet des Routers, das Board in seinem WLAN):
+\begin{itemize}
+  \item \textbf{Allein:} Inferenz 18\,ms, Training 22\,ms je Probe (über drei Resets gleich; ein
+        anderer Build desselben Codes brauchte 4,2 und 6,5\,ms, vermutlich wegen der Lage des Codes im
+        16-KiB-Befehls-Cache), Commit 44\,ms; Checkpoints über Resets (Slot A, dann B); Arena 18\,112
+        von 18\,432~Byte, Stack 3\,080 von 6\,144~Byte.
+  \item \textbf{WLAN:} DHCP (192.168.178.101), Meldung (\code{link=wlan rssi=-33} bis \code{-50}),
+        Ping, UDP-Echo 100 von 100 bei 21--67\,ms, TCP-Echo 256~KiB mit 165~KiB/s.
+  \item \textbf{Statusanzeige:} Zeilen vom Laptop (mit Umlauten) und vom CodeCell C6 (seine
+        Klassenwechsel) angezeigt, die Adresse in der Kopfzeile; am Display abgelesen.
+  \item \textbf{Cluster mit dem PC, Heltec als Worker:} das sechsschichtige Modell von
+        \code{examples/mnist_tiny/make_model.py --hidden 16}, Knoten~0 und~2 auf dem PC, Knoten~1 auf
+        dem Heltec mit den Schichten [3,\,5) über WLAN: 5~Epochen in 0,5--0,7\,s, Checkpoint auf
+        allen drei Knoten, Ausgaben, Verluste und Parameter (3\,880~Byte) \textbf{identisch} zum PC
+        allein.
+  \item \textbf{Erneut am 22.11.2026}, mit der gemeinsamen Netzwerkschicht (\pfad{network/sockets})
+        und dem Stream-Code: gleicher Start (11\,900~Byte freier Datenspeicher), Meldung, UDP-Echo,
+        TCP-Echo bis 1~MB und Statuszeilen mit Umlauten wie zuvor, kein Neustart. Der Dienst-Task
+        brauchte höchstens 2\,656 seiner 3\,584~Byte Stack (für die Messung kurz eingebaut); ein
+        Überlauf hielte das Board an, denn das Stack-Ende hat einen Hardware-Watchpoint.
+\end{itemize}
+
+Nicht möglich ist der Heltec als \textbf{Koordinator} eines MNIST-Modells: Der Koordinator hält die
+784 Eingabewerte zusätzlich in seinen Frame-Puffern (etwa 6,5~KB mehr, als seine Laufzeit braucht),
+dann bleibt für TCP zu wenig Datenspeicher.
+
+\begin{hinweis}[Was das SDK von Edgeist verlangte]
+\begin{itemize}
+  \item \textbf{GCC 8.4} kennt weder Concepts noch \code{std::bit_cast}: \code{Span} schränkt seine
+        Konstruktoren jetzt per SFINAE ein, \pfad{model_format.cpp} erkennt optionale Felder mit
+        Traits, \pfad{float_bits.hpp} ersetzt \code{std::bit_cast} und \code{std::endian}. Die
+        Bibliotheken werden als \code{gnu++2a} übersetzt.
+  \item \textbf{Ohne thread-sichere Statics:} libstdc++ schützt die erste Benutzung einer lokalen
+        \code{static}-Variable mit einem Mutex, den es über \code{pthread_once()} anlegt, und das
+        \code{pthread_once()} des SDK ruft seine Routine nie auf: Die Firmware brach sofort ab.
+        Edgeist wird auf dem ESP8266 mit \code{-fno-threadsafe-statics} gebaut.
+  \item \textbf{\code{poll()}} deklariert die C-Bibliothek des SDK, hat es aber nicht;
+        \pfad{boards/common/network/esp8266/edgeist_poll.c} baut es auf \code{select()}.
+  \item \textbf{Speicher:} Mit 20~KiB Arena, 12~KiB Stack und dem Vier-Segment-Fenster des SDK
+        blieben 2,2~KB Datenspeicher; ein TCP-Echo mit mehr als zwei Segmenten unterwegs blieb dann
+        für immer stehen (\code{send()} brachte bis zum Timeout kein Byte unter). Mit kleineren
+        Stacks und Fenstern bleiben 11,9~KB, und alles läuft.
+  \item \textbf{Der Event-Task des SDK} hatte 2~KiB Stack, zu wenig für die WLAN-Handler: 3,5~KiB in
+        \pfad{sdkconfig.defaults}.
+\end{itemize}
+\end{hinweis}
+
+\textbf{Werks-Firmware:} vor dem ersten Flashen ausgelesen nach
+\pfad{build/heltec-wifi-kit-8-factory-flash.bin} (4~MiB, nicht in den Quellen); zurück mit
+\code{python -m esptool -p /dev/ttyUSB0 write-flash 0 build/heltec-wifi-kit-8-factory-flash.bin}
+(die Python-Umgebung von ESP-IDF).
+
+%===========================================================================================
+\section{Wemos LOLIN32 (ESP32)}\label{sec:board-lolin32}
+
+\begin{merke}[LOLIN32 auf einen Blick]
+ESP32-D0WDQ6 der frühen \textbf{Revision v1.0}: zwei Xtensa-LX6-Kerne mit \textbf{240\,MHz} und FPU,
+520~KiB SRAM, in einem ESP32-WROOM-32 mit \textbf{4~MiB Flash}. Micro-USB an einem CP2104
+(\pfad{/dev/ttyUSB0}, Treiber \code{cp210x} im Kernel), \textbf{eine blaue LED} an GPIO~5 (leuchtet
+bei LOW), Ladeschaltung für einen LiPo-Akku (die Akkuspannung liegt an keinem Pin). Drittes
+ESP-IDF-Board, aufgebaut wie der Thing Plus; Verzeichnis \pfad{boards/wemos-lolin32/}.
+\end{merke}
+
+\textbf{Einrichten, bauen, flashen, Konsole} wie beim Thing Plus (Abschnitt~\ref{sec:board-esp32}):
+
+\begin{lstlisting}[style=sh]
+boards/wemos-lolin32/tools/idf.sh build
+boards/wemos-lolin32/tools/idf.sh -p /dev/ttyUSB0 flash
+boards/wemos-lolin32/tools/console.py --reset --until "Network: address"
+\end{lstlisting}
+
+\begin{lstlisting}
+Board: WEMOS-LOLIN32, started after watchdog
+Heap: 79268 bytes free when the application starts
+Edgeist 2.1.0 on WEMOS-LOLIN32, node 0 of 1, training enabled, core clock 240000000 Hz
+Inference before training: 5 of 5 correct, mean loss 2.283, 1561 us per sample (worst 1863 us)
+Training epoch 1 of 3: mean loss 2.283, 5604 us per sample
+Checkpoint: generation 3 committed to slot A in 367 ms
+Network: address 192.168.178.102 on wlan0 (dhcp, wlan)
+\end{lstlisting}
+
+\textbf{Die LED} zeigt den wichtigsten Zustand als Muster: schnelles Blinken (4\,Hz), wenn die
+Anwendung mit einem Fehler stoppte, langsames Blinken (1\,Hz) ohne Netz, Dauerlicht, wenn der Lauf
+fertig ist oder ein Worker eine Sitzung bedient, sonst dunkel. \textbf{Jeder Reset startet zweimal:}
+Nach einem Reset über die EN-Leitung (Taster, Konsole, esptool) liest der ROM-Lader dieses Boards den
+Flash beim ersten Mal nicht (\code{flash read err, 1000}); sein RTC-Watchdog startet den Chip nach
+etwa einer Sekunde neu, dann bootet er. Deshalb meldet die Firmware \code{started after watchdog}.
+Das Board tat das schon mit seiner Arduino-Firmware, bei 40 und 80\,MHz und mit dem Reset von
+esptool: eine Eigenheit dieses Boards, bevor irgendein Code der Firmware läuft.
+
+\textbf{Schnellere Kernel auf Xtensa.} ESP-IDF übersetzt mit \code{-fno-builtin-memcpy}: Die
+Vier-Byte-Kopie, mit der die Kernel jeden Gleitkommawert laden und speichern, war ein
+Funktionsaufruf. Jetzt kopieren sie mit \code{__builtin_memcpy}, das der Compiler trotzdem inline
+erweitert, und auf Xtensa lädt der Codec einen ausgerichteten Wert mit einem einzigen Wortzugriff
+(\pfad{runtime/src/layers/typed_access.hpp}). Die Ergebnisse sind dieselben Bits; die Host-Tests
+prüfen den Pfad in einer zweiten Laufzeit mit \code{EDGEIST_ALIGNED_FLOAT_ACCESS=1}.
+
+\begin{xltabular}{\linewidth}{@{}P{5.4cm}P{2.4cm}L@{}}
+\toprule
+MNIST, \code{Linear(784, 10)}, je Probe & vorher & nachher \\
+\midrule
+Inferenz & 4,21\,ms & 1,56\,ms \\
+Training & 11,3\,ms & 5,6\,ms \\
+\bottomrule
+\end{xltabular}
+
+\textbf{Gemessen} (20.11.2026, der Laptop am Ethernet des Routers, das Board in seinem WLAN):
+\begin{itemize}
+  \item \textbf{Allein:} Verluste 2,303 / 2,299 / 2,296, 1 und danach 5 von 5 richtig, Commit 0,21 bis
+        0,37\,s, Checkpoints über Resets (Slot A, dann B); Arena 47\,120 von 65\,536~Byte.
+  \item \textbf{WLAN:} DHCP (192.168.178.102), Meldung (\code{link=wlan rssi=-49}), Ping 1,5--78\,ms
+        (in den ersten Sekunden nach dem Start bis 1\,s), UDP-Echo 100 von 100 bei 9,4\,ms, TCP-Echo
+        256~KiB mit 181~KiB/s, Statuszeilen vom Laptop.
+  \item \textbf{Cluster mit dem PC, LOLIN32 als Worker:} MLP 784--32--10, Knoten~1 mit den Schichten
+        [1,\,3); Ausgaben, Verluste und Parameter (101\,800~Byte) \textbf{identisch} zum PC allein,
+        mit dem neuen Zugriff.
+  \item \textbf{Cluster mit dem PC, LOLIN32 als Koordinator:} Verluste 2,303 / 2,299 / 2,296 und
+        2,293, 1 und danach 5 von 5 richtig, wie der PC allein; Checkpoint auf beiden Knoten in
+        0,67\,s.
+\end{itemize}
+
+\textbf{Werks-Firmware:} vor dem ersten Flashen ausgelesen nach
+\pfad{build/wemos-lolin32-factory-flash.bin} (ein Arduino-Sketch und Reste von Espressifs
+AT-Firmware); zurück mit \code{python -m esptool -p /dev/ttyUSB0 write-flash 0 build/wemos-lolin32-factory-flash.bin}.
+
+%===========================================================================================
+\section{D1 Mini ESP32 (ESP32, zwei Kerne)}\label{sec:board-d1mini}
+
+\begin{merke}[D1 Mini ESP32 auf einen Blick]
+ESP32-D0WDQ6 der \textbf{Revision v1.0} wie beim LOLIN32: zwei Xtensa-LX6-Kerne mit \textbf{240\,MHz}
+und FPU, 520~KiB SRAM, in einem ESP32-WROOM-32 mit \textbf{4~MiB Flash} (Zbit, ID \code{5e 4016}) auf
+einer Platine in der Größe eines Wemos D1 Mini. Micro-USB an einem CP2104 (\pfad{/dev/ttyUSB0}),
+\textbf{eine blaue LED} an GPIO~2 (leuchtet bei HIGH). Viertes ESP-IDF-Board, aufgebaut wie der
+LOLIN32; Verzeichnis \pfad{boards/d1-mini-esp32/}. Mit ihm kamen zwei Erweiterungen, die jetzt jedes
+ESP32-Board hat: Die Kernel rechnen auf \textbf{beiden Kernen}, und Eingabe und Optimierer prüfen
+ihren Tensor nicht mehr für jedes Element.
+\end{merke}
+
+\textbf{Einrichten, bauen, flashen, Konsole} wie beim Thing Plus (Abschnitt~\ref{sec:board-esp32}):
+
+\begin{lstlisting}[style=sh]
+boards/d1-mini-esp32/tools/idf.sh build
+boards/d1-mini-esp32/tools/idf.sh -p /dev/ttyUSB0 flash
+boards/d1-mini-esp32/tools/console.py --reset --until "Network: address"
+\end{lstlisting}
+
+\begin{lstlisting}
+Board: D1-MINI-ESP32, started after power-on
+Heap: 79580 bytes free when the application starts
+Kernels: on 2 cores
+Edgeist 2.1.0 on D1-MINI-ESP32, node 0 of 1, training enabled, core clock 240000000 Hz
+Inference before training: 1 of 5 correct, mean loss 2.303, 698 us per sample (worst 1143 us)
+Training epoch 1 of 3: mean loss 2.303, 2001 us per sample
+Checkpoint: generation 1 committed to slot A in 322 ms
+Network: address 192.168.178.112 on wlan0 (dhcp, wlan)
+\end{lstlisting}
+
+\code{Kernels: on 2 cores} heißt: Die Hilfstask der Kernel läuft auf dem ersten Kern.
+\code{-D EDGEIST_BOARD_KERNEL_CORES=1} beim Konfigurieren lässt sie weg (\code{Kernels: on 1 core}).
+\textbf{Die LED} zeigt dieselben Muster wie beim LOLIN32: schnelles Blinken bei einem Fehler, langsames
+Blinken ohne Netz, Dauerlicht, wenn der Lauf fertig ist. Anders als der LOLIN32 startet das Board nach
+jedem Reset sofort.
+
+\textbf{Zwei Kerne.} Die Firmware lässt die Anwendung auf dem zweiten Kern rechnen; auf dem ersten
+laufen WLAN-Treiber und Netz, die meist auf Pakete warten. Eine Hilfstask auf dem ersten Kern
+(\pfad{platform/esp32/second_core.hpp}, Priorität unter jeder Netz-Task) teilt sich mit der Anwendung
+die Schleifen der Kernel: \code{parallel_for()} (\pfad{runtime/include/edgeist/runtime/parallel.hpp})
+gibt die Zeilen der Matrixkernel (Linear, LSTM, GRU, vorwärts und rückwärts), die Ausgangskanäle des
+Conv2d-Vorwärtspasses und die Parameter des Optimiererschritts in Stücken an beide Kerne. Jede Zeile,
+jeden Kanal und jeden Parameter rechnet ein Kern in der Reihenfolge der Schleife: Die Ergebnisse sind
+auf einem und auf zwei Kernen dieselben Bits. Der Rückwärtspass von Conv2d bleibt auf einem Kern, weil
+die Eingangsgradienten aller Ausgangskanäle in dieselben Elemente laufen.
+
+\textbf{Keine Prüfung je Element.} Die Eingabe eines Modells (\code{encode_float_span()}) und der
+Optimiererschritt der Laufzeit gingen für jedes Element durch \code{write_typed_value()} bzw.
+\code{read_typed_value()}, die jedes Mal den ganzen Tensor prüften. Auf dem ESP32 kostete das mehr als
+das Matrixprodukt der Schicht. Jetzt prüfen sie einmal und schreiben dann dieselben Bytes; das hat
+jedes Board.
+
+\begin{xltabular}{\linewidth}{@{}P{5.0cm}P{2.3cm}P{2.3cm}L@{}}
+\toprule
+MNIST, \code{Linear(784, 10)}, je Probe & vorher & ein Kern & zwei Kerne \\
+\midrule
+Inferenz & 1,53\,ms & 0,98\,ms & 0,70\,ms \\
+Training & 5,5\,ms & 2,94\,ms & 2,0\,ms \\
+kleines CNN (\code{make_model.py --conv}), Inferenz & & 10,8\,ms & 6,4\,ms \\
+kleines CNN, Training & & 27,2\,ms & 22,7\,ms \\
+\bottomrule
+\end{xltabular}
+
+Das Matrixprodukt allein (\code{matvec} 10\,$\times$\,784) braucht auf einem Kern 694\us, auf
+zweien 362\us; die Übergabe an die Hilfstask und zurück kostet etwa 5\,500 Takte (23\us).
+Deshalb teilt die Firmware erst Schleifen ab 2\,048 Multiplikationen, in Stücken zu 256.
+
+\textbf{Gemessen} (20.11.2026, der Laptop am Ethernet des Routers, das Board in seinem WLAN):
+\begin{itemize}
+  \item \textbf{Allein, ein und zwei Kerne:} Verluste 2,303 / 2,299 / 2,296 und 2,293, 1 und danach 5
+        von 5 richtig, in beiden Fällen gleich; Commit 0,31 bis 0,35\,s; Arena 47\,120 von 65\,536~Byte.
+  \item \textbf{WLAN:} DHCP (192.168.178.112), Meldung (\code{link=wlan rssi=-69}), Ping 20 von 20,
+        UDP-Echo 100 von 100 bei 4,1\,ms, TCP-Echo 256~KiB mit 282~KiB/s, Statuszeilen vom Laptop.
+  \item \textbf{Cluster mit dem PC, D1 Mini als Worker, Kernel auf zwei Kernen:} MLP 784--32--10,
+        Knoten~1 mit den Schichten [1,\,3); Ausgaben, Verluste und Parameter (101\,800~Byte)
+        \textbf{identisch} zum PC allein.
+  \item \textbf{Cluster mit dem PC, D1 Mini als Koordinator:} Verluste wie der PC allein; Checkpoint
+        auf beiden Knoten in 1,6 bis 3,0\,s. Einer von sechs Läufen brach beim Commit mit
+        \code{Timeout} ab (Abschnitt~\ref{sec:fehler-d1mini}).
+\end{itemize}
+
+\textbf{Werks-Firmware:} Espressifs AT-Firmware 1.1.2, vor dem ersten Flashen ausgelesen nach
+\pfad{build/d1-mini-esp32-factory-flash.bin}; zurück mit
+\code{python -m esptool -p /dev/ttyUSB0 write-flash 0 build/d1-mini-esp32-factory-flash.bin}.
+
+%===========================================================================================
+\section{Raspberry Pi Zero W (Linux, Kamera)}\label{sec:board-rpi0w}
+
+\begin{merke}[Raspberry Pi Zero W auf einen Blick]
+BCM2835 mit \textbf{einem ARM1176JZF-S-Kern} bei \textbf{1\,GHz} (ARMv6, VFPv2, kein NEON), 512~MiB
+SDRAM (426~MiB für Linux), WLAN 2,4\,GHz, CSI-Anschluss mit einer \textbf{Kamera OV5647} (Camera
+Module~v1), Micro-SD-Karte. Das erste \textbf{Linux-Board}: Die Firmware ist ein Programm von
+Raspberry Pi OS Lite (32~Bit, Trixie), mit derselben Anwendung, denselben Netzwerkdiensten und
+demselben Cluster-Transport wie auf den Mikrocontrollern; Verzeichnis
+\pfad{boards/raspberry-pi-zero-w/}. Mit ihm kamen eine Linux-Plattform für jedes Linux-Board, die
+Kamera als Datenquelle mit torchvisions MobileNets (ohne PyTorch eingelesen) und schnellere 1x1- und
+depthwise-Faltungen mit denselben Bits.
+\end{merke}
+
+\textbf{Die SD-Karte.} \pfad{tools/sd_image.py} bereitet eine Kopie von Raspberry Pi OS Lite vor, deren
+erster Start Benutzer, WLAN und SSH einrichtet (cloud-init): den Benutzer \code{Edgeist} mit dem
+Passwort, nach dem das Skript fragt (im Image nur als SHA-512-Hash), sudo ohne Passwort wie beim
+ersten Benutzer von Raspberry Pi OS, den Schlüssel \pfad{~/.ssh/edgeist_pi_ed25519}, das WLAN aus
+\pfad{boards/common/wlan_credentials.cmake} und den Hostnamen \code{edgeist-pi0w}. Schreiben muss man
+die Karte selbst (sudo):
+
+\begin{lstlisting}[style=sh]
+python3 boards/raspberry-pi-zero-w/tools/sd_image.py --image 2026-10-06-raspios-trixie-armhf-lite.img.xz --out edgeist-pi0w.img
+sudo dd if=edgeist-pi0w.img of=/dev/mmcblk0 bs=4M conv=fsync status=progress
+boards/raspberry-pi-zero-w/tools/setup_pi.sh      # einmalig: LED-Regel, ~/edgeist
+\end{lstlisting}
+
+Der erste Start dauert etwa 5~Minuten; danach antwortet der Pi als \code{edgeist-pi0w.local}.
+
+\textbf{Bauen und starten.} Gebaut wird auf dem PC mit clang und lld und den Bibliotheken des Boards
+als Sysroot (\pfad{tools/sysroot.sh} kopiert sie vom Board oder aus dem Image); \pfad{pi.sh} kopiert
+die Firmware nach \pfad{~/edgeist} und startet sie, auf Wunsch als systemd-Dienst:
+
+\begin{lstlisting}[style=sh]
+cmake --preset raspberry-pi-zero-w-release && cmake --build --preset raspberry-pi-zero-w-release
+boards/raspberry-pi-zero-w/tools/pi.sh run                  # Strg-C beendet sie
+boards/raspberry-pi-zero-w/tools/pi.sh service install      # Start beim Booten
+ctest --preset raspberry-pi-zero-w-release                  # die Tests laufen auf dem Pi
+\end{lstlisting}
+
+\begin{lstlisting}
+Storage: /home/Edgeist/.local/state/edgeist/raspberry-pi-zero-w-checkpoints.bin made, 16777216 bytes (erased)
+Edgeist 2.1.0 on RPI-ZERO-W, node 0 of 1, training enabled, core clock 1000000000 Hz
+Inference after training: 5 of 5 correct, mean loss 2.293, 338 us per sample (worst 431 us)
+Network: address 192.168.178.30 on wlan0 (dhcp, wlan)
+Checkpoint: generation 1 committed to slot A in 64 ms
+\end{lstlisting}
+
+\textbf{Was ein Betriebssystem anders macht.} Statt eines Flash-Bereichs liegen die Checkpoints in einer
+Datei (16~MiB, beim ersten Start mit 0xFF angelegt), die das Board nur lesend einblendet; der Treiber
+\pfad{platform/linux} findet sie hinter der Einblendung und schreibt jede Löschung und jede
+Programmierung mit \code{fdatasync} auf die Karte. Adresse und WLAN gehören dem System
+(NetworkManager); die Netzwerkschicht \pfad{boards/common/network/linux} liest nur Schnittstellen,
+Verbindung, Adresse und Signalstärke und betreibt dieselben Dienste wie die ESP32-Boards
+(\pfad{network/sockets}) in einem eigenen Thread. Das Echo auf Port~7 braucht unter Linux das Recht
+\code{CAP_NET_BIND_SERVICE}, das \code{pi.sh deploy} der Firmware gibt. Die grüne ACT-LED zeigt die
+Muster der ESP32-Boards, sobald die udev-Regel von \pfad{setup_pi.sh} der Gruppe \code{gpio} das
+Schreiben erlaubt.
+
+\textbf{Die Kamera.} Die Kamera-Anwendung (\code{EDGEIST_BOARD_APP=camera},
+\pfad{examples/camera/README.md}) holt Bilder von \code{rpicam-vid} (384\,$\times$\,288, YUV~4:2:0 im
+Farbraum sYCC), schneidet die Mitte im Seitenverhältnis des Modells aus, skaliert sie auf
+224\,$\times$\,224 und klassifiziert das jeweils neueste Bild; über das Netz kommen dieselben Befehle
+wie bei der Sensor-Anwendung (\code{info}, \code{watch}, \code{label <k>}, \code{save}, \code{forget})
+und \code{snapshot}. Trainiert wird nur die letzte Schicht. Die Modelle schreibt
+\pfad{examples/camera/make_models.py} aus torchvisions Gewichtsdateien, ohne PyTorch.
+
+\textbf{Die Bilder im Netz.} Jedes klassifizierte Bild, so wie das Modell es sah, geht an die
+Programme, die sich mit dem Stream der Kamera verbinden: TCP-Port~7013
+(\code{EDGEIST_BOARD_STREAM_PORT}), bis zu vier zugleich. Wer sich verbindet, bekommt sofort das
+neueste Bild und dann jedes neue; ein Empfänger, der langsam liest, überspringt Bilder und hält
+weder die anderen noch das Board auf. Ein Broadcast an alle wäre nur per UDP möglich und belastete
+im WLAN jedes Gerät mit über 100 Paketen je Bild, ohne Quittung; deshalb TCP für jeden, der fragt.
+Die Adressmeldung nennt den Stream (\code{stream=camera:7013}), so findet
+\pfad{boards/common/tools/camera_stream.py} das Board ohne Adresse. Jedes Bild ist eine Zeile JSON
+(Bildnummer, Größe, die drei besten Klassen, die angelernte Klasse) und danach die Pixel
+(224\,$\times$\,224\,$\times$\,3~Byte, RGB):
+
+\begin{lstlisting}[style=sh]
+python3 boards/common/tools/camera_stream.py                  # findet das Board, Bilder als PNG
+python3 boards/common/tools/camera_stream.py --show           # das neueste Bild in einem Fenster
+python3 boards/common/tools/camera_stream.py edgeist-pi0w.local --count 5 --out build/camera-frames
+\end{lstlisting}
+
+\begin{lstlisting}
+RPI-ZERO-W at 192.168.178.30: camera stream on TCP port 7013
+frame 73: wing 0.260, flagpole 0.243, beacon 0.062 (1417 ms) -> build/camera-frames/frame-000073.png
+frame 80: wing 0.174, flagpole 0.143, spotlight 0.126 (1464 ms) -> build/camera-frames/frame-000080.png
+\end{lstlisting}
+
+\textbf{In VLC ansehen.} \pfad{boards/common/tools/camera_vlc.py} macht aus dem Stream ein Video: jedes
+Bild doppelt so groß, darunter die drei besten Klassen mit Balken für ihre Wahrscheinlichkeit und die
+Bildnummer, als MJPEG über HTTP (Pillow am PC). VLC spielt es ab, ein Browser zeigt es auch; das Video
+läuft mit vier Bildern je Sekunde weiter, auch wenn der Pi nur alle 1,45\,s klassifiziert, und die
+Brücke verbindet sich neu, wenn die Firmware neu startet:
+
+\begin{lstlisting}[style=sh]
+python3 boards/common/tools/camera_vlc.py --pi --vlc      # Kamera-Anwendung, Video und VLC in einem
+python3 boards/common/tools/camera_vlc.py                 # wenn die Kamera-Anwendung schon läuft,
+vlc http://localhost:8090/camera.mjpg                      # dann dies, oder: Medien > Netzwerkstream öffnen
+\end{lstlisting}
+
+Mit \code{--pi} startet das Skript die Kamera-Anwendung selbst auf dem Pi (aus
+\pfad{build/raspberry-pi-zero-w-camera} in \pfad{~/edgeist-camera}, mit eigener Checkpoint-Datei) und
+beendet sie wieder, wenn VLC geschlossen wird. Das Video steht sofort: Bis die Kamera da ist, zeigt
+VLC ein Bild, worauf die Brücke wartet, statt \enquote{unable to open the MRL}; auch eine Adresse mit
+Tippfehler hinter \code{/camera.mjpg} liefert das Video.
+
+\begin{xltabular}{\linewidth}{@{}P{5.6cm}P{2.4cm}P{2.6cm}L@{}}
+\toprule
+Modell, je Bild & PC & Pi Zero W & bitgleich \\
+\midrule
+MobileNetV2, float32 & 163\,ms & 7\,599\,ms & 15 von 15 \\
+MobileNetV3-Small, float32 & 32\,ms & 1\,316\,ms & 15 von 15 \\
+MobileNetV2, float16 & 794\,ms & 12\,721\,ms & 15 von 15 \\
+MobileNetV3-Small, float16 & 132\,ms & 2\,441\,ms & 15 von 15 \\
+MobileNetV2, int8 & 227\,ms & 5\,976\,ms & 15 von 15 \\
+\bottomrule
+\end{xltabular}
+
+\textbf{Schnellere Faltungen.} 92\,\% der Zeit von MobileNetV2 lagen in den 1x1-Faltungen. Jetzt bildet
+die 1x1-Faltung acht benachbarte Elemente einer Zeile und zwei Ausgangskanäle zugleich, die
+depthwise-Faltung acht innere Elemente; jedes Element behält seine Summationsreihenfolge, die Bits
+bleiben gleich. Dazu übersetzt die Toolchain mit \code{-munaligned-access}: clang setzte für ARMv6 jede
+Gleitkommazahl eines Parameterblocks aus vier Byte-Ladebefehlen zusammen. MobileNetV2 braucht auf dem
+Pi damit 7,6\,s statt 21,6\,s, MobileNetV3-Small 1,3\,s statt 2,9\,s.
+
+\textbf{Gemessen} (21.11.2026, der Laptop am Ethernet des Routers, der Pi in seinem WLAN):
+\begin{itemize}
+  \item \textbf{WLAN:} DHCP (192.168.178.30), $-29$ bis $-33$\,dBm, Meldung, UDP-Echo 100 von 100 bei
+        4,3\,ms, TCP-Echo 256~KiB mit 890~KiB/s, Statuszeilen vom Laptop.
+  \item \textbf{Standardanwendung:} Inferenz MNIST 0,31\,ms (die ersten Proben bis 11\,ms, bis der
+        Takt oben ist), Training 2 bis 4\,ms, Commit 52 bis 64\,ms.
+  \item \textbf{Kamera:} Auf die Decke mit einem Strahler gerichtet: MobileNetV2 \code{spotlight 0.225},
+        MobileNetV3-Small \code{flagpole 0.075, spotlight 0.056}; dasselbe Bild auf PC und Pi
+        bitgleich. Eine Klassifikation alle 1,43\,s mit MobileNetV3-Small.
+  \item \textbf{Tests:} \code{ctest --preset raspberry-pi-zero-w-release}: alle 62 ohne Fehler in
+        36~Minuten auf dem Pi, 61 bestanden; der Vergleich mit Version 2.0.0 meldet sich als
+        übersprungen, weil das Datenmodell des Pi (32-Bit-\code{size_t}, Ausrichtung 8) nicht das
+        seiner Aufzeichnung ist. Seine Gleitkomma-Ergebnisse sind dieselben Bits wie auf x86-64.
+  \item \textbf{Cluster:} Knoten~2 von 3 mit dem PC und dem D1 Mini (\pfad{distribute_model.py}),
+        MLP 784-32-10, hier die Schichten [2, 4): 10 Epochen über WLAN, Checkpoint auf allen drei,
+        Ergebnisse gleich denen eines Prozesses auf dem PC; Arena-Spitze 2\,492~Byte.
+  \item \textbf{Bilder im Netz:} \pfad{camera_stream.py} fand den Pi über seine Adressmeldung und
+        bekam nach jeder Klassifikation ein Bild (150\,528~Byte, alle 1,45\,s). Zwei Empfänger und ein
+        dritter, der gar nicht las: Beide bekamen jede von 8 Klassifikationen im gewohnten Takt. Drei
+        Empfänger, mitten im Bild beendet, ließen die Firmware weiterlaufen. Mit Stream dauerte eine
+        Klassifikation 1,44 bis 1,45\,s statt 1,43\,s.
+  \item \textbf{Anlernen:} MobileNetV3-Small mit neuem Klassifikator für 3 Klassen (12\,300~Byte
+        trainierbar): Verlust 1,099, 0,601, 0,383 nach drei Mikrobatches zu 5 Bildern; Checkpoint in
+        19\,ms; nach einem Neustart geladen.
+\end{itemize}
+
+%===========================================================================================
+\section{PSOC Edge E84 AI Kit (Cortex-M55, WLAN, Sensoren)}\label{sec:board-psoc}
+
+\begin{merke}[PSOC Edge E84 AI Kit auf einen Blick]
+Infineon PSE846GPS2DBZC4A mit einem \textbf{Cortex-M55} (Helium, \textbf{400\,MHz}; die NPU Ethos-U55
+wird nicht benutzt) und einem \textbf{Cortex-M33} (200\,MHz, TrustZone), 5~MiB SoCMEM, 16~MiB
+HyperRAM, 64~MiB QSPI-NOR-Flash, WLAN-Modul Murata~2FY (CYW55513), KitProg3 mit USB-UART und die
+Sensoren des Kits:
+Bewegung, Magnetfeld, Luftdruck, Feuchte, zwei digitale und zwei analoge Mikrofone, 60-GHz-Radar.
+Verzeichnis \pfad{boards/psoc-edge-e84-ai/}. Edgeist läuft \textbf{nicht-sicher auf dem Cortex-M55},
+aus dem SoCMEM und auf FreeRTOS; ein eigener \textbf{Starter} (\pfad{starter/}, sicher, auf dem
+Cortex-M33) stellt Takte und Schutz ein und startet den Cortex-M55. Alles von Hand, ohne
+ModusToolbox-Konfigurator.
+\end{merke}
+
+\textbf{Bauen und flashen.} Geflasht wird über die USB-C-Buchse des KitProg3 (nicht die des Chips)
+mit OpenOCD aus Infineons ModusToolbox Programming Tools; die Konsole ist der UART des KitProg3
+(\pfad{/dev/ttyACM0}, 115200~Baud). Den Starter muss man nur flashen, wenn er sich geändert hat:
+
+\begin{lstlisting}[style=sh]
+cmake --preset psoc-edge-e84-ai-release && cmake --build --preset psoc-edge-e84-ai-release
+B=build/psoc-edge-e84-ai-release/boards/psoc-edge-e84-ai
+boards/psoc-edge-e84-ai/tools/flash.sh $B/starter/edgeist-psoc-edge-starter.hex $B/edgeist-psoc-edge-e84-ai.hex
+\end{lstlisting}
+
+\begin{lstlisting}
+Edgeist starter 2.1.0 on KIT_PSE84_AI: Cortex-M33 200 MHz, Cortex-M55 400 MHz, peripherals 100 MHz (24 MHz oscillator)
+Edgeist 2.1.0 on KIT_PSE84_AI, node 0 of 1, training enabled, core clock 400000000 Hz
+Inference after training: 5 of 5 correct, mean loss 1.941, 321 us per sample (worst 370 us)
+Checkpoint: generation 40 committed to slot B in 1096 ms
+WLAN: joined "<SSID>" in 228 ms, channel 6
+Network: address 192.168.178.114 (dhcp)
+\end{lstlisting}
+
+\textbf{WLAN.} Das Netz kommt aus \pfad{boards/common/wlan_credentials.cmake}. Der WPA2-Schlüssel wird
+beim Bauen berechnet. Als Land ist GERMANY eingestellt (EU-Regeln wie in Österreich), weil der
+CLM-Blob des Moduls Österreich nicht kennt. Nach einem Reset scheitert der erste Verbindungsversuch
+meist: Der Router hält die alte, geschützte Verbindung des Boards noch fest. Der zweite Versuch kommt
+sofort und gelingt, etwa 10\,s nach dem Reset ist das Board im Netz.
+
+\textbf{Sensoren als Datenquelle.} Mit \code{-DEDGEIST_BOARD_APP=sensors} liefert das Board 16 Kanäle
+mit 25\,Hz an die Sensor-Anwendung (Abschnitt Sensoren in \pfad{examples/sensors/README.md}):
+Beschleunigung und Drehrate (BMI270), Magnetfeld (BMM350), Luftdruck (DPS368), Temperatur und
+Feuchte (SHT4x), den Pegel beider PDM-Mikrofone und vom Radar die Entfernung des stärksten Echos und
+die Bewegung davor. Das Standardmodell dafür liegt in \pfad{examples/sensors/psoc_edge_e84_ai}.
+
+\begin{lstlisting}[style=sh]
+cmake --preset psoc-edge-e84-ai-release -B build/psoc-edge-e84-ai-sensors -DEDGEIST_BOARD_APP=sensors && cmake --build build/psoc-edge-e84-ai-sensors
+python3 boards/common/tools/sensor_teach.py 192.168.178.114 label 2 --time 10   # Klasse 2 lernen
+python3 boards/common/tools/sensor_teach.py 192.168.178.114 save               # als Checkpoint
+\end{lstlisting}
+
+\textbf{HyperRAM.} Das Kit hat 16~MiB \textbf{Octal-xSPI-HYPERRAM} an SMIF1 (Slave Select~2 auf P0.1,
+DQ0 bis DQ7 auf P4.0 bis P4.7). \pfad{board/hyperram.c} richtet SMIF1 und den Speicher von Hand ein:
+Lesen EEh, Schreiben DEh, 4 Adressbytes, 15 Takte Latenz, alles auf beiden Taktflanken, 200\,MHz,
+eingeblendet ab 0x64000000 (die Werte, die Infineons QSPI-Konfigurator dem S70KS1283 des PSOC Edge
+E84 Evaluation Kit gibt). Bei jedem Start liest jede der 16 Einstellungen der Leseverzögerung ein
+Testmuster, dann wird jedes Wort des Speichers mit seiner eigenen Adresse und mit deren Inversem
+geschrieben und zurückgelesen. Erst danach wächst der Heap ins HyperRAM weiter, wenn eine Anforderung
+nicht mehr ins SoCMEM passt (\pfad{startup/syscalls.c}): Große Puffer landen im HyperRAM, alles
+andere bleibt im schnelleren SoCMEM; die Standardanwendung merkt davon nichts.
+
+\begin{lstlisting}
+HyperRAM: 16 MiB on SMIF1, memory clock 200 MHz, read delay 7 (delays that read correctly: 0xffff); test of every word passed in 828 ms: write 80 MB/s, read 81 MB/s; 16384 KiB of heap there
+\end{lstlisting}
+
+Am Board gefunden (23.11.2026): Die MPCs von SMIF1 initialisieren sich nur, solange SMIF1
+eingeschaltet ist (der Starter schaltet es deshalb vor dem Einstellen ein). Der Speicher schreibt
+erst nach einem \emph{Write Enable} (06h 06h, einmal genügt). Seine Lesedaten müssen mit RWDS
+abgetastet werden; mit dem eigenen Takt des SMIF (\enquote{normal SPI} des Konfigurators) kommen die
+beiden Bytes eines Takts vertauscht an. Zusammengefasste Transfers scheitern an der Grenze der beiden
+8-MiB-Chips des Speichers bei 0x64800000; jede Cache-Zeile ist deshalb ein eigener Transfer.
+
+\textbf{Stand am Board (22.11.2026).} Inferenz 0,32\,ms, Training 1,24\,ms je Sample; Commit 1,0 bis
+1,2\,s, A/B-Slots über Resets und über Resets während des Commits; \code{train_compare} mit MobileNetV1
+PASS (17,3\,ms je Sample); WLAN mit DHCP, Ankündigung samt RSSI, UDP-Echo 10--12\,ms, TCP-Echo bis
+480~KiB/s; als Knoten~1 eines Clusters mit dem PC über WLAN bitgleich zum PC allein. Noch offen: die
+\textbf{USB-Kamera} (der Treiber ist geschrieben, die Kamera wird erkannt, antwortet aber nicht auf
+ihre ersten Steueranfragen) und die \textbf{analogen Mikrofone} (Verstärkerbeschaltung nur im
+Schaltplan des Kits).
+
+\textbf{Kamera.} Dem Kit liegt eine OV7675-Kamera (0,3~MP) für seinen Kamerastecker (DVP, 20 Pins)
+bei. Die Kamera-Anwendung (\code{-DEDGEIST_BOARD_APP=camera}) fragt beim Start zuerst nach diesem Modul
+und nimmt es, wenn es antwortet: QVGA in RGB565 mit etwa 5~Bildern je Sekunde. Sonst wartet sie auf
+eine USB-Kamera. Die Pixel kommen ohne Kamera-Schnittstelle des Chips: Jeder PCLK-Puls löst einen
+DMA-Transfer vom Eingangsregister von Port~16 in den Bildpuffer aus, HREF und VSYNC beenden Zeile und
+Bild (\pfad{board/dvp.c}). Am 22. und 23.11.2026 steckte kein Modul; die Erfassung ist noch nicht am
+Board geprüft. Als Modell nimmt die Kamera-Anwendung das volle MobileNetV3-Small
+(\pfad{build/camera/mobilenet_v3_small}): Sein Klassifikator mit 1000 Klassen ist trainierbar
+(4,1~MB), die Arena ist 6,3~MB groß, beides liegt im HyperRAM; ein Bild braucht 7,8\,s, auch mit
+Bildern von 640~$\times$~480 (\code{EDGEIST_BOARD_CAMERA_SIZE=640x480}). Mit
+\pfad{mobilenet_v3_small_teach3} (3 Klassen, Arena 2,2~MB im SoCMEM) sind es 4,4\,s. Ohne Kamera
+liefert \code{-DEDGEIST_BOARD_CAMERA_TEST_PATTERN=ON} ein bewegtes Testbild. Trainiert über das Netz
+(\pfad{sensor_teach.py} \code{label 0}, dann \code{save}): zwei Mikro-Batches in 110\,s, der Checkpoint
+mit 4,1~MB in 34\,s, nach einem Reset wieder geladen. Dafür ruft die Kamera-Anwendung jetzt in jedem
+Durchlauf \code{edgeist_net_poll()} auf; ohne das bekam ein Board mit lwIP keine Adresse.
+Wahrscheinlichkeiten und Verluste schreibt sie mit ganzen Zahlen: newlib-nano, die C-Bibliothek der
+Boards ohne Betriebssystem, druckt keine Gleitkommazahlen.
+
+%===========================================================================================
+\section{Sipeed M0S Dock (BL616, RISC-V mit FPU, WLAN)}\label{sec:board-m0s}
+
+\begin{merke}[Sipeed M0S Dock auf einen Blick]
+Bouffalo Lab BL616 im Modul M0S: \textbf{ein RISC-V-Kern} T-Head E907 (RV32IMAFC) mit
+\textbf{320\,MHz} und \textbf{FPU} (einfache Genauigkeit), 320~KiB OCRAM und 160~KiB WRAM, 4~MiB
+Flash im Modul, WLAN~6 (2,4\,GHz), Bluetooth LE, IEEE~802.15.4. USB-C am \textbf{eigenen
+USB-Controller des Chips}: Die Firmware ist selbst ein USB-Seriell-Gerät (\code{1209:0001}), der
+Download-Modus des Boot-ROMs ein anderes (\code{349b:6160}); kein USB-UART, kein Debugger. Zwei rote
+LEDs, eine BOOT-Taste. Erstes Board mit Bouffalo-Chip; Verzeichnis \pfad{boards/sipeed-m0s-dock/}.
+Alles von Hand, ohne Bouffalos Build-System, Kconfig oder Werkzeuge; die genutzten Teile des
+Bouffalo SDK~2.3.39 liegen in \pfad{drivers/bouffalo_sdk/}.
+\end{merke}
+
+\textbf{Einmal einrichten:} Bouffalos GCC~14.3.0 (Release \enquote{default} von
+\pfad{github.com/bouffalolab/toolchain}) nach \pfad{~/bouffalo/gcc-riscv-14.3.0} entpacken (oder
+\code{EDGEIST_RISCV_GCC_DIR} setzen) und \code{bflb-mcu-tool}~1.10.0 in eine eigene virtuelle
+Umgebung installieren; Python~3.13 braucht daneben ein leeres Modul \pfad{telnetlib.py} (README des
+Boards). Das WLAN steht wie bei den ESP-Boards in \pfad{boards/common/wlan_credentials.cmake}.
+
+\begin{lstlisting}[style=sh]
+python3 -m venv ~/bouffalo/venv-bflb
+~/bouffalo/venv-bflb/bin/pip install bflb-mcu-tool==1.10.0
+\end{lstlisting}
+
+\textbf{Bauen, flashen, Konsole.} Geflasht wird über das Boot-ROM, ohne Taste: \pfad{flash.py}
+öffnet und schließt den USB-Port der laufenden Firmware mit 1200~Baud, die Firmware löscht ihren
+Boot-Header und startet neu, das ROM findet kein Abbild und wartet im Download-Modus, das Skript
+schreibt das neue Abbild (mit Header) und prüft es. Nur mit fremder Firmware (der des Herstellers)
+BOOT gedrückt halten, das Kabel einstecken, BOOT loslassen. \pfad{console.py --reset} startet die
+Firmware über 2400~Baud neu.
+
+\begin{lstlisting}[style=sh]
+cmake --preset sipeed-m0s-dock-release && cmake --build --preset sipeed-m0s-dock-release
+python3 boards/sipeed-m0s-dock/tools/flash.py \
+    build/sipeed-m0s-dock-release/boards/sipeed-m0s-dock/edgeist-sipeed-m0s-dock.flash.bin
+python3 boards/sipeed-m0s-dock/tools/console.py --reset --until "Network: address"
+\end{lstlisting}
+
+\begin{lstlisting}
+Sipeed M0S Dock (BL616): core 320 MHz, crystal 40 MHz, flash JEDEC 1660c8, console USB serial port
+Flash: quad I/O at 80 MHz (read timing: first failure at a period of 23.0 ns, 25.0 ns with 2 delay steps; data sampled 1.5 clocks after the edge)
+Network: WLAN started, joining "<SSID>"
+Edgeist 2.1.0 on SIPEED-M0S-DOCK, node 0 of 1, training enabled, core clock 320000000 Hz
+Weights: loaded from slot A, checkpoint generation 35 (flash ECC errors seen: 0)
+Inference before training: 5 of 5 correct, mean loss 1.983, 722 us per sample
+Training epoch 1 of 3: mean loss 1.983, 2720 us per sample
+Checkpoint: generation 36 committed to slot B in 125 ms
+Edgeist: done
+Network: WLAN joined "<SSID>", channel 1
+Network: address 10.106.159.121 on wlan0 (dhcp, wlan)
+\end{lstlisting}
+
+\begin{xltabular}{\linewidth}{@{}P{2.6cm}P{3.3cm}L@{}}
+\toprule
+Was & Wo & Einstellung \\
+\midrule
+Boot & \pfad{startup/fw_header.c}, \pfad{tools/fw_image.py} & Boot-Header des ROMs: das ROM liest
+  den Flash zweibittig mit 40\,MHz, Abbild ab Flash-Offset \code{0x1000} bei \code{0xA0000000}, CRC
+  und SHA-256 \\
+Flash & \pfad{board/board_flash.c} & zuerst in \code{board_init()}: Bouffalos Flash-Treiber
+  (Quad-I/O mit Continuous Read), Messung des Lese-Timings, 80\,MHz aus der WLAN-PLL; alles aus dem
+  RAM \\
+Takt & \pfad{board/board.c} & 40-MHz-Quarz, WLAN-PLL, Kern und Bus 320\,MHz, Peripherie 80\,MHz,
+  Maschinen-Timer 1\,MHz (FreeRTOS-Tick, \code{board_millis()}) \\
+Konsole & \pfad{board/usb_console.c} & CDC ACM (CherryUSB); ohne geöffneten Port puffert sie 16~KiB,
+  ohne WLAN 64~KiB im WRAM; Schließen bei 1200~Baud: Download-Modus, bei 2400~Baud: Neustart \\
+LEDs & \pfad{board/board.c} & GPIO~27 fertig, GPIO~28 kein Netz (blinkt bei einem Fehler), beide
+  leuchten bei low \\
+Netz & \pfad{boards/common/network/bouffalo}, \pfad{drivers/bouffalo_wlan.cmake} & WLAN-Station auf
+  Bouffalos Stack (lwIP mit Sockets, geschlossene MAC-Software und WLAN-Manager, wpa\_supplicant,
+  mbedTLS in Software); Dienste und Cluster-Transport wie bei ESP32 und Linux \\
+Speicher & \pfad{startup/sipeed_m0s_dock.ld} & Firmware bis 3~MiB, Checkpoints 1~MiB ab Flash-Offset
+  \code{0x300000} (4-KiB-Sektoren); OCRAM für Daten, Stacks und Heap; WRAM für die Puffer des WLAN
+  und lwIPs Speicher; die Liste der C++-Konstruktoren unter Picolibcs Namen \\
+C-Bibliothek & \pfad{startup/syscalls.c} & Konsolen-Streams, \code{errno}, Sperre auf FreeRTOS;
+  die Umgebung für \code{getenv()}, die den Notfallpool von libstdc++ abschaltet \\
+Edgeist-Treiber & \pfad{edgeist/board_platform.hpp} & \pfad{platform/bl616}: Flash über das
+  XIP-Fenster, Zykluszähler des Kerns \\
+Compiler & \pfad{cmake/toolchains/riscv64-unknown-elf-gcc.cmake}, Presets, \pfad{CMakeLists.txt} &
+  Release mit \code{-O2}; Edgeist-Code mit \code{-mtune=thead-c906} und \code{-mno-strict-align},
+  Hersteller- und Board-C-Code mit \code{-mstrict-align}; \pfad{startup/libc_string.c} statt der
+  Kopierfunktionen von Picolibc \\
+\bottomrule
+\end{xltabular}
+
+\textbf{Tempo.} Gemessen mit dem Zykluszähler, bei gleichen Ergebnisbits vorher und nachher: Das
+Matrix-Vektor-Produkt der Kernel brauchte 85,9 Zyklen je Multiply-Add, jetzt 20,3; MobileNetV1 in
+\code{train_compare} 78,7\,ms je Probe, jetzt 19,7\,ms und mit dem Flash bei 80\,MHz (unten)
+18,2\,ms. Drei Ursachen:
+\begin{itemize}
+  \item GCC~14 kennt den E907 nicht; sein Standard-Tuning hält ungerade ausgerichtete Zugriffe für
+        langsam und kopierte jedes float-Element, das die Kernel lesen, mit einem Aufruf von
+        \code{memcpy()} -- zwei Aufrufe je Multiply-Add. Der E907 erledigt solche Zugriffe im
+        gecachten Speicher in Hardware (\code{mxstatus.MM}, so schnell wie ausgerichtete);
+        \code{-mtune=thead-c906} und \code{-mno-strict-align} sagen das dem Compiler.
+  \item Bouffalos Picolibc ist in jeder Variante auf Größe gebaut: \code{memcpy()},
+        \code{memmove()} und \code{memset()} bewegen ein Byte je Schleifendurchlauf (6 bzw.\
+        4~Zyklen je Byte). \pfad{startup/libc_string.c} bewegt Wörter (0,7 bzw.\ 0,4 Zyklen je Byte).
+  \item \code{-O2} statt \code{-Os}, wie Bouffalos SDK und die ESP-IDF-Boards bauen: weitere 13 bis
+        23\,\%, für rund 115~KB mehr Code; der Herstellercode mit \code{-fno-builtin} wie im SDK.
+\end{itemize}
+Im \emph{ungecachten} Speicher (alle Adressen \code{0x2xxxxxxx}: Peripherie, das WRAM mit den
+Puffern des WLAN) ist ein ungerade ausgerichteter Zugriff ein Fehler: Mit
+\code{-mno-strict-align} für allen Code startete der Chip beim ersten WLAN-Scan neu. Deshalb behalten
+Hersteller- und Board-C-Code die strenge Ausrichtung, und \pfad{libc_string.c} greift nur auf
+ausgerichtete Wörter zu. Was bleibt: Die FPU des E907 ist kaum gepipelined (abhängiges
+\code{fadd.s} 4,5~Zyklen), und die Kernel addieren in fester Reihenfolge ohne FMA, damit die
+Ergebnisse auf allen Boards dieselben Bits sind. Einzelheiten in der README des Boards, Abschnitt
+\enquote{Speed}.
+
+\textbf{Der Flash mit 80\,MHz.} Das Boot-ROM liest den Flash, wie der Boot-Header sagt: zweibittig
+(Dual Output) mit 40\,MHz vom Quarz. Bouffalos Flash-Treiber (\code{bflb_flash_init()}) schaltet ihn
+beim Start nach seiner Tabelle (JEDEC-ID) auf vier Leitungen (Quad-I/O, Befehl \code{0xEB} mit
+Continuous Read) -- bis zum 23.11.2026 blieb es dabei, also bei 40\,MHz; die Register auf dem Board
+zeigen beides (die README sprach von zwei Leitungen: Das war nur das ROM). Gewichte im XIP-Flash
+kosteten 97 statt 20~Zyklen je Multiply-Add. \code{board_flash_init()} (\pfad{board/board_flash.c},
+das Erste in \code{board_init()}) macht jetzt weiter wie Bouffalos SDK nach dem Start
+(\code{board_set_flash_80m()}): Es misst das Lese-Timing und stellt den Flash-Takt auf 80\,MHz, den
+80-MHz-Ausgang der WLAN-PLL. Gemessen wird in 29 Stufen von 27,8 bis 125\,MHz (drei PLL-Ausgänge mit
+Teilern, dazwischen wird der Bruchteiler der PLL verstellt); bei jeder Stufe wird der Boot-Header
+mit vier Leitungen gelesen und seine CRC-32 geprüft. Die Periode der ersten Stufe, bei der das
+misslingt, sagt, wie spät die Daten des Flashs kommen: Danach tastet der Controller bei 80\,MHz 1
+oder 1,5~Takte nach der Flanke ab, oder die Datenleitungen bekommen eine Verzögerung, bis 1,5~Takte
+passen; passt nichts, bleibt der Flash bei 40\,MHz. Auf dem Labor-Board misslingt das Lesen zuerst
+bei 22 bis 23\,ns, mit zwei Verzögerungsstufen bei 25\,ns: 1,5~Takte, nach jedem Start gleich. Das
+läuft alles aus dem RAM (\code{.tcm_code}, die Stufentabelle in \code{.tcm_const}) bei gesperrten
+Interrupts, vor \code{clock_init()} (Bouffalo ruft es ebenso vor \code{system_clock_init()} auf);
+\pfad{board_flash.c} wird ohne Sprungtabellen und ohne vom Compiler eingefügte \code{memset()}- und
+\code{memcpy()}-Aufrufe übersetzt, denn die lägen im Flash. Der Boot-Header bleibt, wie er war. Eine
+Cache-Zeile von 32~Byte aus dem Flash braucht jetzt rund 370 statt 700~Zyklen: Gewichte im Flash
+57 statt 97~Zyklen je Multiply-Add, MobileNetV1 18,2 statt 19,7\,ms je Probe (mit dem Modell im
+OCRAM waren es 17,2\,ms), MNIST 0,71--0,74 statt 0,77--0,83\,ms, weil auch der Code aus dem Flash
+läuft; die Ergebnisse sind dieselben Bits.
+
+\textbf{C++-Konstruktoren.} \pfad{startup/start.S} ruft vor \code{board_start()} Picolibcs
+\code{__libc_init_array()} auf. Picolibc~1.8 durchläuft dabei \emph{eine} Liste, von
+\code{__bothinit_array_start} bis \code{__bothinit_array_end}: schwache Symbole, die Picolibcs eigenes
+\pfad{picolibc.ld} um \code{.preinit_array} und \code{.init_array} legt. Das Linker-Skript kannte bis
+zum 23.11.2026 nur die Namen von Newlib (\code{__init_array_start} usw.); beide Symbole waren 0, die
+Schleife endete vor dem ersten Eintrag, und \emph{kein} Konstruktor lief. In der Standard-Firmware
+traf das nur libstdc++ (Guard-Variablen der Locale-Facetten, \code{__cxa_atexit()} für die
+Fehlerkategorien und die Ausnahme-Globals, den Notfallpool für Ausnahmen), in einem Cluster-Knoten
+aber auch das Transportobjekt (\code{PosixTcpTransport} in \pfad{edgeist_net_cluster.cpp}): Seine
+Sockets wären 0 statt $-1$ geblieben und sein Zeiger auf die virtuelle Tabelle 0 -- im Cluster lief
+das Board noch nicht. Jetzt definiert \pfad{sipeed_m0s_dock.ld} beide Symbole wie \pfad{picolibc.ld}.
+Danach kostete ein Konstruktor Speicher: Der Notfallpool von libstdc++ (\pfad{eh_alloc.cc} in
+GCC~14) holte vor \code{main()} 64~Objekte zu je 200~Byte vom Heap (gemessen: 12\,828~Byte, mehr als
+die 4~KiB Reserve des RAM-Budgets eines Cluster-Knotens). Die Firmware hat keine Ausnahmen, ein
+\code{throw} endet mit oder ohne Pool in \code{std::terminate()}; \pfad{startup/syscalls.c} gibt
+\code{getenv()} deshalb die Umgebung \code{GLIBCXX_TUNABLES=glibcxx.eh_pool.obj_count=0} mit, den
+Schalter von libstdc++ (ab GCC~13) für \enquote{kein Pool}. Der Heap ist beim Start von \code{main()}
+unberührt wie zuvor: Ein Cluster-Knoten behält sein RAM-Budget von 150\,268~Byte, sein Abbild wird
+80~Byte größer (Flash-Budget 1\,959\,992 statt 1\,960\,072~Byte). Die Konstruktoren laufen vor
+\code{board_init()} -- ohne Konsole, mit den Takten des Boot-ROMs, ohne Scheduler -- und brauchen
+rund 146\,000~Zyklen (0,46\,ms). Auf dem Board geprüft (23.11.2026, im \code{edgeist-lab}): Eine
+Testfirmware zeigte, dass \code{.preinit_array}, ein Konstruktor mit Priorität~101, ein
+C-Konstruktor und ein statisches C++-Objekt in dieser Reihenfolge laufen (das Objekt blieb vorher 0);
+die Standard-Firmware mit dem Fix lud und schrieb ihre Checkpoints über Flashen und Neustart
+(Generationen 43 bis 45), trat \code{edgeist-lab} bei (10.42.1.57), Ping 10 von 10,
+\code{net_echo.py --timeout 6} UDP 100 von 100 und TCP 256~KiB mit 600~KiB/s (PASS).
+
+\textbf{WLAN.} \code{edgeist_net_init()} startet Bouffalos Stack in der Reihenfolge, in der das SDK
+es mit seinen Startdatensätzen tut (diese Firmware hat keine SYSINIT-Task): Ereignisschleife des
+Treibers, RF-Kalibrierung, Task der MAC-Software, lwIP, fhost, WLAN-Manager. Die Ereignisse des
+Treibers kommen bei angehaltenem Scheduler und werden nur in eine Warteschlange gestellt; die
+Service-Task gibt sie aus und verbindet. Der WLAN-Manager verbindet nach einem Verlust selbst neu.
+Bouffalos WLAN-Manager (eine Binärbibliothek) gibt jedes Kommando an wpa\_supplicant aus, das
+Passwort eingeschlossen; die Firmware linkt deshalb eine Kopie der Bibliothek, deren
+\code{printf()} solche Zeilen kürzt (\code{Exec psk <hidden>}). Seit dem Nachmittag des 23.11.2026
+tritt das Board dem WLAN \code{edgeist-lab} bei, dem Access Point der Lab-Bridge
+(\pfad{boards/esp32-poe-iso} am Labor-Switch, nur WPA2), die WLAN und Labor-Ethernet auf Layer~2
+verbindet: Die Adresse kommt per DHCP vom Router des Labors (10.42.1.57), der Laptop erreicht das
+Board über sein Ethernet (\code{enp2s0f0}) wie die Ethernet-Boards; Ping 20 von 20 (im Mittel
+5,8\,ms), UDP-Echo 50 von 50 (9,1\,ms). Die Messungen unten stammen von vorher, aus dem Hotspot eines
+Handys, in dem der Laptop mit seinem eigenen WLAN (\code{wlp3s0}) war; ein solcher
+Hotspot schaltet sich ohne Geräte nach einer Weile ab, dann meldet das Board
+\code{network not found}.
+
+\textbf{Gemessen} (23.11.2026, Hotspot eines Handys, 2,4\,GHz, Kanal~1, WPA2/WPA3):
+\begin{itemize}
+  \item \textbf{Allein:} Inferenz 0,71--0,74\,ms, Training 2,6--2,7\,ms je Probe (MNIST, Flash mit
+        80\,MHz; mit dem WLAN daneben 0,68--0,72 und 2,7--3,1\,ms; mit dem Flash bei 40\,MHz
+        0,77--0,83 und 2,9--3,0\,ms, vor der Beschleunigung 2,5 und 6,6\,ms), Commit
+        0,09--0,13\,s; Checkpoints über Resets, einen Stromzyklus und jedes Flashen (Generationen
+        2 bis 11, mit 80\,MHz 27 bis 36). Flashen: 1,2~MB in 13\,s, auch aus der 80-MHz-Firmware
+        über den 1200-Baud-Trick (fünfmal in Folge).
+  \item \textbf{train\_compare} (MobileNetV1, fp32, ohne WLAN gebaut, damit die Konsole das ganze
+        Protokoll puffert): PASS, 8 und 49 von 64 richtig wie der PC, 18,2\,ms je Probe, Training
+        18,4\,ms (mit dem Flash bei 40\,MHz 19,7\,ms, vor der Beschleunigung 79\,ms; jedes Mal
+        dieselben Ausgabe- und Parameterbits, alle \code{@tc}-Zeilen außer den Zeiten).
+  \item \textbf{WLAN:} Beitritt mit WPA3 (SAE), DHCP, Meldung (\code{net_discover.py}), Ping 99 von
+        100 (wie vom Laptop zum Hotspot selbst), TCP-Echo 103--219~KiB/s; UDP-Echo inhaltlich
+        richtig, 1 bis 4 von 100 Datagrammen gehen über den Hotspot verloren, einzelne kommen erst
+        nach 2\,s (\code{net_echo.py --timeout 6}). Die schnellere Firmware lief beim Scannen ohne
+        Hotspot 60\,s ohne Neustart und trat ihm danach mit WPA3 bei. Mit dem Flash bei 80\,MHz
+        erneut im Hotspot: Ping 10 von 10, \code{net_echo.py --timeout 6} TCP 256~KiB mit 103 und
+        163~KiB/s (PASS), UDP 100 von 100.
+\end{itemize}
+
+%===========================================================================================
+\section{Die Boards im Vergleich}\label{sec:vergleich}
+
+\begin{xltabular}{\linewidth}{@{}P{2.5cm}P{2.0cm}P{2.0cm}P{2.3cm}P{2.0cm}L@{}}
+\toprule
+ & H563ZI & F767ZI & N657X0-Q & MCXN947 & MCBSTM32F200 \\
+\midrule
+Kern, Takt & M33, 250\,MHz & M7, 216\,MHz & M55, 800\,MHz & M33, 150\,MHz & M3 ohne FPU, 120\,MHz \\
+RAM für die Firmware & 640~KiB & 496~KiB + 16~KiB & 896~KiB + 64~KiB & 400~KiB + 16~KiB & 128~KiB \\
+Checkpoints & intern, 8-KiB-Sektoren & intern, 256-KiB-Sektoren & externer NOR & intern, 8-KiB-Sektoren & intern, 128-KiB-Sektoren \\
+Debugger & STLINK-V3E & ST-LINK/V2-1 & STLINK-V3 & MCU-Link & ULINK-ME, ULINK2 \\
+Konsole & VCOM & VCOM & VCOM & VCOM & RTT über den Debugger \\
+Flashen mit & OpenOCD (ST) & OpenOCD & \pfad{n6_load.sh}, \pfad{n6_flash.sh} & \pfad{mcxn_flash.py} & \pfad{flash.sh} (OpenOCD) \\
+Inferenz MNIST & 0,93\,ms & 0,69\,ms & 0,32\,ms & 1,51\,ms & 6,1\,ms \\
+Training MNIST & 4,0\,ms & 3,15\,ms & 1,30\,ms & 6,50\,ms & 22,8\,ms \\
+Commit & 0,12\,s & 1,05\,s & 0,23\,s & 0,29\,s & 1,3\,s \\
+TCP-Echo & 6,8\,MB/s & 6,6\,MB/s & 7,3\,MB/s & 4,0\,MB/s & 4,0\,MB/s \\
+\bottomrule
+\end{xltabular}
+
+Der ESP32 (Abschnitt~\ref{sec:board-esp32}) zum Vergleich: 2~$\times$ Xtensa LX6, 240\,MHz,
+520~KiB SRAM, davon 176,5~KiB statisch nutzbar; Checkpoints in einer Flash-Partition mit
+4-KiB-Sektoren; Konsole und Flashen über USB (CH340C, \pfad{idf.sh}); Inferenz MNIST 4,2\,ms,
+Training 11,3\,ms, Commit 0,4\,s; TCP-Echo über WLAN 143~KiB/s. Der CodeCell C6
+(Abschnitt~\ref{sec:board-c6}): ein RISC-V-Kern, 160\,MHz, ohne FPU, 512~KiB SRAM; Inferenz 5,4\,ms,
+Training 18,1\,ms, Commit 0,07--0,14\,s; TCP-Echo über WLAN 277~KiB/s. Der Wemos LOLIN32
+(Abschnitt~\ref{sec:board-lolin32}): ESP32 wie der Thing Plus mit 4~MiB Flash; mit dem schnelleren
+Gleitkommazugriff Inferenz 1,56\,ms, Training 5,6\,ms; TCP-Echo über WLAN 181~KiB/s. Der D1 Mini
+ESP32 (Abschnitt~\ref{sec:board-d1mini}): derselbe Chip, die Kernel auf beiden Kernen und ohne
+Prüfung je Element: Inferenz 0,70\,ms, Training 2,0\,ms; TCP-Echo über WLAN 282~KiB/s. Der Heltec WiFi Kit~8
+(Abschnitt~\ref{sec:board-heltec}): ESP8266, 160\,MHz, ohne FPU, 80~KiB Datenspeicher; mit dem
+kleinen MNIST-Modell Inferenz 18\,ms, Training 22\,ms, Commit 44\,ms; TCP-Echo über WLAN 165~KiB/s.
+Der Raspberry Pi Zero W (Abschnitt~\ref{sec:board-rpi0w}): ein ARM1176 mit 1\,GHz unter Linux,
+512~MiB; Inferenz MNIST 0,31\,ms, Training 2 bis 4\,ms, Commit 0,05--0,06\,s; TCP-Echo über WLAN
+890~KiB/s; MobileNetV3-Small 1,3\,s je Kamerabild. Das PSOC Edge E84 AI Kit
+(Abschnitt~\ref{sec:board-psoc}): Cortex-M55 mit 400\,MHz, 5~MiB SoCMEM, 16~MiB HyperRAM (80~MB/s),
+Checkpoints im QSPI-Flash mit 256-KiB-Sektoren; Inferenz MNIST 0,32\,ms, Training 1,24\,ms, Commit 1,0--1,2\,s; TCP-Echo über WLAN
+bis 480~KiB/s; 16 Sensorkanäle. Das Sipeed M0S Dock (Abschnitt~\ref{sec:board-m0s}): ein RISC-V-Kern
+(BL616) mit FPU und 320\,MHz, 320~KiB OCRAM und 160~KiB WRAM, Checkpoints im Flash mit
+4-KiB-Sektoren; Konsole und Flashen über den USB-Controller des Chips; Inferenz MNIST 0,7\,ms,
+Training 2,7\,ms, Commit 0,1\,s, MobileNetV1 18,2\,ms je Probe (das PSOC Edge mit 400\,MHz 17\,ms);
+TCP-Echo über WLAN (Handy-Hotspot) bis 219~KiB/s.
+
+%===========================================================================================
+\section{Ein neues Board hinzufügen}\label{sec:neues-board}
+
+\begin{enumerate}
+  \item \textbf{Verzeichnis} \pfad{boards/<name>/} mit derselben Gliederung anlegen
+        (Abschnitt~\ref{sec:fw-aufbau}); Herstellertreiber nach \pfad{drivers/}.
+  \item \textbf{Startcode und Linker-Skript} in \pfad{startup/}. Das Linker-Skript reserviert einen
+        Bereich \code{CHECKPOINT} (gerade Zahl von Lösch-Sektoren) und definiert
+        \code{__edgeist_checkpoint_start}, \code{__edgeist_checkpoint_end} und
+        \code{__edgeist_flash_sector_size}.
+  \item \textbf{\pfad{board/board.c}} implementiert \pfad{edgeist_board.h}:
+        \code{board_init()} (Takt auf das Maximum, Caches, MPU, Millisekundentakt, LEDs, Konsole
+        mit 115200 8N1, \code{printf} ungepuffert), \code{board_name()},
+        \code{board_core_clock_hz()}, \code{board_millis()}, \code{board_led()},
+        \code{board_unique_id()}.
+  \item \textbf{Edgeist-Treiber} der Chipfamilie in \pfad{platform/<familie>/}: ein
+        \code{FlashDriver} (\code{geometry}, \code{erase}, \code{program}, \code{read},
+        \code{mapped}) und ein \code{CycleTimer}; in \pfad{edgeist/board_platform.hpp} als
+        \code{edgeist::board::FlashDriver} und \code{edgeist::board::CycleTimer} auswählen. Gibt
+        es die Familie schon, entfällt dieser Schritt.
+  \item \textbf{Netzwerktreiber} \pfad{network/ethernetif.c} mit den drei Funktionen aus
+        \pfad{edgeist_netif.h} (\code{board_netif_init}, \code{board_netif_input},
+        \code{board_netif_link_check}); ohne Ethernet \code{NETWORK none}.
+  \item \textbf{\pfad{CMakeLists.txt}}: \code{edgeist_firmware_options(LINKER_SCRIPT ... NETWORK lwip)},
+        Herstellertreiber als OBJECT-Bibliothek, \code{edgeist_firmware(TARGET ... PLATFORM ...
+        STARTUP_SOURCES ... BOARD_SOURCES ... NETWORK_SOURCES ...)}. Ein Board mit wenig RAM
+        setzt die Standard-Arena mit \code{edgeist_firmware_options(... ARENA_BYTES n)} und
+        lwIP-Optionen mit \code{edgeist_firmware(... LWIP_DEFINITIONS MEM_SIZE=... PBUF_POOL_SIZE=...)}
+        (Beispiel: MCBSTM32F200).
+  \item \textbf{Ein Board auf ESP-IDF} (ein anderes ESP32-Modul oder ein anderer ESP32-Chip):
+        \pfad{boards/esp32-thing-plus/}, \pfad{boards/wemos-lolin32/} oder
+        \pfad{boards/d1-mini-esp32/} (eine einfache LED) oder \pfad{boards/codecell-c6/} kopieren und
+        \pfad{board/board.c} (LEDs, Name), \pfad{network/network.c} (welche Schnittstellen,
+        Ethernet-MAC und -PHY, die Sendeleistung, die die Versorgung trägt),
+        \pfad{sdkconfig.defaults} (Chip, Flash-Größe, Konsole; bei einem Kern den Watchdog der
+        Idle-Task aus), \pfad{partitions.csv} (eine Datenpartition \code{edgeist}) und die beiden
+        Wrapper in \pfad{tools/} anpassen.
+  \item \textbf{Ein Board mit ESP8266:} \pfad{boards/heltec-wifi-kit-8/} kopieren;
+        \pfad{network/network.c} implementiert nur \pfad{edgeist_netif_wlan.h}. Auf den
+        Datenspeicher achten: Arena, Stacks und ein kleines Standardmodell (\code{MODEL},
+        \code{TRAINABLE} von \code{edgeist_espidf_firmware()}) entscheiden, wie viel für die
+        Paketpuffer von TCP bleibt; die Firmware nennt es beim Start. Ein Board mit Display definiert
+        \code{board_status_line()} und \code{board_status_address()}.
+  \item \textbf{Ein Linux-Board} (ein anderer Raspberry Pi, ein anderer Einplatinenrechner):
+        \pfad{boards/raspberry-pi-zero-w/} kopieren und \pfad{board/board.c} (Name, Pfad der LED),
+        \pfad{network/network.c} (Namen der Schnittstellen) und für einen anderen Prozessor die
+        Flags einer Toolchain-Datei in \pfad{cmake/toolchains/} mit der Sysroot seines Systems
+        anpassen; Startcode, Linker-Skript und Herstellertreiber entfallen.
+  \item \textbf{Ohne serielle Konsole:} \pfad{boards/mcbstm32f200/board/rtt_console.c} und
+        \pfad{tools/console.py} zeigen, wie die Ausgabe über den Debugger läuft.
+  \item \textbf{Presets} \code{<name>-base}/\code{-debug}/\code{-release} in
+        \pfad{CMakePresets.json} mit \code{EDGEIST_BOARD} und \code{EDGEIST_TARGET_CPU_FLAGS}.
+  \item \textbf{In Stufen in Betrieb nehmen:} Banner mit richtigem Takt $\to$ Inferenz $\to$
+        Checkpoint und Reset (Slot A/B) $\to$ Reset mitten im Commit $\to$ Netzwerk
+        (\code{net_discover.py --echo}) $\to$ \code{train_compare} PASS $\to$ Cluster.
+\end{enumerate}
+
+Die ausführliche Anleitung mit den Fallstricken der Portierungen steht in
+\pfad{doc/de/edgeist_boards_portierung.pdf}.

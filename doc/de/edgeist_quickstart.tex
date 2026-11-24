@@ -1,0 +1,630 @@
+% Edgeist -- Quick-Start: jede Funktion mit einem Beispiel, das man sofort ausführen kann
+% Übersetzen (aus doc/de):  pdflatex edgeist_quickstart.tex  (zweimal, für Verweise)
+% Eigenständig: braucht keine anderen Dateien. Das Cheat-Sheet ist edgeist_cheatsheet.tex.
+\documentclass[10.5pt,a4paper,parskip=half,numbers=noenddot]{scrartcl}
+
+\usepackage[ngerman, provide=*]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.1cm, top=1.9cm, bottom=2.1cm]{geometry}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xltabular}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[most]{tcolorbox}
+\usepackage{csquotes}
+\PassOptionsToPackage{obeyspaces,spaces,hyphens}{url}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{codebg}{HTML}{F5F6F8}
+\definecolor{accent}{HTML}{1F5FA8}
+\definecolor{okc}{HTML}{2E7D32}
+
+\addtokomafont{disposition}{\color{accent!80!black}}
+\addtokomafont{section}{\large}
+
+\lstdefinestyle{base}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{black!15},
+  breaklines=true, breakatwhitespace=false,
+  columns=fullflexible, keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt, xrightmargin=4pt,
+  aboveskip=4pt, belowskip=4pt,
+  literate={ä}{{\"a}}1 {ö}{{\"o}}1 {ü}{{\"u}}1 {Ä}{{\"A}}1 {Ö}{{\"O}}1 {Ü}{{\"U}}1 {ß}{{\ss}}1 {→}{{$\to$}}1
+}
+\lstdefinestyle{sh}{style=base, language=bash}
+\lstdefinestyle{c}{style=base, language=C++, morekeywords={auto,noexcept,nullptr,constexpr}}
+\lstdefinestyle{py}{style=base, language=Python}
+\lstdefinestyle{cm}{style=base}
+% Ausgabe eines Programms: kleiner, ohne Hintergrund, mit grünem Strich links
+\lstdefinestyle{out}{style=base, basicstyle=\ttfamily\footnotesize\color{black!75}, backgroundcolor=\color{white},
+  frame=leftline, framerule=1.2pt, rulecolor=\color{okc!70}}
+\lstset{style=base}
+
+\newtcolorbox{hinweis}[1][Hinweis]{colback=accent!5, colframe=accent, fonttitle=\bfseries, title={#1}, sharp corners, boxrule=0.6pt}
+\newtcolorbox{merke}[1][Auf einen Blick]{colback=okc!5, colframe=okc, fonttitle=\bfseries, title={#1}, sharp corners, boxrule=0.6pt}
+
+\urlstyle{tt}
+\makeatletter
+\g@addto@macro{\UrlBreaks}{\do\_\do\-\do\.\do\:\do\=\do\,\do\(\do\)\do\<\do\>\do\|}
+\makeatother
+\newcommand{\pfad}[1]{\nolinkurl{#1}}
+\newcommand{\code}[1]{\nolinkurl{#1}}
+
+\setlist{itemsep=1pt, topsep=3pt}
+\setlength{\emergencystretch}{2.5em}
+\renewcommand{\arraystretch}{1.15}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{Edgeist -- Quick-Start}
+\subtitle{Jede Funktion mit einem Beispiel, das sofort läuft}
+\date{Stand: 21.~November~2026 \quad·\quad Edgeist 2.1.0}
+\author{}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+
+Edgeist führt neuronale Netze auf Mikrocontrollern aus und trainiert sie dort weiter. Dieser
+Quick-Start zeigt die Funktionen der Reihe nach, jede mit einem Befehl oder einem kurzen
+Programm und der Ausgabe, die man erwarten kann. Wer nur nachschlagen will, nimmt das
+\emph{Cheat-Sheet} (\pfad{edgeist_cheatsheet.pdf}); alles Weitere steht im
+\emph{Handbuch} (\pfad{edgeist_handbuch.pdf}).
+
+\begin{center}
+\begin{tikzpicture}[
+  box/.style={draw=accent, fill=accent!6, rounded corners=2pt, align=center, font=\small,
+              minimum height=1.15cm, text width=2.4cm},
+  arr/.style={-Stealth, thick, accent!70!black}]
+\node[box] (a) {PyTorch-Modell\\oder Graph};
+\node[box, right=0.5cm of a] (b) {Exporter\\\code{nmcm}};
+\node[box, right=0.5cm of b, text width=3.2cm] (c) {\code{model.hex}\\\code{model_trainable.hex}};
+\node[box, right=0.5cm of c] (d) {Runtime\\am PC oder Board};
+\node[box, right=0.5cm of d] (e) {mehrere Boards\\(optional)};
+\draw[arr] (a) -- (b); \draw[arr] (b) -- (c); \draw[arr] (c) -- (d); \draw[arr] (d) -- (e);
+\end{tikzpicture}
+\end{center}
+
+\begin{merke}[Zwei Dateien je Modell]
+\code{model.hex} ist das \emph{Modellabbild}: Struktur und eingefrorene Gewichte, auf dem
+Gerät im Flash. \code{model_trainable.hex} ist das \emph{trainierbare Abbild}: die Gewichte,
+die das Gerät trainiert; die Runtime arbeitet auf einer Kopie im RAM und sichert sie als
+Checkpoint in zwei Flash-Slots (A/B). Beide Dateien sind binär (Format NMCF), trotz der
+Endung.
+\end{merke}
+
+Alle Befehle laufen im Wurzelverzeichnis des Repositorys. Die Beispiele benutzen einige
+Shell-Variablen; Ausgaben landen in \pfad{build/quickstart}:
+
+\begin{lstlisting}[style=sh]
+B=build/host-release/examples      # Programme am PC
+E=examples/train_compare           # Skripte für Fälle, Vergleich und Cluster
+M=examples/mnist_training          # kleines MNIST-Modell mit fünf Proben
+Q=build/quickstart; mkdir -p $Q    # Ausgaben dieses Quick-Starts
+\end{lstlisting}
+
+\section{Voraussetzungen}
+
+\begin{xltabular}{\linewidth}{@{}P{6.0cm}L@{}}
+\toprule
+Werkzeug & wofür \\
+\midrule
+C++20-Compiler (g++ 13), CMake ab 3.21, Ninja & Runtime, Programme und Tests am PC \\
+Python 3 mit numpy & Exporter, Referenzmodell, Vergleich PC/Gerät \\
+PyTorch (optional) & nur, um eigene PyTorch-Modelle zu exportieren \\
+\code{arm-none-eabi-gcc} mit newlib und libstdc++ & Firmware für die Boards \\
+OpenOCD (ST und Distribution), pyOCD, STM32CubeProgrammer & Flashen; welches Board was
+  braucht, steht im Cheat-Sheet \\
+\bottomrule
+\end{xltabular}
+
+\section{Bauen und testen}
+
+\begin{lstlisting}[style=sh]
+cmake --preset host-release
+cmake --build --preset host-release
+ctest --preset host-release --output-on-failure     # 70 Tests
+python3 -m unittest discover -s nmcm/tests -p "test_*.py"
+python3 -m unittest discover -s examples/train_compare/tests -p "test_*.py"
+\end{lstlisting}
+
+Weitere Presets: \code{host-debug}, \code{asan}, \code{ubsan} und \code{inference-only}
+(ohne Trainingscode); \code{tools/run_host_presets.sh} baut und testet alle fünf. Die Tests
+vergleichen jeden Rechenweg mit einem Python-Referenzmodell.
+
+\section{Ein Modell prüfen}
+
+\begin{lstlisting}[style=sh]
+$B/desktop/edgeist-desktop --model $M/model.hex --trainable $M/model_trainable.hex \
+    --validate-only
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+Model validated successfully.
+Layers: 2
+Model bytes: 109
+Trainable bytes: 31400
+...
+  "total_peak_sram_bytes": 6272,
+\end{lstlisting}
+
+Das Beispielmodell ist \code{Linear(784, 10)} mit \code{Softmax}. Die Runtime prüft das Modell
+und plant ihren Speicher, bevor sie etwas belegt: \code{total_peak_sram_bytes} ist die Arena,
+die die Inferenz braucht.
+
+\section{Am PC trainieren und Checkpoints sichern}
+
+\begin{lstlisting}[style=sh]
+D=$M/mnist_train_all_random.bin                       # fünf Proben
+$B/desktop/edgeist-desktop -m $M/model.hex -t $M/model_trainable.hex \
+    --train-images $D --test-images $D --epochs 3 --batch-size 5 \
+    --learning-rate 0.01 --checkpoint-dir $Q/ckpt
+\end{lstlisting}
+
+Beim zweiten Aufruf beginnt das Training mit dem gesicherten Stand, und der Commit geht in den
+anderen Slot:
+
+\begin{lstlisting}[style=out]
+Checkpoint: started from slot A, sequence 1
+...
+Loss after epoch 3: 2.28315
+Checkpoint: committed sequence 2 to slot B in build/quickstart/ckpt/checkpoint_flash.bin
+\end{lstlisting}
+
+\code{checkpoint_flash.bin} simuliert den Flash. Weitere Optionen: \code{--optimizer
+sgd|momentum|adam}, \code{--mode full|last-layer|frozen:<n>}, \code{--loss},
+\code{--restore-factory}. Das echte MNIST packt \code{tools/pack_mnist_idx.py --raw-dir
+<idx-dateien> --out-dir <ziel>} in dasselbe Format.
+
+\section{Ein eigenes Modell exportieren}
+
+\textbf{Mit PyTorch.} Das Modell als Ganzes speichern und mit \code{nmcm_parser} umwandeln:
+
+\begin{lstlisting}[style=py]
+import torch
+from torch import nn
+
+model = nn.Sequential(nn.Flatten(), nn.Linear(784, 32), nn.ReLU(), nn.Linear(32, 10),
+                      nn.Softmax(dim=1))
+torch.save(model, "build/quickstart/mlp.pth")
+\end{lstlisting}
+\begin{lstlisting}[style=sh]
+export PYTHONPATH=nmcm/common:nmcm/parser:nmcm/checker
+python3 -m nmcm_parser --model $Q/mlp.pth --input_size "(1,28,28)" \
+    --hex_out_dir $Q/mlp
+\end{lstlisting}
+
+Skip-Verbindungen, LSTM und GRU brauchen \code{--frontend fx}; \code{--fold_batchnorm} und
+\code{--fuse_activations} sparen Speicher, \code{--quantize --calibration_data x.npy} macht ein
+int8-Modell, \code{--freeze_all} eines nur für Inferenz.
+
+\textbf{Ohne PyTorch.} Den Graphen in Python bauen (\pfad{make_graph.py}, ausführen mit
+\code{PYTHONPATH=nmcm/common}):
+
+\begin{lstlisting}[style=py]
+import numpy as np
+from nmcm_common.export import ExportOptions, export_graph, write_outputs
+from nmcm_common.ir import MODEL_INPUT, Graph
+
+rng = np.random.default_rng(0)
+graph = Graph((3, 16, 16))                          # C, H, W ohne Batch-Dimension
+x = graph.conv2d(MODEL_INPUT, rng.standard_normal((8, 3, 3, 3)), np.zeros(8),
+                 stride=2, padding=1)
+x = graph.activation("ReLU6", x)
+x = graph.flatten(graph.adaptive_avg_pool2d(x, 1))
+graph.linear(x, rng.standard_normal((4, 8)), np.zeros(4))
+result = export_graph(graph, ExportOptions(fuse_activations=True))
+print(result.report())                              # was jeder Schritt getan hat
+write_outputs(result, "build/quickstart/graph", header_out_dir=None)
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+fused layer 1 (ReLU6) into layer 0 (Conv2d)
+wrote layout 3 (version 03.00.00): 4 layers, model image 296 bytes, trainable image 1040 bytes
+\end{lstlisting}
+
+\textbf{Prüfen}, dreimal unabhängig: Exporter, zweite Umsetzung des Formats, C++-Runtime.
+
+\begin{lstlisting}[style=sh]
+G=$Q/graph
+python3 -m nmcm_checker --model $G/model.hex
+python3 tools/validate_model.py --model $G/model.hex \
+    --trainable $G/model_trainable.hex
+$B/desktop/edgeist-desktop -m $G/model.hex -t $G/model_trainable.hex --validate-only
+\end{lstlisting}
+
+\section{Die Runtime im eigenen Programm}
+
+Ein Programm braucht nur wenige Aufrufe; jeder gibt einen \code{Status} zurück, und nach
+\code{init} belegt keiner mehr Speicher. Das ganze Programm (\pfad{main.cpp}):
+
+\begin{lstlisting}[style=c]
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <vector>
+
+#include "edgeist/edgeist.hpp"
+
+using Bytes = std::vector<std::byte>;
+
+static Bytes load(const char* path)
+{
+    std::ifstream file(path, std::ios::binary);
+    const std::vector<char> data((std::istreambuf_iterator<char>(file)), {});
+    Bytes bytes(data.size());
+    std::memcpy(bytes.data(), data.data(), data.size());
+    return bytes;
+}
+
+static bool ok(edgeist::Status status, const char* what)
+{
+    if (!status.ok()) {
+        const auto& text = status.message;
+        std::printf("%s: %.*s\n", what, int(text.size()), text.data());
+    }
+    return status.ok();
+}
+
+int main(int argc, char** argv)
+{
+    if (argc != 3) {
+        std::puts("Aufruf: quickstart <model.hex> <model_trainable.hex>");
+        return 2;
+    }
+    const Bytes model = load(argv[1]);    // Struktur, eingefrorene Gewichte (Flash)
+    const Bytes factory = load(argv[2]);  // Werksgewichte (Flash)
+    Bytes weights = factory;              // Arbeitskopie im RAM: wird trainiert
+    Bytes arena_bytes(64 * 1024);         // alle Puffer der Runtime kommen hierher
+    const edgeist::ConstByteSpan model_image(model), factory_image(factory);
+    const edgeist::ConstByteSpan trained(weights);   // dieselben Bytes wie weights
+
+    // 1. Modell lesen und prüfen
+    edgeist::ModelView view{model_image, trained};
+    if (!ok(view.validate(), "validate")) return 1;
+    std::size_t inputs = 0, outputs = 0;
+    if (!ok(view.info().input.elements(inputs), "input")) return 1;
+    if (!ok(view.info().output.elements(outputs), "output")) return 1;
+
+    // 2. Was die Runtime tun soll, und wie viel Arena das braucht
+    edgeist::TrainingConfig config{};
+    config.mode = edgeist::RuntimeMode::FullTraining;
+    config.loss = edgeist::LossKind::CrossEntropy;   // das Modell endet in Softmax
+    config.optimizer = edgeist::OptimizerKind::Sgd;
+    config.learning_rate = 0.01F;
+    edgeist::MemoryReport report;
+    const auto plan = edgeist::MemoryPlanner::estimate(view.info(), config, report);
+    if (!ok(plan, "estimate")) return 1;
+    std::printf("%zu Schichten, %zu Eingänge, %zu Ausgänge, Arena %zu Byte\n",
+                view.info().layers.size(), inputs, outputs,
+                report.total_peak_sram_bytes);
+
+    // 3. Runtime anlegen: prüft, plant und nimmt ihre Puffer aus der Arena
+    edgeist::SramStorage storage{edgeist::ByteSpan(weights)};
+    edgeist::ScratchArena arena{edgeist::ByteSpan(arena_bytes)};
+    edgeist::ModelRuntime runtime;
+    if (!ok(runtime.init(view, storage, arena, config), "init")) return 1;
+
+    // 4. Inferenz, ein Mikro-Batch aus vier Proben mit Zielklasse 3, Inferenz
+    std::vector<float> input(inputs, 0.5F), output(outputs), target(outputs, 0.0F);
+    target[3] = 1.0F;
+    const edgeist::ConstSpan<float> in(input), expected(target);
+    const edgeist::Span<float> out(output);
+    float loss = 0.0F;
+    if (!ok(runtime.inference(in, out), "inference")) return 1;
+    const float before = output[3];
+    if (!ok(runtime.begin_micro_batch(), "begin_micro_batch")) return 1;
+    for (int i = 0; i < 4; ++i) {
+        if (!ok(runtime.train_sample(in, expected, &loss), "train_sample")) return 1;
+    }
+    if (!ok(runtime.apply_updates(4), "apply_updates")) return 1;
+    if (!ok(runtime.inference(in, out), "inference")) return 1;
+    std::printf("Ausgang 3: %.4f vor, %.4f nach dem Training (Verlust %.4f)\n",
+                before, output[3], loss);
+
+    // 5. Checkpoint: zwei Slots im Flash, an das Modell gebunden
+    //    (am PC simuliert: Größe, Sektorgröße, Schreibeinheit in Byte)
+    edgeist::SimulatedFlashDriver flash(2 * 64 * 1024, 8 * 1024, 16);
+    const auto fingerprint = edgeist::model_fingerprint(model_image);
+    edgeist::CheckpointManager checkpoints(flash, factory_image, fingerprint);
+    edgeist::CheckpointInfo info;
+    const edgeist::ByteSpan destination(weights);
+    if (!ok(checkpoints.init(), "checkpoints.init")) return 1;
+    if (!ok(checkpoints.commit(trained, &info), "commit")) return 1;
+    if (!ok(checkpoints.load_latest(destination, &info), "load_latest")) return 1;
+    std::printf("Checkpoint: Generation %u gesichert und wieder geladen\n",
+                unsigned(info.sequence));
+    return 0;
+}
+\end{lstlisting}
+
+Dazu ein \pfad{CMakeLists.txt}, das Edgeist als Unterprojekt einbindet:
+
+\begin{lstlisting}[style=cm]
+cmake_minimum_required(VERSION 3.21)
+project(quickstart LANGUAGES CXX)
+set(EDGEIST_BUILD_TESTS OFF CACHE BOOL "" FORCE)  # nur die Bibliotheken bauen
+set(EDGEIST_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+add_subdirectory(${EDGEIST_DIR} edgeist)          # EDGEIST_DIR: Pfad des Repositorys
+add_executable(quickstart main.cpp)
+target_link_libraries(quickstart PRIVATE edgeist::runtime)
+\end{lstlisting}
+\begin{lstlisting}[style=sh]
+mkdir -p $Q/app            # main.cpp und CMakeLists.txt von oben hierher kopieren
+cmake -S $Q/app -B $Q/app/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DEDGEIST_DIR=$PWD
+cmake --build $Q/app/build
+$Q/app/build/quickstart $M/model.hex $M/model_trainable.hex
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+2 Schichten, 784 Eingänge, 10 Ausgänge, Arena 47120 Byte
+Ausgang 3: 0.1000 vor, 0.4434 nach dem Training (Verlust 2.3026)
+Checkpoint: Generation 1 gesichert und wieder geladen
+\end{lstlisting}
+
+Auf einem Board ist alles gleich, nur liegen Modell und Werksgewichte im Flash, und statt
+\code{SimulatedFlashDriver} schreibt der Flash-Treiber des Chips (z.\,B.
+\code{Stm32H5FlashDriver}); so macht es die Standard-Firmware
+(\pfad{boards/common/app/app_default.cpp}).
+
+\section{Training am PC und auf dem Gerät vergleichen}
+
+\pfad{examples/train_compare} trainiert dasselbe Modell mit demselben Rezept am PC (numpy) und
+mit dem Geräteprogramm und vergleicht Verlust je Schritt, Ausgaben und trainierte Gewichte:
+
+\begin{lstlisting}[style=sh]
+TC=$B/train_compare/edgeist-train-compare   # Geräteprogramm, für den PC gebaut
+python3 $E/export_case.py --arch mobilenet --variant v3 --out $Q/v3 --planner $TC
+python3 $E/train_pc.py --case $Q/v3
+$TC --case $Q/v3 --log $Q/v3/device.log
+python3 $E/compare.py --case $Q/v3
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+Verdict: PASS, every difference is within its tolerance
+\end{lstlisting}
+
+Der Fall (\pfad{$Q/v3}) enthält Modell, Anfangsgewichte, Datensatz und Rezept. Andere Fälle:
+\code{--arch lstm|gru}, \code{--variant v1|v2|v3}, \code{--width 0.5},
+\code{--data-type int8}, \code{--optimizer adam}, \code{--mode full}.
+
+\section{Auf ein Board}
+
+\textbf{Firmware bauen und flashen}, hier für das NUCLEO-F767ZI; die Befehle der anderen
+Boards stehen im Cheat-Sheet:
+
+\begin{lstlisting}[style=sh]
+cmake --preset nucleo-f767zi-release
+cmake --build --preset nucleo-f767zi-release
+ELF=build/nucleo-f767zi-release/boards/nucleo-f767zi/edgeist-nucleo-f767zi.elf
+openocd -f interface/stlink.cfg -f target/stm32f7x.cfg \
+    -c "program $ELF verify reset exit"
+stty -F /dev/ttyACM0 115200 raw -echo && cat /dev/ttyACM0   # Konsole; RESET drücken
+\end{lstlisting}
+
+Die Standard-Firmware prüft das Modell, lädt den neuesten Checkpoint, rechnet Inferenz,
+trainiert über eingebettete Proben und sichert einen Checkpoint (Ausgabe des FRDM-MCXN947):
+
+\begin{lstlisting}[style=out]
+Edgeist 2.1.0 on FRDM-MCXN947, node 0 of 1, training enabled, core clock 150000000 Hz
+Weights: loaded from slot A, checkpoint generation 7 (flash ECC errors seen: 0)
+Inference before training: 5 of 5 correct, mean loss 2.235, 1510 us per sample (worst 1511 us)
+Training epoch 1 of 3: mean loss 2.235, 6498 us per sample
+...
+Checkpoint: generation 8 committed to slot B in 292 ms
+Edgeist: done
+\end{lstlisting}
+
+\textbf{Ein eigenes Modell} mit 784 Eingängen (bis 64 Klassen) nimmt die Standard-Firmware
+beim Konfigurieren auf, mit absoluten Pfaden; hier ein zufälliges MLP aus dem Generator und
+die fünf Proben von oben:
+
+\begin{lstlisting}[style=sh]
+$B/distributed_host/edgeist-make-mlp-model --layers 784,16,16,10 --seed 7 \
+    --model $Q/mlp16.hex --trainable $Q/mlp16_trainable.hex
+cmake --preset nucleo-f767zi-release -B build/f767-mlp16 \
+    -DEDGEIST_BOARD_MODEL=$PWD/$Q/mlp16.hex \
+    -DEDGEIST_BOARD_TRAINABLE=$PWD/$Q/mlp16_trainable.hex \
+    -DEDGEIST_BOARD_SAMPLES=$PWD/$M/mnist_train_all_random.bin
+cmake --build build/f767-mlp16
+\end{lstlisting}
+
+\textbf{Beliebige Modelle} (MobileNet, LSTM, GRU) laufen in der zweiten Anwendung,
+\code{train_compare}: der Vergleich von eben, auf dem Board.
+
+\begin{lstlisting}[style=sh]
+cmake --preset nucleo-f767zi-release -B build/f767-v3 \
+    -DEDGEIST_BOARD_APP=train_compare -DEDGEIST_BOARD_CASE_DIR=$PWD/$Q/v3
+cmake --build build/f767-v3                   # flashen wie oben, dann:
+python3 $E/capture_log.py --port /dev/ttyACM0 --out $Q/v3/board.log
+python3 $E/compare.py --case $Q/v3 --device $Q/v3/board.log
+\end{lstlisting}
+
+\textbf{Im WLAN mit dem ESP32} (SparkFun Thing Plus, ESP-IDF v6.1; Einrichtung im Handbuch,
+Abschnitt \enquote{SparkFun Thing Plus ESP32}): das WLAN einmal in eine lokale Datei schreiben,
+dann bauen, flashen und die Konsole über USB lesen; der Laptop findet das Board im WLAN.
+
+\begin{lstlisting}[style=sh]
+cp boards/common/wlan_credentials.cmake.example \
+   boards/common/wlan_credentials.cmake      # SSID und Passwort eintragen
+boards/esp32-thing-plus/tools/idf.sh -p /dev/ttyUSB0 flash
+boards/esp32-thing-plus/tools/console.py --reset --until "Network: address"
+python3 boards/common/tools/net_discover.py --time 12
+\end{lstlisting}
+
+Für den Wemos LOLIN32 und den D1 Mini ESP32 (ESP32) dieselben Befehle mit
+\code{boards/wemos-lolin32/tools/} bzw. \code{boards/d1-mini-esp32/tools/}; auf einem ESP32 rechnen die
+Kernel auf beiden Kernen (\code{Kernels: on 2 cores}). Für den
+CodeCell C6 (ESP32-C6, RISC-V) dieselben Befehle mit \code{boards/codecell-c6/tools/}
+und \code{/dev/ttyACM0}; einmal vorher den RISC-V-Compiler installieren (Handbuch, Abschnitt
+\enquote{Microbots CodeCell C6}). Für den Heltec WiFi Kit~8 (ESP8266, mit OLED als Statusanzeige)
+\code{boards/heltec-wifi-kit-8/tools/sdk.sh} statt \code{idf.sh}, nach der einmaligen Einrichtung
+des ESP8266 RTOS SDK (Handbuch, Abschnitt \enquote{Heltec WiFi Kit 8}); Statuszeilen auf sein
+Display schickt \code{python3 boards/common/tools/net_status.py "Test 1/3: ..."}. Das Sipeed M0S
+Dock (Bouffalo BL616, RISC-V mit FPU) baut mit den Presets \code{sipeed-m0s-dock-release} bzw.
+\code{-debug} und Bouffalos GCC; \code{boards/sipeed-m0s-dock/tools/flash.py} flasht über den
+USB-Anschluss des Chips ohne Taste, \code{tools/console.py} liest seine Konsole (Handbuch, Abschnitt
+\enquote{Sipeed M0S Dock}).
+
+\textbf{Linux-Board mit Kamera} (Raspberry Pi Zero W; SD-Karte und Einrichtung im Handbuch,
+Abschnitt \enquote{Raspberry Pi Zero W}): auf dem PC für den Pi bauen, per SSH kopieren und starten;
+die Tests laufen auf dem Pi. Die Kamera-Modelle schreibt \code{examples/camera/make_models.py} aus
+torchvisions Gewichten (ohne PyTorch):
+
+\begin{lstlisting}[style=sh]
+cmake --preset raspberry-pi-zero-w-release && cmake --build --preset raspberry-pi-zero-w-release
+boards/raspberry-pi-zero-w/tools/pi.sh run          # Standardanwendung, Strg-C beendet sie
+ctest --preset raspberry-pi-zero-w-release          # die Tests auf dem Pi
+python3 examples/camera/make_models.py              # MobileNetV2 und V3-Small nach build/camera/
+cmake --preset raspberry-pi-zero-w-camera && cmake --build --preset raspberry-pi-zero-w-camera
+boards/raspberry-pi-zero-w/tools/pi.sh run build/raspberry-pi-zero-w-camera
+python3 boards/common/tools/sensor_teach.py edgeist-pi0w.local watch --time 20
+python3 boards/common/tools/camera_stream.py --show         # die Bilder, die der Pi klassifiziert
+python3 boards/common/tools/camera_vlc.py --pi --vlc       # in VLC, mit den Klassen im Bild
+\end{lstlisting}
+
+\textbf{Sensoren als Datenquelle} (CodeCell C6): die Sensor-Anwendung flashen, dann übers Netz
+anlernen und beobachten:
+
+\begin{lstlisting}[style=sh]
+EDGEIST_ESP_BUILD_DIR=$PWD/build/codecell-c6-sensors boards/codecell-c6/tools/idf.sh \
+    -D EDGEIST_BOARD_APP=sensors -p /dev/ttyACM0 flash
+python3 boards/common/tools/sensor_teach.py 192.168.178.96 label 2 --time 8
+python3 boards/common/tools/sensor_teach.py 192.168.178.96 save
+\end{lstlisting}
+
+\begin{lstlisting}[style=out]
+ok label 2
+train class=2 loss=1.500 windows=5 updates=1
+train class=2 loss=1.259 windows=5 updates=2
+train class=2 loss=1.097 windows=5 updates=3
+ok saved generation 1
+\end{lstlisting}
+
+\begin{lstlisting}[style=out]
+Edgeist 2.1.0 on ESP32-THING-PLUS, node 0 of 1, training enabled, core clock 240000000 Hz
+Inference before training: 5 of 5 correct, mean loss 2.293, 4197 us per sample (worst 4516 us)
+Checkpoint: generation 3 committed to slot A in 404 ms
+Network: address 192.168.178.76 on wlan0 (dhcp, wlan)
+board              address          via         link           mac                echo  uptime
+ESP32-THING-PLUS   192.168.178.76   dhcp        wlan -51dBm    b8:d6:1a:00:00:0c  7     13 s
+\end{lstlisting}
+
+\section{Ein Modell auf mehreren Knoten}
+
+Edgeist schneidet ein Modell zwischen Schichten (nie durch eine Skip-Verbindung) und rechnet
+es auf einer Kette von Knoten; Knoten~0 ist der Koordinator. Inferenz, Training und
+Checkpoints ergeben dieselben Bits wie ein einzelnes Gerät.
+
+\textbf{Am PC, im Prozess} (drei Knoten als Threads):
+
+\begin{lstlisting}[style=sh]
+$TC --case $Q/v3 --nodes 3 --log $Q/v3/device3.log
+$TC --case $Q/v3 --cuts | head          # wo das Modell geschnitten werden darf
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+Cluster of 3 nodes, each with the partition image of its own layers:
+  node 0: layers [0, 29), arena peak 62992 bytes, model image 35616 bytes, ...
+  node 1: layers [29, 53), arena peak 6032 bytes, model image 47944 bytes, ...
+  node 2: layers [53, 80), arena peak 19272 bytes, model image 365520 bytes, ...
+\end{lstlisting}
+
+\textbf{Partitionsabbilder}: Jeder Knoten hält nur die Parameter seiner Schichten, so darf das
+Modell größer sein als jedes einzelne Board. \code{split_case.py} schreibt sie (gleichmäßig
+mit \code{--nodes}, fest mit \code{--split}, nach Flash- und RAM-Budgets mit \code{--budgets}):
+
+\begin{lstlisting}[style=sh]
+python3 $E/split_case.py --case $Q/v3 --nodes 3       # schreibt $Q/v3/nodes
+$TC --case $Q/v3 --node-images $Q/v3/nodes --log $Q/v3/nodes.log
+python3 $E/compare.py --case $Q/v3 --device $Q/v3/nodes.log    # PASS
+\end{lstlisting}
+
+\textbf{Über TCP}, ein Prozess je Knoten; Knoten~0 wiederholt den Lauf auf einer Runtime und
+verlangt dieselben Bits:
+
+\begin{lstlisting}[style=sh]
+examples/distributed_host/run_local.sh build/host-release 3
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+Committed checkpoint generation 1 on all nodes
+Single-process check: inference outputs identical (100 values), training losses identical ...
+\end{lstlisting}
+
+\textbf{Auf Boards} bekommt jeder Knoten eine eigene Firmware aus derselben Peer-Liste; nur
+Index und Arena unterscheiden sich. Die Arena ist die Spitze, die \code{--nodes} für den
+Knoten meldet, plus 15\,\% und 2~KiB. Mit einem Fall bettet jeder Knoten sein Partitionsabbild
+aus \pfad{<fall>/nodes} ein:
+
+\begin{lstlisting}[style=sh]
+P="10.42.1.37:47000;10.42.1.34:47000;10.42.1.39:47000"     # Knoten 0, 1, 2
+cmake --preset nucleo-h563zi-release -B build/node0 \
+    -DEDGEIST_BOARD_APP=train_compare -DEDGEIST_BOARD_CASE_DIR=$PWD/$Q/v3 \
+    "-DEDGEIST_BOARD_PEERS=$P" -DEDGEIST_BOARD_NODE_INDEX=0 \
+    -DEDGEIST_BOARD_ARENA_BYTES=74752
+# Knoten 1 und 2 ebenso, mit Arena 9216 und 24576;
+# erst die Worker flashen, den Koordinator zuletzt
+\end{lstlisting}
+
+\pfad{cluster_test.py} macht alles in einem Lauf: Fall exportieren, am PC trainieren, nach den
+Budgets der Labordatei aufteilen, jede Firmware bauen, flashen, mitschneiden, vergleichen:
+
+\begin{lstlisting}[style=sh]
+python3 $E/cluster_test.py --list                                # Szenarien
+python3 $E/cluster_test.py --scenario partitioned --build-only   # nur bauen
+python3 $E/cluster_test.py --scenario partitioned                # auf den Boards
+python3 $E/cluster_test.py --lab $E/lab_mixed.json --scenario mobilenet_v1   # alle 13 Boards
+\end{lstlisting}
+
+\pfad{lab_mixed.json} nimmt alle dreizehn Boards auf, Ethernet und WLAN in einem IP-Netz (im
+Labor verbindet die Lab-Bridge \pfad{boards/esp32-poe-iso} ihr WLAN mit dem Switch); Boards, die
+das Modell nicht braucht, die zu klein sind oder die fehlen (\code{--skip}), lässt das
+Skript je Szenario weg.
+
+Der zweite Befehl braucht keine Hardware. Am 20.11.2026 lief \code{partitioned} (ein
+MobileNetV3-Small mit 1,59~MB Parametern, größer als jedes Board) auf fünf Boards mit PASS. Vor
+dem Lauf muss das NUCLEO-N657X0-Q von Hand in den Development Boot (BOOT1 auf 2-3, einmal
+RESET).
+
+\textbf{Alle Knoten, die gerade da sind} (PC, ESP-Boards an USB, Raspberry Pi über SSH):
+\pfad{distribute_model.py} plant, probiert am PC, baut und flasht, trainiert mit \code{--verify}
+und spielt die Standard-Firmware zurück:
+
+\begin{lstlisting}[style=sh]
+python3 boards/common/tools/distribute_model.py --dry-run   # nur planen und am PC probieren
+python3 boards/common/tools/distribute_model.py             # PC, D1 Mini und Pi: 3 Knoten
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+Accuracy after training: 80%, loss 2.12447
+Committed checkpoint generation 1 on all nodes
+Single-process check: inference outputs identical (100 values), training losses identical ...
+\end{lstlisting}
+
+\section{Weiterlesen}
+
+\begin{xltabular}{\linewidth}{@{}P{7.4cm}L@{}}
+\toprule
+Dokument & Inhalt \\
+\midrule
+\pfad{doc/de/edgeist_cheatsheet.pdf} & Befehle, Optionen, API und Boards auf zwei Seiten \\
+\pfad{doc/de/edgeist_handbuch.pdf} & Handbuch: Setup, Modelle, Blöcke, Inferenz, Retraining,
+  Verteilung, Boards, Fehlerbehandlung \\
+\pfad{examples/train_compare/README.md} & Vergleich PC/Gerät mit allen Messreihen \\
+\pfad{doc/exporter.md}, \pfad{doc/file_format.md} & Exporter mit allen Optionen, Format Byte für Byte \\
+\pfad{boards/README.md}, \pfad{boards/<board>/README.md} & Firmware und Boards \\
+\bottomrule
+\end{xltabular}
+
+\begin{hinweis}[Geprüft]
+Alle Befehle am PC wurden am 20.11.2026 mit diesem Stand ausgeführt, die Ausgaben sind
+gekürzt. Nicht hier ausgeführt: der PyTorch-Export (braucht PyTorch) und die Board-Befehle
+(sie entsprechen den Board-Läufen vom 19. und 20.11.2026).
+\end{hinweis}
+
+\end{document}

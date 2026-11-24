@@ -1,0 +1,246 @@
+\chapter{Verteilte Inferenz}\label{kap:vinferenz}
+
+\section{Prinzip}
+
+Ein Modell wird zwischen Schichten in zusammenhängende Bereiche geteilt; jeder Knoten besitzt
+einen Bereich (seine \emph{Partition}) und rechnet nur diese Schichten. Die Knoten bilden eine
+Kette:
+
+\begin{center}
+\begin{tikzpicture}[
+  n/.style={draw=accent, fill=accent!6, rounded corners=2pt, align=center, font=\small, minimum height=1.1cm, text width=2.4cm},
+  a/.style={-Stealth, thick, accent!70!black}]
+\node[n] (e) {Eingang\\(nur Knoten 0)};
+\node[n, right=0.6cm of e] (k0) {Knoten 0\\Koordinator\\$[0,a)$};
+\node[n, right=0.9cm of k0] (k1) {Knoten 1\\$[a,b)$};
+\node[n, right=0.9cm of k1] (k2) {Knoten 2\\$[b,L)$};
+\draw[a] (e) -- (k0);
+\draw[a] ([yshift=4pt]k0.east) -- node[above, font=\scriptsize]{Inference} ([yshift=4pt]k1.west);
+\draw[a] ([yshift=4pt]k1.east) -- node[above, font=\scriptsize]{Inference} ([yshift=4pt]k2.west);
+\draw[a] ([yshift=-4pt]k2.west) -- node[below, font=\scriptsize]{Result} ([yshift=-4pt]k1.east);
+\draw[a] ([yshift=-4pt]k1.west) -- node[below, font=\scriptsize]{Result} ([yshift=-4pt]k0.east);
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+  \item Knoten~0 ist der \textbf{Koordinator}: Er hat die Eingangsdaten, rechnet seine
+        Schichten und schickt die Aktivierung an Knoten~1.
+  \item Jeder \textbf{Worker} rechnet seine Schichten und gibt das Ergebnis weiter; der letzte
+        Knoten schickt den Modellausgang zurück, über die Kette bis zu Knoten~0.
+  \item Genau ein Tensor überquert eine Grenze: der Ausgang der letzten Schicht davor. Das
+        Ergebnis ist bitgleich mit einem einzelnen Gerät.
+  \item Jeder Knoten hält das vollständige Modellabbild und das vollständige trainierbare Abbild,
+        rechnet aber nur seine Schichten. Gewinn: Rechenzeit und Aktivierungsspeicher verteilen
+        sich; ein Modell, dessen Arena für ein Board zu groß ist, passt auf mehrere.
+\end{itemize}
+
+\section{Das Modell aufteilen}\label{sec:aufteilen}
+
+\begin{itemize}
+  \item 1 bis 16 Knoten; die Partitionen decken das Modell lückenlos von Schicht~0 bis zur
+        letzten ab.
+  \item In einer Kette ist jede Grenze ein gültiger Schnitt. In einem Modell mit
+        Skip-Verbindungen nur vor einem Block oder hinter seinem \code{Add}, nie im Block
+        (\code{is_valid_partition_cut()}, \code{valid_partition_cuts()}).
+  \item \textbf{Standardaufteilung:} gleich viele Schichten je Knoten, jede Grenze zum
+        nächsten gültigen Schnitt verschoben (\code{default_partitions()} in
+        \pfad{examples/common/include/default_partitions.hpp}).
+  \item \textbf{Eigene Aufteilung:} \code{EDGEIST_BOARD_SPLIT} (Firmware) bzw. \code{--split}
+        (PC) nennt die erste Schicht von Knoten 1, 2, \dots, z.\,B. \code{2;4}. Ein ungültiger
+        Schnitt wird abgelehnt (\enquote{partition ends inside a skip connection}).
+\end{itemize}
+
+Beispiel: Das MLP 784-16-16-10 hat sechs Schichten (\code{Linear}, \code{ReLU}, \code{Linear},
+\code{ReLU}, \code{Linear}, \code{Softmax}); auf vier Knoten verteilt die Standardaufteilung
+$[0,1)$, $[1,3)$, $[3,4)$, $[4,6)$.
+
+\section{Rollen, Verbindungen, Handshake}\label{sec:rollen}
+
+\begin{itemize}
+  \item \textbf{Wer verbindet wen:} Der Knoten mit der kleineren Nummer hört zu, der mit der
+        größeren verbindet sich und wiederholt das, bis der andere bereit ist. Die Reihenfolge
+        des Einschaltens ist deshalb gleichgültig.
+  \item \textbf{Hallo:} Beide tauschen 8~Byte (Kennung \code{EGHI}, Knotennummer, Knotenzahl,
+        Protokollversion) und lehnen einen Partner ab, dessen Angaben nicht passen.
+  \item \textbf{Neustart eines Knotens:} Meldet sich ein Knoten erneut, dessen alte Verbindung
+        noch als offen gilt (ein zurückgesetztes Board sendet kein RST), ersetzt die neue
+        Verbindung die alte. Bricht beim verbindenden Knoten eine schon aufgebaute Verbindung ab,
+        bevor alle stehen, versucht er sie erneut. (Vorher konnte ein neu gestarteter Worker
+        dauerhaft ausgesperrt bleiben, gefunden mit fünf Boards.)
+  \item \textbf{Sitzung:} Der Koordinator beginnt mit \code{StartSession}. Ein Worker lehnt ab,
+        wenn der Fingerabdruck seines Modells (\code{InvalidModel}), die Trainingskonfiguration
+        oder sein Schichtbereich (\code{InvalidArgument}) abweicht oder ein Training von einem
+        Build ohne Trainingscode verlangt wird (\code{DisabledFeature}). Alle Knoten müssen also
+        mit demselben Modell, denselben Gewichten, derselben Konfiguration und derselben
+        Aufteilung gebaut sein. Der Fingerabdruck ist der des \emph{vollständigen} Modells: Ein
+        Knoten mit einem Partitionsabbild (Abschnitt~\ref{sec:partitionsabbilder}) nennt den, den
+        sein Partitionsdeskriptor angibt, sodass Knoten mit vollständigen und mit
+        Partitionsabbildern desselben Modells zusammenpassen. Auf das \code{SessionAck} jedes Workers wartet der Koordinator
+        bis zu \code{NodeConfig::session_timeout_ms} (30\,s): Ein Worker antwortet erst, wenn
+        seine Verbindungen zu allen anderen Knoten stehen.
+\end{itemize}
+
+\section{Das Protokoll}\label{sec:protokoll}
+
+Jede Nachricht ist ein Rahmen aus 20~Byte Header und Nutzdaten, Little Endian:
+
+\begin{xltabular}{\linewidth}{@{}r r P{3.2cm} L@{}}
+\toprule
+Offset & Byte & Feld & Wert \\
+\midrule
+0 & 4 & Kennung & \code{0x50444745} (\enquote{EGDP}) \\
+4 & 1 & Protokollversion & 2 \\
+5 & 1 & Nachrichtentyp & siehe unten \\
+6 & 1 & Absender & Knotennummer \\
+7 & 1 & Flags & 0 \\
+8 & 4 & Laufnummer & vom Koordinator vergeben, jede Antwort wiederholt sie \\
+12 & 4 & Länge & Bytes der Nutzdaten \\
+16 & 4 & CRC-32 & über Header-Bytes 0--15 und Nutzdaten \\
+\bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}P{3.4cm}P{2.6cm}L@{}}
+\toprule
+Nachricht & Richtung & Zweck \\
+\midrule
+\code{StartSession}, \code{SessionAck}, \code{EndSession} & 0 $\leftrightarrow$ Worker & Sitzung mit Handshake \\
+\code{Inference}, \code{InferenceResult} & Kette & Aktivierungen vorwärts, Modellausgang zurück \\
+\code{Train}, \code{Backward} & Kette & Training: Aktivierungen und Ziel vorwärts, Gradient und Verlust zurück \\
+\code{BeginBatch}, \code{Update} & 0 $\to$ Worker & Mikro-Batch beginnen, Schritt ausführen \\
+\code{GradientNorm} & 0 $\to$ Worker & Gradientennorm über alle Knoten sammeln \\
+\code{ResetState} & 0 $\to$ Worker & Zustand rekurrenter Schichten zurücksetzen \\
+\code{ReadTrainable}, \code{TrainableData}, \code{WriteTrainable} & 0 $\leftrightarrow$ Worker & Gewichte abgleichen \\
+\code{Prepare}, \code{Commit}, \code{Abort} & 0 $\to$ Worker & Zwei-Phasen-Commit der Checkpoints \\
+\code{Ack}, \code{Error} & Antwort & Bestätigung bzw. Fehler mit Code und Ursprungsknoten \\
+\bottomrule
+\end{xltabular}
+
+Ein Empfänger lehnt einen Rahmen mit falscher Kennung oder Version ab (\code{ProtocolError};
+die Verbindung muss neu aufgebaut werden) oder mit falscher Prüfsumme (\code{ChecksumMismatch};
+er antwortet mit \code{Error} und arbeitet weiter). Jeder Knoten legt beim Start einen einzigen
+Rahmenpuffer an, dessen Größe aus der Aufteilung folgt; danach wird nichts mehr belegt. Alle
+Einzelheiten: \pfad{doc/distributed_protocol.md}.
+
+\section{Transports}\label{sec:transports}
+
+Ein \emph{Transport} liefert zuverlässige, geordnete Byte-Verbindungen zwischen Knotennummern.
+
+\begin{xltabular}{\linewidth}{@{}P{3.0cm}P{3.6cm}L@{}}
+\toprule
+Transport & Wo & Stand \\
+\midrule
+\code{host_loopback} & im Prozess & Tests, mit Fehlerinjektion \\
+\code{posix_tcp} & PC (Linux, macOS) & \code{edgeist-distributed-host} \\
+\code{lwip_tcp} & Boards, lwIP ohne RTOS & am Board mit fünf Knoten geprüft; mit TCP-Keepalive \\
+\code{w5500} & Boards mit WIZnet W5500 über SPI & nur übersetzt, nie gelaufen \\
+\bottomrule
+\end{xltabular}
+
+Die drei TCP-Transports sind auf der Leitung verträglich: Knoten auf PC und Board können
+gemischt werden. \code{lwip_tcp} läuft auf derselben lwIP-Instanz wie die Netzwerkschicht der
+Firmware und braucht je Partner einen TCP-Empfangspuffer (\code{TCP_WND}; mit fünf Knoten
+23,4~KiB, auf dem MCBSTM32F200 im Cluster-Build 11,7~KiB). Jede Verbindung
+nutzt TCP-Keepalive (nach 5\,s Stille alle 2\,s eine Probe, nach 4 unbeantworteten gilt sie als
+verloren); so bemerkt ein wartender Worker, dass sein Partner neu gestartet wurde.
+
+\section{Am PC üben}\label{sec:distributed-host}
+
+\begin{lstlisting}[style=sh]
+examples/distributed_host/run_local.sh build/host-release 3     # drei Prozesse auf 127.0.0.1
+\end{lstlisting}
+
+Für eigene Läufe: eine Peer-Datei mit einer Zeile je Knoten (\code{<nr> <ip>:<port>}) und je
+Knoten ein Prozess:
+
+\begin{lstlisting}[style=sh]
+edgeist-distributed-host --node 1 --peers peers.txt --model mlp.hex --trainable mlp_trainable.hex
+edgeist-distributed-host --node 0 --peers peers.txt --model mlp.hex --trainable mlp_trainable.hex \
+    --train-images mnist_train_all_random.bin --test-images mnist_test_all_random.bin \
+    --epochs 1 --batch-size 64 --verify
+\end{lstlisting}
+
+\code{--verify} rechnet denselben Lauf zusätzlich auf einer einzelnen Runtime und verlangt
+identische Bits (Rückgabewert 4 bei Abweichung). \code{--split}, \code{--optimizer},
+\code{--learning-rate}, \code{--loss}, \code{--inference-only} müssen auf allen Knoten gleich
+sein; \code{--checkpoint-dir} legt je Knoten simulierte Checkpoint-Slots an.
+
+\section{Auf Boards}\label{sec:cluster-boards}
+
+Jeder Knoten bekommt sein eigenes Firmware-Image aus derselben Peer-Liste. Die Liste ist bei
+allen gleich und nennt die festen Adressen in der Reihenfolge der Knotennummern; nur
+\code{EDGEIST_BOARD_NODE_INDEX} unterscheidet sich:
+
+\begin{lstlisting}[style=sh]
+P="10.42.1.37:47000;10.42.1.40:47000;10.42.1.34:47000"
+P="$P;10.42.1.38:47000;10.42.1.39:47000"           # Knoten 0 bis 4
+cmake --preset nucleo-h563zi-release -B build/cluster5/node0 "-DEDGEIST_BOARD_PEERS=$P" \
+    -DEDGEIST_BOARD_NODE_INDEX=0 -DEDGEIST_BOARD_GATEWAY=10.42.1.254
+cmake --preset nucleo-f767zi-release -B build/cluster5/node1 "-DEDGEIST_BOARD_PEERS=$P" \
+    -DEDGEIST_BOARD_NODE_INDEX=1 -DEDGEIST_BOARD_GATEWAY=10.42.1.254
+# ... Knoten 2 bis 4 ebenso, dann jedes Image auf sein Board flashen
+\end{lstlisting}
+
+\begin{itemize}
+  \item Cluster-Knoten benutzen immer ihre feste Adresse aus der Liste (kein DHCP). Die
+        Adressen müssen im Netz frei und erreichbar sein; einfach ist, die Adressen zu nehmen,
+        die der DHCP-Server den Boards vorher gegeben hat (\code{net_discover.py}).
+  \item Alle Knoten mit demselben Modell, denselben Gewichten und denselben Einstellungen bauen
+        (\code{EDGEIST_BOARD_MODEL}, \code{_TRAINABLE}, \code{_TRAIN_EPOCHS}, \code{_LEARNING_RATE},
+        \code{_SPLIT}).
+  \item Die Firmware wartet auf einen Link (ohne Zeitgrenze, alle 30\,s ein Hinweis
+        \enquote{no link yet, still waiting}), verbindet sich dann mit allen anderen
+        (\enquote{Cluster: waiting for 4 other board(s)}, \enquote{Cluster: connected}) und
+        startet die Sitzung.
+  \item \textbf{Speicher:} Jeder Knoten hält das ganze trainierbare Abbild im SRAM und je
+        Partner ein TCP-Fenster; ein Worker braucht dagegen nur 1--2~KiB Arena. Worker mit wenig
+        RAM deshalb mit kleiner Arena bauen (\code{-DEDGEIST_BOARD_ARENA_BYTES}); im Test mit
+        fünf Boards das FRDM-MCXN947 mit 131072, das MCBSTM32F200 mit 8192.
+  \item Ein Worker bedient danach Sitzungen, bis er zurückgesetzt wird; ein Reset des
+        Koordinators startet einen neuen Lauf.
+\end{itemize}
+
+\textbf{Alle Knoten, die gerade da sind.} \pfad{boards/common/tools/distribute_model.py} erledigt
+das alles für jeden Knoten, den es findet: den PC als Knoten~0 (Koordinator mit den Daten), die
+ESP-Boards, die sich melden und an einem USB-Port des PCs hängen (über die MAC ihrer Meldung
+gefunden), und den Raspberry Pi über SSH. Es baut ein MLP mit einer Schicht je Knoten (oder nimmt
+\code{--model}/\code{--trainable}), lässt den ganzen Cluster erst auf dem PC laufen (Split prüfen,
+Arena jedes Knotens messen; ein Board, dessen Teil nicht in sein RAM passt, bleibt draußen), baut
+und flasht je Board eine Firmware, trainiert mit \code{--verify} und spielt danach die
+Standard-Firmware zurück:
+
+\begin{lstlisting}[style=sh]
+python3 boards/common/tools/distribute_model.py --dry-run     # Knoten, Split, Arenen; nichts wird geflasht
+python3 boards/common/tools/distribute_model.py               # 10 Epochen auf den 5 Proben
+python3 boards/common/tools/distribute_model.py --pc-nodes 1 --epochs 20
+\end{lstlisting}
+
+\begin{lstlisting}
+  node 0  PC                 192.168.178.38:47000   layers [0, 1)  arena 149504 bytes  (this PC)
+  node 1  D1-MINI-ESP32      192.168.178.112:47000  layers [1, 2)  arena 5120 bytes  (announcement, /dev/ttyUSB0)
+  node 2  RPI-ZERO-W         192.168.178.30:47000   layers [2, 4)  arena 7168 bytes  (ssh)
+Accuracy before training: 0%, loss 2.33256
+Accuracy after training: 80%, loss 2.12447
+Committed checkpoint generation 1 on all nodes
+Single-process check: inference outputs identical (100 values), training losses identical (50 samples), parameters identical (101800 bytes)
+\end{lstlisting}
+
+Am 21.11.2026 rechneten so drei Prozessoren (x86-64, der Xtensa des ESP32 und der ARM1176 des
+Pi) dieselben Bits wie ein einzelner Prozess auf dem PC, in 3,5~Minuten mit den Builds. Die
+Ethernet-Boards programmiert das Skript nicht (dafür \pfad{examples/train_compare/cluster_test.py});
+der PC muss Verbindungen auf TCP-Port~47000 annehmen.
+
+\section{Ablauf einer verteilten Inferenz}
+
+\begin{lstlisting}[style=c]
+coordinator.start_session();             // Handshake mit allen Workern
+coordinator.inference(input, output);   // Knoten 0 rechnet, Inference die Kette entlang,
+                                         // InferenceResult zurück
+coordinator.end_session();
+\end{lstlisting}
+
+Die Standard-Firmware rechnet so die Inferenz über ihre eingebetteten Proben; Knoten~0 druckt
+denselben Bericht wie ein einzelnes Board, mit den Zeiten der ganzen Kette. Im Test mit vier
+Boards dauerte eine Inferenz des kleinen MLP 1,7\,ms, mit fünf Boards 2,4--2,7\,ms (einzeln auf
+dem F767: 0,9\,ms); bei so
+kleinen Modellen überwiegt die Übertragung. Lohnend ist die Verteilung, wenn ein Modell für ein
+Board zu groß ist oder viel Rechenzeit je Schicht braucht.

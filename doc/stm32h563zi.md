@@ -1,6 +1,6 @@
 # NUCLEO-H563ZI firmware
 
-`examples/stm32-h563zi` is the Edgeist firmware for the ST NUCLEO-H563ZI board
+`boards/nucleo-h563zi` is the Edgeist firmware for the ST NUCLEO-H563ZI board
 (STM32H563ZI: Cortex-M33 with FPU, 2 MiB flash, 640 KiB RAM, Ethernet). It is
 bare metal: no RTOS, lwIP polled from the main loop, C++ built with
 `-fno-exceptions -fno-rtti`.
@@ -25,6 +25,18 @@ Built as a **cluster node** (see below), the same firmware runs one layer range
 of the model and talks to the other boards with the protocol of
 `doc/distributed_protocol.md`.
 
+Built with `-DEDGEIST_BOARD_APP=train_compare`, the firmware is the device side
+of [`examples/train_compare`](../examples/train_compare/README.md) instead: it
+trains a case that was exported on the PC and logs everything a comparison
+with the PC training needs (see "Train and compare" below).
+
+Related pages: [`memory_budget.md`](memory_budget.md) (flash and RAM of the
+reference models on this board), [`checkpointing.md`](checkpointing.md),
+[`transports.md`](transports.md),
+[`distributed_protocol.md`](distributed_protocol.md),
+[`../examples/train_compare/README.md`](../examples/train_compare/README.md)
+(the `train_compare` application); index: [`README.md`](README.md).
+
 ## Verification status
 
 | Part | How it is checked |
@@ -32,11 +44,16 @@ of the model and talks to the other boards with the protocol of
 | Edgeist runtime, checkpoint manager, protocol, coordinator and worker | host tests, all presets |
 | `lwip_tcp` transport | host test against the same lwIP 2.1.2 sources over a loopback interface (`tests/test_lwip_tcp.cpp`) |
 | flash sector arithmetic | host test with the STM32H563 values (`tests/test_stm32h5_flash_layout.cpp`) |
-| firmware builds for Cortex-M33 with `arm-none-eabi-gcc`, in both presets, as cluster node and without training | CI job `firmware` |
-| HAL flash calls, ECC/NMI handling, Ethernet, timing, the console | **only on a board** |
+| firmware builds for Cortex-M33 with `arm-none-eabi-gcc`, in both presets, as cluster node and without training | built by hand with `arm-none-eabi-gcc` 14.2 since 2026-11-19; the CI job `firmware` has not run on these sources |
+| `train_compare` application (`boards/common/app/app_train_compare.cpp`) | its device program: host tests (`examples/train_compare`); the firmware with it: on the board, alone and as the coordinator of the cluster tests (`examples/train_compare/cluster_test.py`). It is not built in CI |
+| HAL flash calls, Ethernet, timing, the console | **on the board** (since 2026-11-19): inference, retraining, A/B checkpoints across a reset, DHCP, address announcement, ping, UDP and TCP echo, node and coordinator of clusters of up to six boards ([`../boards/README.md`](../boards/README.md)) |
+| ECC/NMI handling of the flash driver | on the board only through resets during a commit, which the boards survived ([`../README.md`](../README.md), "Verification status"); an ECC error was not provoked in another way |
 
-The firmware has not been run on hardware since it was moved onto the v2
-libraries. Treat the items in the last row as untested until it has been.
+Version 2.1.0 was first developed without `arm-none-eabi-gcc` and without a board. Since
+2026-11-19 the firmware is built with `arm-none-eabi-gcc` 14.2 and runs on the board;
+[`../boards/README.md`](../boards/README.md) has the measurements of all boards. The
+flash and RAM numbers of this page are those of release builds of 2026-11-24
+(`arm-none-eabi-size`: flash is text plus data, RAM is data plus bss).
 
 ## Requirements
 
@@ -52,15 +69,15 @@ libraries. Treat the items in the last row as untested until it has been.
 ## Build
 
 ```sh
-cmake --preset stm32h563zi-debug      # -O0 -g3
-cmake --build --preset stm32h563zi-debug
+cmake --preset nucleo-h563zi-debug      # -O0 -g3
+cmake --build --preset nucleo-h563zi-debug
 
-cmake --preset stm32h563zi-release    # -Os
-cmake --build --preset stm32h563zi-release
+cmake --preset nucleo-h563zi-release    # -Os
+cmake --build --preset nucleo-h563zi-release
 ```
 
-Outputs in `build/<preset>/examples/stm32-h563zi/`:
-`edgeist-stm32h563zi.elf`, `.bin` (loaded at `0x08000000`), `.hex`, `.map`.
+Outputs in `build/<preset>/boards/nucleo-h563zi/`:
+`edgeist-nucleo-h563zi.elf`, `.bin` (loaded at `0x08000000`), `.hex`, `.map`.
 The build ends with the linker's memory usage table and `arm-none-eabi-size`.
 
 The toolchain file is `cmake/toolchains/arm-none-eabi-gcc.cmake`.
@@ -74,12 +91,12 @@ Command line, with the board connected by its ST-LINK USB port:
 ```sh
 openocd -f interface/stlink-dap.cfg -c "transport select dapdirect_swd" \
         -f target/stm32h5x.cfg -c "adapter speed 200" \
-        -c "program build/stm32h563zi-debug/examples/stm32-h563zi/edgeist-stm32h563zi.elf verify reset exit"
+        -c "program build/nucleo-h563zi-debug/boards/nucleo-h563zi/edgeist-nucleo-h563zi.elf verify reset exit"
 ```
 
-VS Code: open the folder `examples/stm32-h563zi`. `.vscode/` contains
+VS Code: open the folder `boards/nucleo-h563zi`. `.vscode/` contains
 
-* a build task (`cmake --preset stm32h563zi-debug` + build, run from the
+* a build task (`cmake --preset nucleo-h563zi-debug` + build, run from the
   repository root),
 * an `openocd` task that programs the `.elf` and stays connected, and
 * the launch configuration **STM32H563ZI Debug** (Cortex-Debug extension,
@@ -95,10 +112,10 @@ ST-LINK virtual COM port (USART3 on PD8/PD9), **115200 baud, 8N1**. The lines
 below show the format; `<...>` are values measured on the board.
 
 ```
-Edgeist 2.0.0 on NUCLEO-H563ZI, node 0 of 1, training enabled, core clock 250000000 Hz
+Edgeist 2.1.0 on NUCLEO-H563ZI, node 0 of 1, training enabled, core clock 250000000 Hz
 Model: 2 layers, 109 bytes, trainable image 31400 bytes, 784 inputs, 10 outputs
 Weights: loaded from factory image, checkpoint generation 0 (flash ECC errors seen: 0)
-Memory plan: model in flash 109, trainable image 31400 (SRAM copy 31400), persistent SRAM <n>, activations <n>, gradients <n>, optimizer state <n>, temporaries <n>, peak arena <n> bytes
+Memory plan: model in flash 109, trainable image 31400 (SRAM copy 31400), persistent SRAM <n>, activations <n>, held activations <n>, gradients <n>, held gradients <n>, optimizer state <n>, temporaries <n>, peak arena <n> bytes
 Layers [0, 2) run on this board
   sample 0: label <l>, predicted <p>, <t> us
   ...
@@ -114,7 +131,10 @@ Network: DHCP address <a.b.c.d>
 ```
 
 After a reset the third line reads `loaded from slot A, checkpoint generation
-1`, and the next commit goes to slot B.
+1`, and the next commit goes to slot B. "held activations" and "held gradients"
+are the hold slots of a model with skip connections
+(`MemoryReport::activation_hold_bytes` and `gradient_hold_bytes`,
+`doc/graph_execution.md`); both are 0 for a plain chain of layers.
 
 LEDs: green on when the run completed (on a worker: while it serves a
 session), yellow while there is no Ethernet link, red when the application
@@ -136,7 +156,7 @@ Flash, from `STM32H563xx_FLASH.ld` (2 banks of 1 MiB, 8 KiB sectors):
 | `0x081F0000` | 64 KiB | not used (bank 2, sectors 120 to 127), see below |
 
 The model, the factory weights and the samples are included with `.incbin`
-(`App/assets.S`) and are never written. The checkpoint region is described to
+(`boards/common/app/assets.S`) and are never written. The checkpoint region is described to
 the firmware by linker symbols:
 
 ```
@@ -161,8 +181,11 @@ RAM (640 KiB): the static arena (`EDGEIST_BOARD_ARENA_BYTES`, default
 heap and pools, 16 KiB heap and 16 KiB minimum stack. The heap is used once,
 at start-up: `ModelInfo` and `ModelRuntime` keep their per-layer tables in
 `std::vector`. Nothing is allocated during inference or training. The linker
-prints the totals at the end of every build; the default configuration uses
-about 390 KiB.
+prints the totals at the end of every build. The release build of the default
+application takes 395156 bytes of RAM and 261360 bytes of flash
+(`arm-none-eabi-gcc` 14.2, 2026-11-24).
+[`memory_budget.md`](memory_budget.md) has the arena and the image sizes of the
+reference models (MobileNetV1, LSTM, GRU) on this board.
 
 `STM32H563xx_RAM.ld` (selected with `EDGEIST_BOARD_LINKER_SCRIPT`) loads the
 firmware into RAM for debugging; the checkpoint region stays in flash.
@@ -176,7 +199,7 @@ is the 128-bit quad-word of `HAL_FLASH_Program(FLASH_TYPEPROGRAM_QUADWORD)`.
 `doc/checkpointing.md` describes erase, programming, cache invalidation and
 the handling of ECC errors.
 
-`Core/Src/stm32h5xx_it.c` calls `stm32h5_flash_nmi_handler()` at the start of
+`boards/nucleo-h563zi/board/stm32h5xx_it.c` calls `stm32h5_flash_nmi_handler()` at the start of
 `NMI_Handler()`. This is required: on the STM32H5 a double ECC error on a
 flash read is delivered as an NMI, and a slot whose programming was
 interrupted by a power loss can produce one. With the hook, the read returns,
@@ -186,23 +209,25 @@ used. The number of such events is printed in the `Weights:` line.
 ## Configuration
 
 All settings are CMake cache variables; pass them with `-D` when configuring
-a preset. `App/edgeist_board_config.h.in` turns them into the header the
+a preset. `boards/common/app/edgeist_board_config.h.in` turns them into the header the
 firmware includes. No address is fixed in the sources.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `EDGEIST_BOARD_APP` | `default` | application: `default` (what this document describes), or `train_compare` (see "Train and compare") |
+| `EDGEIST_BOARD_CASE_DIR` | empty | `train_compare`: case directory written by `examples/train_compare/export_case.py`; its `model.hex`, `model_trainable.hex`, `dataset.bin` and `recipe.bin` replace the three files below. A relative path is relative to the repository root |
 | `EDGEIST_BOARD_MODEL` | `examples/mnist_training/model.hex` | NMCF model |
 | `EDGEIST_BOARD_TRAINABLE` | `examples/mnist_training/model_trainable.hex` | factory trainable image |
 | `EDGEIST_BOARD_SAMPLES` | `examples/mnist_training/mnist_train_all_random.bin` | sample records (784 float32 + 1 label byte each) |
 | `EDGEIST_BOARD_TRAIN_EPOCHS` | `3` | epochs of the training round; `0` skips training and the commit |
 | `EDGEIST_BOARD_BATCH_SIZE` | `5` | micro-batch size |
 | `EDGEIST_BOARD_LEARNING_RATE` | `0.01` | learning rate (SGD, cross-entropy) |
-| `EDGEIST_BOARD_ARENA_BYTES` | `262144` | static arena |
+| `EDGEIST_BOARD_ARENA_BYTES` | `262144`; `case` for the `train_compare` application | static arena; `case` takes the size the exported case needs, rounded up to a kilobyte |
 | `EDGEIST_BOARD_USE_DHCP` | `ON` | stand-alone board: DHCP, static address as fall-back |
 | `EDGEIST_BOARD_STATIC_IP` / `_NETMASK` / `_GATEWAY` | `192.168.31.250` / `255.255.255.0` / `192.168.31.1` | static address of a stand-alone board |
 | `EDGEIST_BOARD_PEERS` | empty | cluster: `;`-separated `<ipv4>:<port>` of node 0, 1, … |
 | `EDGEIST_BOARD_NODE_INDEX` | `0` | cluster: which node this image is for |
-| `EDGEIST_BOARD_SPLIT` | empty | cluster: first layer of node 1, 2, …; empty divides the layers evenly |
+| `EDGEIST_BOARD_SPLIT` | empty | cluster: first layer of node 1, 2, …, taken as given. Empty divides the layers evenly; in a model with skip connections each boundary moves to the closest position where the model can be cut (`doc/graph_execution.md`, section 6) |
 | `EDGEIST_BOARD_LINKER_SCRIPT` | `STM32H563xx_FLASH.ld` | linker script |
 | `EDGEIST_ENABLE_TRAINING` | `ON` | `OFF` builds an inference-only firmware |
 
@@ -210,10 +235,62 @@ The firmware checks at start-up that model, weights and samples fit the build
 (input size 784, at most 64 outputs, trainable image of the size it was built
 for) and stops with a message otherwise.
 
+## Train and compare
+
+`-DEDGEIST_BOARD_APP=train_compare` replaces the application above by the
+device program of `examples/train_compare` (`boards/common/app/app_train_compare.cpp`,
+which calls `run_case()` of `examples/train_compare/device`):
+
+```sh
+python3 examples/train_compare/export_case.py --arch mobilenet --out build/train_compare/mobilenet \
+    --planner build/host-release/examples/train_compare/edgeist-train-compare
+cmake --preset nucleo-h563zi-release -B build/h563-train-compare \
+      -DEDGEIST_BOARD_APP=train_compare -DEDGEIST_BOARD_CASE_DIR=build/train_compare/mobilenet
+cmake --build build/h563-train-compare
+```
+
+* The model, the initial weights, the data set and the packed recipe of the
+  case are stored in flash (`boards/common/app/assets.S`; the recipe in
+  `.rodata.edgeist_recipe`).
+* After reset the board evaluates the model, trains it as the recipe says,
+  evaluates again and prints the log of the example on the console: lines that
+  start with `@tc `, with the configuration, the memory plan, the loss of
+  every step, the model outputs for the evaluation samples, the trained
+  parameters, the time spent in the runtime calls and checksums.
+  `examples/train_compare/capture_log.py` captures it (start it, then press
+  the reset button; `--list` shows the serial port),
+  `examples/train_compare/compare.py` compares it with the PC training.
+* The run starts from the weights in flash every time and commits no
+  checkpoint; the checkpoint region is not touched. It runs on one board:
+  `EDGEIST_BOARD_PEERS` must be empty. `EDGEIST_BOARD_TRAIN_EPOCHS`,
+  `EDGEIST_BOARD_BATCH_SIZE` and `EDGEIST_BOARD_LEARNING_RATE` are not used;
+  the recipe of the case decides.
+* The arena (`EDGEIST_BOARD_ARENA_BYTES`) holds the runtime's buffers and one
+  input, output and target buffer. For this application it defaults to `case`:
+  the size the manifest of the case asks for (cases exported with
+  `--planner`), rounded up to a kilobyte. The configuration prints
+  `arena N bytes (the case needs M), trained parameters K bytes in SRAM`; a
+  number given instead is checked against the case, and the configuration
+  stops if it is too small. The default cases need 48776 bytes (MobileNetV1,
+  fp32), 89736 bytes (MobileNetV2, fp32), 11720 bytes (MobileNetV1 in int8,
+  exported with `--data-type int8`, trained from 8-bit samples), 14448 bytes
+  (LSTM) and 11888 bytes (GRU). Parameters that are not trained stay in the
+  model image in flash; only the trained ones are copied to SRAM.
+* Release build of the firmware with a case (`arm-none-eabi-gcc` 14.2,
+  2026-11-24): 149056 bytes of RAM and 862152 bytes of flash for the
+  MobileNetV1 case in fp32, 110272 and 833544 in int8, 118560 and 336744
+  for the LSTM case.
+
+[`examples/train_compare/README.md`](../examples/train_compare/README.md) has
+the whole procedure, the log format, the memory and flash numbers of the
+default cases, and what of all this has been executed. The firmware with this
+application runs on the board since 2026-11-19 (a MobileNetV3-Small case: 19.7 ms
+per sample).
+
 ## Network
 
 lwIP 2.1.2 (`third_party/lwip`) with `NO_SYS = 1`, configured by
-`Core/Inc/lwipopts.h`. `edgeist_network_poll()` in `Core/Src/lwip.c` is one
+`boards/common/network/lwip/port/lwipopts.h`. `edgeist_net_poll()` in `boards/common/network/lwip/edgeist_net_lwip.c` is one
 pass of the stack: received frames, lwIP timers, link state, DHCP. The
 application calls it while it waits, and `main()` calls it forever once the
 application has finished, so the board keeps answering ping.
@@ -231,11 +308,11 @@ application has finished, so the board keeps answering ping.
 Build one image per board from the same peer list:
 
 ```sh
-cmake --preset stm32h563zi-release -B build/h563-node0 \
+cmake --preset nucleo-h563zi-release -B build/h563-node0 \
       "-DEDGEIST_BOARD_PEERS=192.168.31.250:47000;192.168.31.251:47000" -DEDGEIST_BOARD_NODE_INDEX=0
 cmake --build build/h563-node0
 
-cmake --preset stm32h563zi-release -B build/h563-node1 \
+cmake --preset nucleo-h563zi-release -B build/h563-node1 \
       "-DEDGEIST_BOARD_PEERS=192.168.31.250:47000;192.168.31.251:47000" -DEDGEIST_BOARD_NODE_INDEX=1
 cmake --build build/h563-node1
 ```
@@ -256,7 +333,9 @@ index listens, the other one connects and retries.
 
 The model in the default build has two layers (`Linear`, `Softmax`), so it can
 be split across two boards: node 0 runs the linear layer, node 1 the softmax
-and the loss. For more boards use a model with more layers, for example one
+and the loss. (The default split divides the layers evenly; if the model has
+skip connections, the boundaries are moved to where it can be cut.) For more
+boards use a model with more layers, for example one
 written by `edgeist-make-mlp-model` (`examples/distributed_host`), together
 with `EDGEIST_BOARD_SPLIT`.
 
@@ -266,32 +345,37 @@ place of a board during bring-up.
 
 This set-up has been compiled but not run on two boards.
 
-## Regenerating code with STM32CubeMX
+## Board files
 
-`stm32-h563zi.ioc` is the CubeMX project. Regenerating rewrites the files
-under `Core/`, `Drivers/` and `cmake/stm32cubemx/`. Edits inside
-`USER CODE BEGIN/END` blocks survive; these do not and have to be repeated:
+Everything that belongs to this board is in `boards/nucleo-h563zi`, in the layout every
+board uses ([`boards/README.md`](../boards/README.md)):
 
-| File | What Edgeist needs |
+| Directory | Content |
 | --- | --- |
-| `Core/Inc/stm32h5xx_hal_conf.h` | `#define HAL_UART_MODULE_ENABLED` (console) |
-| `Core/Inc/stm32h5xx_nucleo_conf.h` | `USE_BSP_COM_FEATURE` and `USE_COM_LOG` set to `1U` |
-| `cmake/stm32cubemx/CMakeLists.txt` | `stm32h5xx_hal_uart.c` and `stm32h5xx_hal_uart_ex.c` in `STM32_Drivers_Src` |
-| `STM32H563xx_FLASH.ld`, `STM32H563xx_RAM.ld` | the `CHECKPOINT` region, its symbols and checks; heap and stack sizes |
+| `startup/` | `startup_stm32h563xx.s`, `system_stm32h5xx.c`, newlib stubs, `STM32H563xx_FLASH.ld`, `STM32H563xx_RAM.ld` |
+| `board/` | `board.c` (`board_init()`: 250 MHz clock, MPU, ICACHE, console, LEDs; `edgeist_board.h`), exception handlers, HAL and BSP configuration |
+| `network/` | `ethernetif.c`: Ethernet MAC, RMII pins and LAN8742 PHY as an lwIP interface (`edgeist_netif.h`) |
+| `edgeist/` | `board_platform.hpp`: this chip uses `platform/stm32h5` |
+| `drivers/` | ST HAL, CMSIS, NUCLEO BSP |
+| `reference/` | the former STM32CubeMX project (`stm32-h563zi.ioc`), for reference only |
 
-`Core/Src/lwip.c`, `Core/Src/ethernetif.c`, `Core/Inc/lwip.h` and
-`Core/Inc/lwipopts.h` are not generated and are left alone. The generated
-top-level `CMakeLists.txt` and toolchain files are not used: the board is
-built from the repository root with `examples/stm32-h563zi/CMakeLists.txt`.
+The board code is written by hand and is not regenerated: the build does not use
+STM32CubeMX. The `.ioc` file documents the original pin and clock set-up; if you open it
+in CubeMX, copy settings into `board/board.c` or `network/ethernetif.c` by hand instead of
+generating code over the directory. The MPU region in `board_init()` must stay in front of
+the ICACHE: without it, reading the device UID (for the MAC address) ends in a bus fault
+(`doc/de/edgeist_boards_portierung.pdf`, case study).
 
 ## Third-party code
 
 | Component | Location | Licence file |
 | --- | --- | --- |
-| STM32H5 HAL driver 1.5.0 | `examples/stm32-h563zi/Drivers/STM32H5xx_HAL_Driver` | `LICENSE.md`, `LICENSE.txt` there |
-| CMSIS core and STM32H5 device headers | `examples/stm32-h563zi/Drivers/CMSIS` | `LICENSE.txt` there |
-| NUCLEO BSP, LAN8742 PHY driver | `examples/stm32-h563zi/Drivers/BSP` | `LICENSE.md`, `LICENSE.txt` in `STM32H5xx_Nucleo`; file headers |
+| STM32H5 HAL driver 1.5.0 | `boards/nucleo-h563zi/drivers/STM32H5xx_HAL_Driver` | `LICENSE.md`, `LICENSE.txt` there |
+| CMSIS core and STM32H5 device headers | `boards/nucleo-h563zi/drivers/CMSIS` | `LICENSE.txt` there |
+| NUCLEO BSP | `boards/nucleo-h563zi/drivers/BSP` | `LICENSE.md`, `LICENSE.txt` in `STM32H5xx_Nucleo` |
+| LAN8742 PHY driver (shared with the NUCLEO-F767ZI) | `boards/common/drivers/lan8742` | file headers |
 | lwIP 2.1.2 | `third_party/lwip` | `COPYING` |
+| lwIP port for a system without an RTOS (`arch/*.h`, `lwipopts.h`) | `boards/common/network/lwip/port` | the lwIP notice in the file headers; `third_party/lwip/COPYING` |
 
 The HAL UART module (`stm32h5xx_hal_uart*.{c,h}`) was added from the same HAL
 release; the other files are those of the pre-v2 example. Third-party sources

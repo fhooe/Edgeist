@@ -1,0 +1,265 @@
+\chapter{Retraining auf dem Mikrocontroller}\label{kap:retraining}
+
+\section{Grundidee}
+
+Training verändert nie den Flash direkt. Es rechnet auf der Arbeitskopie des trainierbaren
+Abbilds im RAM (\code{SramStorage}). Erst ein ausdrücklicher Commit schreibt den neuen Stand in
+einen der beiden Checkpoint-Slots. Die Werksgewichte bleiben unberührt und sind jederzeit
+wiederherstellbar. Trainiert wird Probe für Probe (\code{train_sample}); mehrere Proben bilden
+einen Mikro-Batch, nach dem die Gewichte einmal angepasst werden (\code{apply_updates}).
+
+\begin{lstlisting}[style=c]
+edgeist::TrainingConfig config{};
+config.mode = edgeist::RuntimeMode::LastLayerTraining;   // nur der Kopf
+config.loss = edgeist::LossKind::SoftmaxCrossEntropy;     // Modell endet in Logits
+config.optimizer = edgeist::OptimizerKind::Sgd;
+config.learning_rate = 0.01F;
+config.micro_batch_size = 8;
+
+status = runtime.init(view, storage, arena, config);
+status = runtime.begin_micro_batch();
+for (std::size_t i = 0; i < 8; ++i) {
+    status = runtime.train_sample(sample[i], target[i], &loss);   // vorwärts + rückwärts
+}
+status = runtime.apply_updates(8);                             // Gradient mitteln, Schritt
+status = checkpoints.commit(trainable_image);                   // im Flash sichern
+\end{lstlisting}
+
+\section{Trainingsarten}\label{sec:modi}
+
+\begin{xltabular}{\linewidth}{@{}P{4.2cm}L@{}}
+\toprule
+\code{TrainingConfig::mode} & Was trainiert wird \\
+\midrule
+\code{InferenceOnly} & nichts; kleinster Speicher \\
+\code{FullTraining} & jede Schicht mit trainierbarem Parameterblock \\
+\code{LastLayerTraining} & nur die letzte Schicht mit trainierbarem Block (der Kopf) \\
+\code{FrozenLayerTraining} & die Schichten ab \code{frozen_prefix_layers} \\
+\bottomrule
+\end{xltabular}
+
+Der Modus wählt, welche Schichten trainiert werden; das Modell bestimmt, welche überhaupt
+trainierbar sind (eingefrorene Blöcke werden nie verändert). Der Rückwärtspfad endet an der
+ersten trainierten Schicht; für die Schichten davor hält die Runtime nichts vor
+(Abschnitt~\ref{sec:teiltraining}).
+
+\section{Verlustfunktionen}\label{sec:verluste}
+
+\begin{xltabular}{\linewidth}{@{}P{5.0cm}P{3.6cm}L@{}}
+\toprule
+\code{LossKind} & Modellausgang & Wert für eine Probe \\
+\midrule
+\code{CrossEntropy} (Standard) & Wahrscheinlichkeiten, Modell \emph{endet} in \code{Softmax} &
+  $-\sum_i t_i \log p_i$ \\
+\code{SoftmaxCrossEntropy} & Logits, \emph{ohne} \code{Softmax} & $-\sum_i t_i \log\mathrm{softmax}(z)_i$ \\
+\code{SigmoidBinaryCrossEntropy} & Logits, oder Wahrscheinlichkeiten eines abschließenden \code{Sigmoid} &
+  Mittel der binären Cross-Entropy über die Ausgänge \\
+\code{MeanSquaredError} & beliebig & $\frac{1}{n}\sum_i (y_i - t_i)^2$ \\
+\bottomrule
+\end{xltabular}
+
+\code{init} prüft, ob Verlust und letzte Schicht zusammenpassen, und lehnt sonst mit
+\code{InvalidArgument} ab. Die Logit-Verluste sind numerisch stabil gerechnet.
+
+\section{Optimierer}
+
+Mit $g$ dem über den Mikro-Batch gemittelten Gradienten und $t$ der Nummer des Schritts:
+
+\begin{xltabular}{\linewidth}{@{}P{2.3cm}P{8.4cm}L@{}}
+\toprule
+Optimierer & Regel & Zustand \\
+\midrule
+SGD & $p \leftarrow p - \eta\, g$ & keiner \\
+Momentum & $v \leftarrow \mu v + g,\quad p \leftarrow p - \eta\, v$ & $v$ je Parameter \\
+Adam & $m \leftarrow \beta_1 m + (1-\beta_1)\, g$,\newline
+  $v \leftarrow \beta_2 v + (1-\beta_2)\, g^2$,\newline
+  $p \leftarrow p - \eta\, \hat m / (\sqrt{\hat v} + \epsilon)$,\newline
+  $\hat m = m/(1-\beta_1^t)$, $\hat v = v/(1-\beta_2^t)$ & $m$, $v$, Schrittzähler \\
+\bottomrule
+\end{xltabular}
+
+Voreinstellungen: \code{learning_rate} 0,001, \code{momentum} 0,9, \code{beta1} 0,9,
+\code{beta2} 0,999, \code{epsilon} $10^{-8}$. Der Optimiererzustand lebt im RAM; er beginnt
+bei jedem \code{init} bei null und ist \emph{nicht} Teil eines Checkpoints. Nach einem Neustart
+trainiert das Gerät mit den gesicherten Gewichten weiter, Momentum und Adam-Momente beginnen
+neu.
+
+\section{Mikro-Batches und Begrenzung der Gradientennorm}
+
+\code{begin_micro_batch()} leert die Gradienten, \code{train_sample()} addiert den Gradienten
+einer Probe, \code{apply_updates(n)} teilt durch $n$ und macht einen Schritt. So braucht ein
+Batch nicht mehr Speicher als eine Probe, und das Ergebnis ist das eines Batches am PC.
+$n$ darf von Batch zu Batch verschieden sein.
+
+Mit \code{gradient_clip_norm} $> 0$ wird der gemittelte Gradient aller trainierten Schichten vor
+dem Schritt mit $\min(1, c/(\lVert g\rVert + 10^{-6}))$ multipliziert, wie
+\code{torch.nn.utils.clip_grad_norm_}. Das gilt für jedes Modell und stabilisiert besonders
+das Training rekurrenter Netze.
+
+\section{Rekurrente Schichten trainieren}\label{sec:bptt}
+
+\begin{itemize}
+  \item \code{bptt_window = 0} (Standard): LSTM und GRU sind eingefroren. Eine Trainingsart,
+        die eine rekurrente Schicht oder eine Schicht davor trainieren würde, lehnt \code{init}
+        ab; trainierbar bleibt, was dahinter liegt (z.\,B. der Klassifikator).
+  \item \code{bptt_window = K > 0}: Der Gradient läuft durch die letzten $K$ Zeitschritte;
+        $K \ge T$ ist exaktes Training durch die ganze Sequenz.
+  \item Der Trainingsspeicher wächst mit $\min(K, T)$: beim Referenz-LSTM (64 Zustände, 128
+        Schritte) 13\,080~Byte für den Kopf allein, 128\,280~Byte mit $K = 16$, 300\,312~Byte
+        für die ganze Sequenz (laut Planer).
+  \item Der Gradient geht nie über einen Aufruf hinaus, auch wenn der Zustand erhalten bleibt.
+\end{itemize}
+
+\section{Speicher beim Teil-Training}\label{sec:teiltraining}
+
+Was die Runtime für den Rückwärtspfad behält (Eingänge der Schichten, Gradientenpuffer, Indizes
+von \code{MaxPool2d}, Masken von \code{Dropout}, BPTT-Zwischenspeicher), folgt dem verkürzten
+Pfad. Bei einem Netz, dessen Merkmalsextraktor eingefroren ist, ist das fast der ganze
+Trainingsspeicher:
+
+\begin{xltabular}{\linewidth}{@{}P{7.6cm}L@{}}
+\toprule
+MobileNetV1 0,25, 96×96×3, int8, nur der Kopf trainierbar & Arena laut Planer \\
+\midrule
+Inferenz & 73\,728 Byte \\
+Kopf trainieren mit SGD & 78\,088 Byte (mit vollem Rückwärtspfad 630\,408) \\
+Kopf trainieren mit Adam & 82\,200 Byte \\
+\bottomrule
+\end{xltabular}
+
+Empfehlungen: bei wenig RAM \code{LastLayerTraining} mit SGD und eingefrorenem
+Merkmalsextraktor; bei mehr RAM \code{FrozenLayerTraining}; Mikro-Batches statt großer Batches.
+
+\section{Quantisierte Modelle trainieren}
+
+Ein int8-Modell wird mit \code{training_data_type = Int8} trainiert. Gradienten sind float32;
+ein Gewicht wird mit seinem Maßstab entschlüsselt, in float32 angepasst und wieder auf sein
+Raster gebracht; ein float32-Bias bleibt float32. Trainierbar sind \code{Linear}-Schichten mit
+Gewichtsmaßstäben (der Kopf, mit allen Optimierern), nicht aber \code{Conv2d}-Schichten mit
+Gewichtsmaßstäben. \code{train_sample_u8()} trainiert direkt aus 8-Bit-Proben.
+
+\section{Checkpoints: trainierte Gewichte sichern}\label{sec:checkpoints}
+
+\code{CheckpointManager} verwaltet zwei gleich große Slots (A/B) in einem reservierten
+Flash-Bereich. Ein Commit schreibt immer in den Slot, der \emph{nicht} den neuesten gültigen Stand
+hält:
+
+\begin{enumerate}
+  \item Sektoren des Slots löschen.
+  \item Header (64~Byte: Kennung \code{EGCP}, Laufnummer, Länge, CRC32 der Gewichte,
+        Fingerabdruck des Modells) und Gewichte schreiben.
+  \item Alles zurücklesen und byteweise vergleichen.
+  \item Erst dann die Commit-Marke (16~Byte, \code{EGOK}) schreiben.
+\end{enumerate}
+
+Beim Start lädt \code{load_latest()} den gültigen Slot mit der höchsten Laufnummer, der zum
+Modell passt (Fingerabdruck = CRC32 des Modellabbilds), sonst die Werksgewichte. Ein Reset oder
+Stromausfall während des Commits lässt den alten Stand stehen: dem halb geschriebenen Slot
+fehlt die Marke oder seine Prüfsumme stimmt nicht. Ein neues Modell findet keine passenden
+Slots und beginnt mit den Werksgewichten.
+
+\begin{xltabular}{\linewidth}{@{}P{3.3cm}P{4.6cm}P{2.0cm}L@{}}
+\toprule
+Board & Bereich & Commit & Besonderheit \\
+\midrule
+NUCLEO-H563ZI & 128 KiB ab \code{0x081D0000}, Sektoren 8 KiB & 114--118\,ms & Flash-ECC; Programmiereinheit 16 Byte \\
+NUCLEO-F767ZI & 512 KiB ab \code{0x08180000} (Sektoren 10, 11 zu 256 KiB) & 1,04--1,08\,s & großer Sektor: Löschen hält die CPU an; kein ECC \\
+NUCLEO-N657X0-Q & 128 KiB im externen NOR-Flash (\code{0x73FE0000}), Blöcke 4 KiB & 230--238\,ms & überlebt Stromausfall; kein ECC, CRC genügt \\
+FRDM-MCXN947 & 128 KiB ab \code{0x001E0000}, Sektoren 8 KiB & 292--295\,ms & ECC-Fehler eines halb geschriebenen Slots werden erkannt statt zu einem Fault zu führen \\
+MCBSTM32F200 & 256 KiB ab \code{0x080C0000} (Sektoren 10, 11 zu 128 KiB) & 1,23--1,32\,s & Löschen hält die CPU an; kein ECC; ART-Datencache wird nach dem Schreiben zurückgesetzt \\
+\bottomrule
+\end{xltabular}
+
+Weitere Aufrufe: \code{restore_factory()} kopiert die Werksgewichte ins RAM,
+\code{erase_checkpoints()} löscht beide Slots. Ein Checkpoint enthält nur das trainierbare
+Abbild; passt es nicht in einen Slot (z.\,B. ein vollständig trainierbares Referenz-LSTM mit
+78\,360~Byte gegenüber 65\,456~Byte Nutzlast eines H563-Slots), muss mehr eingefroren werden.
+
+\begin{hinweis}[Flash schonen]
+Nicht nach jedem Schritt committen: Das Training läuft im RAM, ein Commit in sinnvollen
+Abständen (z.\,B. nach einer Epoche) genügt. Die Slots wechseln sich ab.
+\end{hinweis}
+
+\section{Retraining in der Standard-Firmware}
+
+Die Standard-Firmware trainiert nach der ersten Inferenz über die eingebetteten Proben
+(\pfad{boards/common/app/retraining.cpp}): \code{FullTraining}, SGD, \code{CrossEntropy}. Einstellbar
+beim Konfigurieren:
+
+\begin{xltabular}{\linewidth}{@{}P{5.6cm}P{1.6cm}L@{}}
+\toprule
+CMake-Variable & Standard & Bedeutung \\
+\midrule
+\code{EDGEIST_BOARD_TRAIN_EPOCHS} & 3 & Epochen über die Proben; 0 schaltet Retraining ab \\
+\code{EDGEIST_BOARD_BATCH_SIZE} & 5 & Größe eines Mikro-Batches \\
+\code{EDGEIST_BOARD_LEARNING_RATE} & 0.01 & Lernrate \\
+\code{EDGEIST_ENABLE_TRAINING} & ON & OFF baut den Trainingscode ganz aus \\
+\bottomrule
+\end{xltabular}
+
+Danach rechnet sie die Inferenz erneut und committet einen Checkpoint. Jeder Reset setzt mit dem
+neuesten Stand fort; die Generation steigt.
+
+\section{Training am PC und am Gerät vergleichen}\label{sec:train-compare}
+
+\pfad{examples/train_compare/} prüft, ob das Gerät genau so trainiert wie der PC. Dasselbe
+Modell wird mit demselben Rezept (gleiche Proben in gleicher Reihenfolge, gleicher Verlust,
+gleicher Optimierer) am PC und auf dem Gerät trainiert; ein Skript vergleicht Verlust je Schritt,
+Ausgaben und trainierte Gewichte.
+
+\begin{enumerate}
+  \item \textbf{Fall exportieren:} \code{export_case.py --arch mobilenet|lstm|gru --out <fall>}
+        schreibt Modell, Anfangsgewichte, Datensatz und Rezept in ein Verzeichnis. Wichtige
+        Schalter: \code{--variant v2} oder \code{v3} (MobileNetV3-Small), \code{--width},
+        \code{--num-layers} und \code{--dense-layers} (gestapelte LSTM/GRU),
+        \code{--data-type int8}, \code{--mode},
+        \code{--loss}, \code{--optimizer}, \code{--learning-rate}, \code{--bptt-window},
+        \code{--gradient-clip-norm}, \code{--weights eigene.npz}, \code{--backend torch}.
+  \item \textbf{Am PC trainieren:} \code{train_pc.py --case <fall>} (numpy-Referenz, oder
+        \code{--backend torch}).
+  \item \textbf{Auf dem Gerät trainieren:} als Host-Programm
+        (\code{edgeist-train-compare --case <fall> --log <fall>/device.log}, mit
+        \code{--nodes 5} als simulierter Cluster), verteilt auf mehrere Boards
+        (Abschnitt~\ref{sec:cluster-tests}) oder als Firmware:
+\begin{lstlisting}[style=sh]
+cmake --preset nucleo-f767zi-release -B build/f767-train-compare \
+    -DEDGEIST_BOARD_APP=train_compare -DEDGEIST_BOARD_CASE_DIR=build/train_compare/mobilenet
+cmake --build build/f767-train-compare
+# flashen (Kapitel 10), dann mitschneiden und RESET drücken:
+python3 examples/train_compare/capture_log.py --port /dev/ttyACM0 \
+    --out build/train_compare/mobilenet/board_f767.log
+\end{lstlisting}
+  \item \textbf{Vergleichen:}
+        \code{compare.py --case <fall> --device <fall>/board_f767.log}. Ergebnis
+        \code{PASS} oder \code{FAIL}; Rückgabewert 0, 1 oder 2 (nicht vergleichbar).
+\end{enumerate}
+
+Toleranz: $10^{-5} + 10^{-4}\cdot|\text{PC-Wert}|$ für Verluste, entsprechend für Ausgaben und
+Gewichte; int8-Gewichte müssen identisch sein (verglichen mit einer numpy-Simulation, weil PyTorch
+die int8-Regel nicht kennt). Kleine fp32-Abweichungen sind normal (andere Summationsreihenfolge,
+andere \code{exp}/\code{tanh}).
+
+\begin{hinweis}[Ältere Anleitung]
+Die deutsche Anleitung \pfad{anleitung_modell_exportieren_trainieren_vergleichen.pdf} vom
+18.11.2026 nennt noch das Preset \code{stm32h563zi-release} und den Pfad
+\pfad{examples/stm32-h563zi}. Heute heißen sie \code{nucleo-h563zi-release} und
+\pfad{boards/nucleo-h563zi}; für die anderen Boards gilt das Schema \code{<board>-release}.
+\end{hinweis}
+
+\section{Messwerte}
+
+\begin{xltabular}{\linewidth}{@{}P{3.6cm}P{3.2cm}L@{}}
+\toprule
+Board & MNIST-Modell, Training je Probe & \code{train_compare} MobileNetV1 fp32 \\
+\midrule
+NUCLEO-H563ZI & 3,9--4,0\,ms & lief (Zeit nicht festgehalten) \\
+NUCLEO-F767ZI & 3,15\,ms & PASS, 18,3\,ms je Probe, 49 von 64 richtig wie am PC \\
+NUCLEO-N657X0-Q & 1,30\,ms & PASS, 8,35\,ms je Probe (bei 600\,MHz 10,9\,ms) \\
+FRDM-MCXN947 & 6,50\,ms & PASS, 42,3\,ms je Probe \\
+MCBSTM32F200 & 22,7--22,8\,ms (Software-Gleitkomma) & passt nicht; GRU-Fall statt dessen: PASS,
+  32 → 127 von 128 richtig, 57,8\,ms je Probe \\
+\bottomrule
+\end{xltabular}
+
+Mit demselben Modell und denselben Proben ergeben alle Boards dieselben Verluste; beim
+\code{train_compare}-Vergleich lag die größte Verlustabweichung zum PC bei $7\cdot 10^{-7}$.

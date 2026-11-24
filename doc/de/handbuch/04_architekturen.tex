@@ -1,0 +1,150 @@
+\chapter{Unterstützte Modellarchitekturen}\label{kap:architekturen}
+
+Welche Netze Edgeist ausführen und trainieren kann, folgt aus zwei Dingen: aus den Blöcken,
+die es kennt (Kapitel~\ref{kap:bloecke}), und aus den Verbindungen, die zwischen ihnen erlaubt
+sind. Dieses Kapitel beschreibt die Verbindungen, leitet daraus die Architekturen ab und nennt,
+was nicht geht.
+
+\section{Verbindungen}\label{sec:verbindungen}
+
+Ein Modell mit $L$ Schichten hat $L+1$ Tensoren: Tensor~0 ist der Modelleingang, Tensor
+$i+1$ der Ausgang von Schicht~$i$, Tensor~$L$ der Modellausgang. Welche Tensoren eine Schicht
+liest, steht in ihrer Vorgängertabelle. Die Schichten werden in Dateireihenfolge gerechnet;
+eine Schicht darf nur frühere Schichten lesen.
+
+\begin{center}
+\begin{tikzpicture}[
+  l/.style={draw=accent, fill=accent!6, rounded corners=2pt, font=\small, minimum height=0.75cm, minimum width=1.7cm, align=center},
+  a/.style={-Stealth, thick, accent!70!black}]
+\node[font=\small\bfseries] at (0,1.55) {Kette};
+\node[l] (c1) at (-2.2,0) {Conv2d};
+\node[l] (c2) at (0,0) {ReLU};
+\node[l] (c3) at (2.2,0) {Linear};
+\draw[a] (c1) -- (c2); \draw[a] (c2) -- (c3);
+
+\node[font=\small\bfseries] at (8.0,1.55) {Skip-Verbindung (Residualblock)};
+\node[l] (s0) at (5.0,0) {Block-\\eingang};
+\node[l] (s1) at (7.0,0) {Conv2d};
+\node[l] (s2) at (9.0,0) {Conv2d};
+\node[l] (s3) at (11.0,0) {Add};
+\draw[a] (s0) -- (s1); \draw[a] (s1) -- (s2); \draw[a] (s2) -- (s3);
+\draw[a] (s0.north) .. controls +(0,0.75) and +(0,0.75) .. (s3.north);
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{Kette:} Jede Schicht liest die vorige. Jede Grenze zwischen zwei Schichten ist
+        eine gültige Stelle, um das Modell auf Knoten zu verteilen.
+  \item \textbf{Mehrere Leser:} Der Ausgang einer Schicht darf von beliebig vielen späteren
+        Schichten gelesen werden. Edgeist hält einen solchen Tensor in einem eigenen Bereich, bis
+        sein letzter Leser gerechnet hat.
+  \item \textbf{Zusammenführen mit \code{Add}:} \code{Add} ist der einzige Block mit zwei
+        Eingängen; er summiert elementweise. Damit entstehen Skip-Verbindungen (der Block liest
+        seinen Eingang am \code{Add} noch einmal) und parallele Zweige, die ein \code{Add}
+        zusammenführt (z.\,B. eine Faltung auf dem Skip-Pfad).
+  \item \textbf{Rückwärts:} Beim Training werden Gradienten, die an einer Verzweigung
+        zusammenlaufen, summiert.
+\end{itemize}
+
+\section{Regeln für ausführbare Graphen}\label{sec:graph-regeln}
+
+\begin{xltabular}{\linewidth}{@{}P{6.0cm}L@{}}
+\toprule
+Regel & Folge, wenn verletzt \\
+\midrule
+Nur Schicht~0 liest den Modelleingang & schon im Format nicht ausdrückbar; eine
+  Skip-Verbindung vom Eingang braucht eine Schicht davor \\
+Jeder Ausgang außer dem letzten wird gelesen & \code{UnsupportedLayer}: \enquote{the output of
+  a layer is not read by any later layer} \\
+Höchstens 16 gleichzeitig gehaltene Tensoren & \code{UnsupportedLayer} bei \code{init} \\
+Beim Verteilen: kein Schnitt durch eine Skip-Verbindung & \code{InvalidArgument}:
+  \enquote{partition starts/ends inside a skip connection} \\
+\bottomrule
+\end{xltabular}
+
+\section{Architekturen}\label{sec:architekturen}
+
+\subsection*{Vollständig verbundene Netze (MLP)}
+\code{Linear} und Aktivierungen im Wechsel, am Ende \code{Softmax} oder Logits. Beispiele:
+das MNIST-Modell der Standard-Firmware (\code{Linear(784, 10)}, \code{Softmax}) und das
+Cluster-Modell 784-16-16-10. Alle Datentypen, alle Trainingsarten, jede Grenze ist ein gültiger
+Schnitt.
+
+\subsection*{Faltungsnetze (CNN)}
+\code{Conv2d}, \code{BatchNorm2d}, Aktivierung, \code{MaxPool2d} oder
+\code{AdaptiveAvgPool2d}, dann \code{Flatten} und ein \code{Linear}-Klassifikator.
+BatchNorm wird beim Export meist in die Faltung gefaltet, Aktivierungen verschmolzen.
+
+\subsection*{MobileNetV1}
+Eine Stem-Faltung, danach Paare aus Depthwise-Faltung (\code{groups} = Kanäle, 3×3) und
+Pointwise-Faltung (1×1), jeweils mit BatchNorm und ReLU6, am Ende globales
+Mittelwert-Pooling und ein \code{Linear}-Kopf. Das Referenzmodell (Breite 0,25, 96×96×3,
+zwei Klassen) hat nach dem Export 30 Schichten; in int8 braucht seine Inferenz 73\,728~Byte
+Arena. Üblich ist, die Faltungen einzufrieren und nur den Kopf auf dem Gerät nachzutrainieren.
+Am Board gelaufen: MobileNetV1 0,25 mit 32×32×3 und zehn Klassen (\code{train_compare}).
+
+\subsection*{MobileNetV2}
+Inverted-Residual-Blöcke: Pointwise-Expansion, Depthwise-Faltung, lineare
+Pointwise-Projektion; bei Schrittweite~1 und gleicher Kanalzahl addiert ein \code{Add} den
+Blockeingang auf den Ausgang. Ausgeführt und trainiert wie MobileNetV1; beim Verteilen liegen
+die Schnitte vor oder hinter einem Block, nie darin.
+
+\subsection*{MobileNetV3-Small}
+Der Aufbau von torchvisions \code{mobilenet_v3_small}: Stem-Faltung 3×3 mit HardSwish, elf
+Bneck-Blöcke (Pointwise-Expansion, Depthwise-Faltung 3×3 oder 5×5, in neun Blöcken ein
+Squeeze-and-Excitation, lineare Projektion, \code{Add} bei gleicher Form), eine 1×1-Faltung mit
+HardSwish, Pooling, \code{Linear} mit HardSwish und der \code{Linear}-Klassifikator. Das
+Squeeze-and-Excitation ist Pooling, zwei 1×1-Faltungen mit ReLU und HardSigmoid und eine
+\code{Mul}-Schicht mit einem Wert je Kanal (Abschnitt~\ref{blk:mul}). Bei Breite~1,0 hat das Netz
+genau die Kanäle und Parameter von torchvision (ohne das Dropout vor dem Klassifikator). Nach dem
+Export (BatchNorm gefaltet, Aktivierungen verschmolzen) sind es 80 Schichten. Am Board gelaufen:
+MobileNetV3-Small 0,25 mit 32×32×3 und zehn Klassen, verteilt auf alle fünf Boards
+(\code{train_compare}, Abschnitt~\ref{sec:train-compare}). MobileNetV3-Large wird nicht
+gesondert unterstützt; seine Blöcke sind dieselben.
+
+\subsection*{Residualnetze und parallele Zweige}
+Beliebige Blöcke mit \code{Add}, auch mehrere Blöcke hintereinander, ein Tensor mit drei oder
+mehr Lesern, eine Faltung auf dem Skip-Pfad, ein rekurrenter Layer in einer Skip-Verbindung.
+
+\subsection*{Rekurrente Netze (LSTM, GRU)}
+\begin{itemize}
+  \item \textbf{Klassifikator auf dem letzten Zeitschritt:} \code{LSTM} oder \code{GRU} gibt den
+        letzten Zustand aus, ein \code{Linear} klassifiziert. Referenzmodell: 9 Merkmale, 64
+        Zustände, 128 Schritte, 6 Klassen.
+  \item \textbf{Ausgabe je Zeitschritt:} der rekurrente Layer gibt die ganze Sequenz aus
+        (\code{T} Zeilen); ein \code{Linear} liest sie geflacht.
+  \item \textbf{Gestapelt:} mehrere rekurrente Layer hintereinander, alle außer dem letzten
+        geben die Sequenz aus; \code{Dropout} dazwischen. Der Exporter zerlegt
+        \code{nn.LSTM(num_layers=2)} so.
+  \item \textbf{Zustand über Aufrufe:} auf Wunsch bleibt der Zustand zwischen Aufrufen erhalten
+        (Streaming, Abschnitt~\ref{sec:inferenz-rnn}).
+\end{itemize}
+
+\section{Datentypen und Training je Architektur}
+
+\begin{xltabular}{\linewidth}{@{}P{3.4cm}P{1.2cm}P{1.2cm}P{1.6cm}L@{}}
+\toprule
+Architektur & fp32 & fp16 & int8 & Training auf dem Gerät \\
+\midrule
+MLP & ja & ja & ja & alle Trainingsarten \\
+CNN, MobileNetV1, V2, V3-Small & ja & ja & ja & alle Trainingsarten in fp32/fp16; in int8 nur
+  \code{Linear}-Schichten mit Gewichtsmaßstab (der Kopf) \\
+LSTM, GRU & ja & ja & ohne Maßstäbe & mit \code{bptt_window > 0}
+  (Abschnitt~\ref{sec:bptt}); Zustand und Gates immer float32 \\
+mit verschmolzenem HardSwish & ja & ja & ja & nur Schichten dahinter (z.\,B. der Kopf von
+  MobileNetV3-Small); sonst mit \code{--fuse_hardswish never} exportieren \\
+\bottomrule
+\end{xltabular}
+
+\section{Nicht unterstützt}\label{sec:nicht-unterstuetzt}
+
+\begin{itemize}
+  \item \code{torch.cat}/Konkatenation, Indizieren, Multiplikation mit einer Konstanten.
+  \item \code{Conv1d}, \code{Embedding}, Attention/Transformer.
+  \item Bidirektionale LSTM/GRU, \code{proj_size}, LSTM/GRU in int8 mit Maßstäben.
+  \item Asymmetrisches Padding, \code{ceil_mode} beim Pooling.
+  \item Variable Sequenzlänge: die Länge steht fest im Modell.
+  \item Batch-Statistik: BatchNorm benutzt die gespeicherte Statistik und aktualisiert sie nie.
+  \item Reine Ganzzahlarithmetik in int8: das Umrechnen nach der Akkumulation ist float32
+        (die Zielchips haben eine FPU).
+\end{itemize}

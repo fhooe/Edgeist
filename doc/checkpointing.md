@@ -5,6 +5,12 @@ in a separate *checkpoint container* managed by `edgeist::CheckpointManager`
 (`runtime/include/edgeist/runtime/checkpoint.hpp`). The manager talks to flash
 through the chip-independent `FlashDriver` interface.
 
+Related pages: [`on_device_training.md`](on_device_training.md) (storage backends, optimizer
+state), [`distributed_protocol.md`](distributed_protocol.md) (the commit over several
+nodes), [`stm32h563zi.md`](stm32h563zi.md) (the flash layout of the board),
+[`memory_budget.md`](memory_budget.md) (which images fit a slot); index:
+[`README.md`](README.md).
+
 ## Memory roles
 
 | Image | Where | Written by | Purpose |
@@ -18,6 +24,21 @@ Training always runs on the SRAM copy (`SramStorage`). Flash is touched only by
 `commit()`. This restores what the pre-v2 `inferenceFlash` / `inferenceSram`
 split offered: the original weights stay untouched and can be restored at any
 time.
+
+A checkpoint holds the trainable image and nothing else. Parameter blocks that
+the model stores as frozen stay in the model image and are read from there
+(`doc/quantisation.md`, section 5), so a model whose head alone is trainable has
+a checkpoint of the size of its head. A node of a cluster with a partition image
+(`doc/file_format.md`, section 3.3) checkpoints the window of its layers, with
+the fingerprint of its own partition image, so a checkpoint is never loaded by a
+node of another partition. The trainable image may be empty (a node whose layers
+train nothing): the manager then keeps generations with payloads of 0 bytes, so
+that the node takes part in the two-phase commit of its cluster like the others. The optimizer state (momentum, Adam
+moments, the count of optimizer steps) and the state of recurrent layers are
+not saved: both start from zero after `ModelRuntime::init`
+(`doc/on_device_training.md`, "Optimizers"; `doc/recurrent_layers.md`,
+section 4). `doc/memory_budget.md` says which trainable images fit a slot of
+the NUCLEO-H563ZI.
 
 ```cpp
 edgeist::CheckpointManager checkpoints(flash_driver, factory_image, edgeist::model_fingerprint(model_image));

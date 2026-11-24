@@ -1,0 +1,183 @@
+\chapter{Inferenz auf dem Mikrocontroller}\label{kap:inferenz}
+
+\section{Was die Firmware nach dem Reset tut}\label{sec:ablauf-firmware}
+
+Alle Boards haben dasselbe \code{main()} (\pfad{boards/common/firmware/main.c}) und dieselbe
+Anwendung (\pfad{boards/common/app/}). Nur \code{board_init()} und der Netzwerktreiber sind
+boardspezifisch.
+
+\begin{enumerate}
+  \item \code{board_init()}: Takt auf das Maximum des Chips, Caches und MPU, Konsole, LEDs,
+        Millisekundentakt (\pfad{boards/<board>/board/board.c}).
+  \item \code{edgeist_net_init()}: Netzwerkschicht starten; wartet nicht auf einen Link
+        (Abschnitt~\ref{sec:netzwerk}).
+  \item \code{edgeist_app_run()}: die Anwendung (\pfad{app_default.cpp}):
+  \begin{enumerate}
+    \item Banner mit Version, Board, Knotennummer und Takt; Zyklenzähler einschalten.
+    \item Eingebettete Dateien prüfen: Modell, Werksgewichte, Beispielproben.
+    \item Checkpoint-Flash öffnen und den neuesten gültigen Checkpoint dieses Modells ins RAM
+          laden, sonst die Werksgewichte (\enquote{Weights: loaded from \dots}).
+    \item Speicher planen und ausgeben (\enquote{Memory plan: \dots}); Schichtbereich dieses
+          Boards bestimmen (\enquote{Layers [0, 2) run on this board}).
+    \item Runtime initialisieren; im Cluster zusätzlich mit den anderen Boards verbinden.
+    \item \textbf{Inferenz} über alle Beispielproben (\pfad{inference.cpp}), mit Zeit je Probe.
+    \item Retraining, erneute Inferenz und Checkpoint (Kapitel~\ref{kap:retraining}).
+    \item \enquote{Edgeist: done}, grüne LED an.
+  \end{enumerate}
+  \item Danach bedient \code{main()} für immer das Netzwerk (\code{edgeist_net_poll()}):
+        Ping, DHCP, Echo-Dienst, Adressmeldung.
+\end{enumerate}
+
+\section{Die Aufrufe der Runtime}\label{sec:runtime-api}
+
+Eine eigene Anwendung braucht nur wenige Aufrufe. Jeder gibt einen \code{Status} zurück, der
+geprüft werden muss; nach \code{init} belegt kein Aufruf mehr Speicher.
+
+\begin{lstlisting}[style=c]
+#include "edgeist/edgeist.hpp"
+
+// Modellabbild (im Flash) und trainierbares Abbild (Arbeitskopie im RAM)
+edgeist::ModelView view{edgeist::ConstByteSpan(model_image), edgeist::ConstByteSpan(trainable_image)};
+edgeist::SramStorage storage{edgeist::ByteSpan(trainable_image)};
+edgeist::ScratchArena arena{edgeist::ByteSpan(arena_bytes)};      // alle Puffer kommen hierher
+
+edgeist::TrainingConfig config{};
+config.mode = edgeist::RuntimeMode::InferenceOnly;
+
+edgeist::MemoryReport report;
+auto status = edgeist::MemoryPlanner::estimate(view.info(), config, report);   // passt es?
+
+edgeist::ModelRuntime runtime;
+status = runtime.init(view, storage, arena, config);   // prüft, plant, belegt
+status = runtime.inference(input, output);              // float-Spans
+\end{lstlisting}
+
+\begin{xltabular}{\linewidth}{@{}P{5.6cm}L@{}}
+\toprule
+Aufruf & Zweck \\
+\midrule
+\code{ModelView}, \code{view.info()} & Modell lesen und prüfen; Schichten, Formen, Größen \\
+\code{MemoryPlanner::estimate} & Speicherbedarf vor dem Belegen \\
+\code{ModelRuntime::init} & prüfen, planen, Puffer aus der Arena nehmen \\
+\code{inference(input, output)} & eine Vorhersage aus float-Eingängen \\
+\code{inference_u8(input, output)} & dasselbe aus 8-Bit-Eingängen (int8-Modelle) \\
+\code{inference_with_trace(...)} & Inferenz mit den Ausgängen jeder Schicht, zur Fehlersuche \\
+\code{reset_state()} & Zustand rekurrenter Schichten auf null \\
+\code{memory_report()}, \code{stats()} & Speicher und Zähler der laufenden Runtime \\
+\bottomrule
+\end{xltabular}
+
+Ein vollständiges Programm mit festen Puffern ist \pfad{examples/embedded/main.cpp}; es läuft
+am PC.
+
+\section{Speicher: Flash, RAM, Arena}
+
+\begin{itemize}
+  \item \textbf{Flash:} Modellabbild (eingefrorene Gewichte werden dort direkt gelesen),
+        Werkskopie des trainierbaren Abbilds, Beispieldaten, Programmcode, Checkpoint-Slots.
+  \item \textbf{RAM:} Arbeitskopie des trainierbaren Abbilds, die Arena, Puffer der Anwendung,
+        lwIP, Stack.
+  \item \textbf{Arena:} eine feste Fläche (in der Standard-Firmware 262\,144~Byte,
+        \code{EDGEIST_BOARD_ARENA_BYTES}). Für Inferenz braucht sie Platz für die größten
+        Aktivierungen und gehaltene Tensoren; die Zeile \enquote{Arena: peak \dots} zeigt am
+        Ende, wie viel tatsächlich benutzt wurde.
+\end{itemize}
+
+Für reine Inferenz ohne Training kann das trainierbare Abbild auch im Flash bleiben:
+\code{TrainingConfig::trainable_storage = StorageKind::Flash} mit einem schreibgeschützten
+Backend, z.\,B. dem Checkpoint-Slot über \code{CheckpointManager::map_latest()}, wo der
+Flash-Treiber speicherabgebildet lesen kann.
+
+\section{8-Bit-Eingänge}
+
+Ein mit \code{--quantize --inference_u8} exportiertes Modell nimmt Pixel als Bytes an:
+\code{runtime.inference_u8(pixels, output)}. Jedes Byte wird mit dem Nullpunkt des Eingangs
+direkt in den ersten Puffer geschrieben; es gibt keine float-Kopie des Bildes. Voraussetzung:
+die Runtime besitzt das ganze Modell, der Ausführungstyp ist int8 und das Modell nennt den
+Maßstab seines Eingangs.
+
+\section{Rekurrente Modelle}\label{sec:inferenz-rnn}
+
+Eine Sequenz wird als $T \times I$ float-Werte übergeben, Zeitschritt für Zeitschritt. Mit
+\code{TrainingConfig::recurrent_state_mode = RecurrentStateMode::KeepAcrossCalls} bleibt der
+Zustand zwischen Aufrufen erhalten: So lässt sich ein langer Datenstrom stückweise
+verarbeiten. \code{reset_state()} setzt ihn zurück. Der Zustand ist nicht Teil eines
+Checkpoints.
+
+\section{Die Ausgabe der Standard-Firmware lesen}\label{sec:ausgabe-lesen}
+
+Konsole: 115200~Baud, 8N1, über den virtuellen COM-Port des Debuggers. Ein Lauf auf dem
+NUCLEO-F767ZI (gekürzt):
+
+\begin{lstlisting}
+Network: link up, asking for an address by DHCP
+Network: echo service on UDP and TCP port 7
+Edgeist 2.1.0 on NUCLEO-F767ZI, node 0 of 1, training enabled, core clock 216000000 Hz
+Model: 2 layers, 109 bytes, trainable image 31400 bytes, 784 inputs, 10 outputs
+Weights: loaded from slot A, checkpoint generation 7 (flash ECC errors seen: 0)
+Memory plan: model in flash 109, trainable image 31400 (SRAM copy 31400), ...
+             peak arena 47120 bytes
+Layers [0, 2) run on this board
+  sample 0: label 0, predicted 0, 696 us
+  ...
+Inference before training: 5 of 5 correct, mean loss 2.235, 697 us per sample (worst 706 us)
+Training epoch 1 of 3: mean loss 2.235, 3157 us per sample
+...
+Inference after training: 5 of 5 correct, mean loss 2.226, 696 us per sample (worst 698 us)
+Checkpoint: generation 8 committed to slot B in 1043 ms
+Arena: peak 47120 of 262144 bytes
+Edgeist: done
+Network: address 10.42.1.7 (dhcp)
+\end{lstlisting}
+
+\begin{xltabular}{\linewidth}{@{}P{4.6cm}L@{}}
+\toprule
+Zeile & Bedeutung \\
+\midrule
+\code{core clock} & der Takt, den \code{board_init()} eingestellt hat \\
+\code{Weights: loaded from} & \code{factory image} beim ersten Start, danach \code{slot A}/\code{slot B} mit Generation \\
+\code{flash ECC errors seen} & gefundene ECC-Fehler (H563, MCXN947), z.\,B. nach einem Reset mitten im Commit \\
+\code{Layers [a, b)} & Schichtbereich dieses Boards (im Cluster nur ein Teil) \\
+\code{us per sample} & Zeit je Probe, gemessen mit dem Zyklenzähler \\
+\code{Edgeist: stopped} & Abbruch mit Grund in der Zeile davor; rote LED (Kapitel~\ref{kap:fehler}) \\
+\bottomrule
+\end{xltabular}
+
+\section{Messwerte}\label{sec:messwerte-inferenz}
+
+Standard-Firmware, MNIST-Modell \code{Linear(784, 10)} mit \code{Softmax}, fp32, je Probe:
+
+\begin{xltabular}{\linewidth}{@{}P{3.6cm}P{2.6cm}P{2.6cm}L@{}}
+\toprule
+Board & Kern, Takt & Inferenz & MobileNetV1 0,25 (32×32), Training je Probe \\
+\midrule
+NUCLEO-H563ZI & Cortex-M33, 250 MHz & 910--956\us & -- \\
+NUCLEO-F767ZI & Cortex-M7, 216 MHz & 692--697\us & 18,3\,ms \\
+NUCLEO-N657X0-Q & Cortex-M55, 800 MHz & 317\us & 8,35\,ms \\
+FRDM-MCXN947 & Cortex-M33, 150 MHz & 1505\us & 42,3\,ms \\
+MCBSTM32F200 & Cortex-M3 ohne FPU, 120 MHz & 6,07--6,10\,ms & passt nicht (128 KiB RAM) \\
+\bottomrule
+\end{xltabular}
+
+Das N657 lief vor der Umstellung auf 800\,MHz mit 600\,MHz: 410\us{} Inferenz, 10,9\,ms für das
+MobileNet-Training. Das MCBSTM32F200 rechnet ohne FPU in Software-Gleitkomma und ist deshalb
+etwa neunmal langsamer als das F767; sein Vergleich mit dem PC lief mit einem GRU
+(27,2\,ms Inferenz, 57,8\,ms Training je Probe).
+
+\section{Ein eigenes Modell auf das Board bringen}\label{sec:eigenes-modell}
+
+Die Standard-Firmware ist für Modelle mit 784 Eingängen (28×28) und bis zu 64 Klassen
+gebaut. Modell, Gewichte und Proben werden beim Konfigurieren gewählt:
+
+\begin{lstlisting}[style=sh]
+cmake --preset nucleo-f767zi-release -B build/f767-mein-modell \
+    -DEDGEIST_BOARD_MODEL=$PWD/out/model.hex \
+    -DEDGEIST_BOARD_TRAINABLE=$PWD/out/model_trainable.hex \
+    -DEDGEIST_BOARD_SAMPLES=$PWD/out/samples.bin
+cmake --build build/f767-mein-modell
+\end{lstlisting}
+
+Die Probendatei ist eine Folge von Datensätzen aus 784 float32-Werten (Little Endian) und
+einem Byte mit der Klasse. Andere Eingangsgrößen (MobileNet, LSTM, GRU) bedient die zweite
+Anwendung \code{train_compare} (Abschnitt~\ref{sec:train-compare}), oder man schreibt eine
+eigene Anwendung mit den Aufrufen aus Abschnitt~\ref{sec:runtime-api}.

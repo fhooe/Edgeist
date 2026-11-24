@@ -1,0 +1,106 @@
+% Edgeist -- Handbuch für den Einstieg
+% Übersetzen (aus doc/de):  pdflatex edgeist_handbuch.tex  (dreimal, für Verzeichnisse und Verweise)
+% Die Kapitel liegen in doc/de/handbuch/.
+\documentclass[11pt,a4paper,oneside,parskip=half,toc=bibliography,numbers=noenddot]{scrreprt}
+
+\usepackage[ngerman, provide=*]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xltabular}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc,shapes.geometric}
+\usepackage[most]{tcolorbox}
+\usepackage{csquotes}
+\PassOptionsToPackage{obeyspaces,spaces,hyphens}{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{bookmark}
+
+\definecolor{codebg}{HTML}{F5F6F8}
+\definecolor{accent}{HTML}{1F5FA8}
+\definecolor{warn}{HTML}{B5532A}
+\definecolor{okc}{HTML}{2E7D32}
+\definecolor{boxgrey}{HTML}{E8ECF2}
+
+\addtokomafont{disposition}{\color{accent!80!black}}
+\setkomafont{chapter}{\Huge\bfseries\color{accent!80!black}}
+
+\lstdefinestyle{base}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{black!15},
+  breaklines=true, breakatwhitespace=false,
+  columns=fullflexible, keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt, xrightmargin=4pt,
+  literate={ä}{{\"a}}1 {ö}{{\"o}}1 {ü}{{\"u}}1 {Ä}{{\"A}}1 {Ö}{{\"O}}1 {Ü}{{\"U}}1 {ß}{{\ss}}1 {→}{{$\to$}}1 {µ}{{$\mu$}}1 {×}{{$\times$}}1
+}
+\lstdefinestyle{sh}{style=base, language=bash}
+\lstdefinestyle{c}{style=base, language=C++, morekeywords={auto,noexcept,override,nullptr,constexpr}}
+\lstdefinestyle{py}{style=base, language=Python}
+\lstset{style=base}
+
+\newtcolorbox{hinweis}[1][Hinweis]{colback=accent!5, colframe=accent, fonttitle=\bfseries, title={#1}, sharp corners, boxrule=0.6pt}
+\newtcolorbox{achtung}[1][Achtung]{colback=warn!6, colframe=warn, fonttitle=\bfseries, title={#1}, sharp corners, boxrule=0.6pt}
+\newtcolorbox{merke}[1][Auf einen Blick]{colback=okc!5, colframe=okc, fonttitle=\bfseries, title={#1}, sharp corners, boxrule=0.6pt}
+
+% Code und Pfade mit url gesetzt: Zeilenumbruch nach / _ . - : = , in schmalen Tabellenspalten.
+\urlstyle{tt}
+\makeatletter
+\g@addto@macro{\UrlBreaks}{\do\_\do\-\do\.\do\:\do\=\do\,\do\(\do\)\do\<\do\>\do\|}
+\makeatother
+\newcommand{\pfad}[1]{\nolinkurl{#1}}
+\newcommand{\code}[1]{\nolinkurl{#1}}
+\newcommand{\us}{\,\textmu s}
+
+\setlist{itemsep=2pt, topsep=4pt}
+\setlength{\emergencystretch}{2.5em}
+% Inhaltsverzeichnis: Platz für dreistellige Seitenzahlen (das Handbuch hat über 100 Seiten) und
+% für zweistellige Abschnittsnummern (10.16); die Spalte der Nummern richtet sich nach der breitesten.
+\makeatletter
+\renewcommand*{\@pnumwidth}{2.2em}
+\makeatother
+\DeclareTOCStyleEntry[dynnumwidth]{tocline}{section}
+\renewcommand{\arraystretch}{1.15}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{Edgeist}
+\subtitle{Handbuch für den Einstieg\\[6pt]
+\large Neuronale Netze auf einem und auf mehreren Mikrocontrollern ausführen und nachtrainieren}
+\date{Stand: 21.~November~2026 \quad·\quad Edgeist 2.1.0 mit den Board-Änderungen und Partitionsabbildern (Abschnitt \enquote{Unreleased} im CHANGELOG)}
+\author{}
+
+\begin{document}
+\maketitle
+
+\tableofcontents
+
+\input{handbuch/00_vorwort}
+\input{handbuch/01_ueberblick}
+\input{handbuch/02_setup_edgeist}
+\input{handbuch/03_modelle}
+\input{handbuch/04_architekturen}
+\input{handbuch/05_bloecke}
+\input{handbuch/06_inferenz}
+\input{handbuch/07_retraining}
+\input{handbuch/08_verteilte_inferenz}
+\input{handbuch/09_verteiltes_training}
+\input{handbuch/10_setup_knoten}
+\input{handbuch/11_aenderungen}
+\input{handbuch/12_fehlerbehandlung}
+
+\appendix
+\input{handbuch/a_anhang}
+
+\end{document}

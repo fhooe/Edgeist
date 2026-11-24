@@ -1,0 +1,474 @@
+\chapter{Verteiltes Training}\label{kap:vtraining}
+
+Verteiltes Training benutzt dieselbe Aufteilung, dieselben Verbindungen und dasselbe Protokoll
+wie die verteilte Inferenz (Kapitel~\ref{kap:vinferenz}). Dazu kommen der Rückweg der
+Gradienten, das gemeinsame Anpassen der Gewichte und ein Checkpoint, der auf allen Knoten
+zugleich gilt. Das Ergebnis ist bitgleich mit dem Training auf einem einzelnen Gerät, für SGD,
+Momentum und Adam.
+
+\section{Ein Mikro-Batch über mehrere Knoten}
+
+\begin{lstlisting}[style=c]
+coordinator.begin_micro_batch();             // BeginBatch an jeden Worker
+for (each sample) {
+    coordinator.train_sample(x, y, &loss);   // Train die Kette entlang, Backward zurück
+}
+coordinator.apply_updates(samples);          // Update an jeden Worker
+\end{lstlisting}
+
+\begin{enumerate}
+  \item \textbf{Vorwärts:} Knoten~0 rechnet seine Schichten und schickt mit \code{Train} die
+        Aktivierungen und das Ziel an Knoten~1, der weiter an Knoten~2 usw.
+  \item \textbf{Verlust:} Nur der Knoten mit der letzten Schicht rechnet den Verlust.
+  \item \textbf{Rückwärts:} Er schickt mit \code{Backward} den Gradienten bezüglich der
+        empfangenen Aktivierungen zurück; jeder Knoten rechnet die Gradienten seiner Schichten
+        und gibt den Gradienten an seinem Eingang weiter. Der Verlust reist mit zu Knoten~0.
+  \item \textbf{Schritt:} \code{apply_updates} schickt \code{Update} mit der Zahl der Proben;
+        jeder Knoten passt nur die Gewichte seiner Schichten an.
+\end{enumerate}
+
+Jeder Knoten zählt seine Optimiererschritte selbst; weil jeder Knoten jeden Schritt ausführt,
+stimmen die Zähler überein. Die Zufallsmasken von \code{Dropout} sind gleich wie auf einem
+Gerät, weil der Zustand des Zufallsgenerators mit den Daten reist.
+
+\section{Teil-Training und eingefrorene Knoten}
+
+Der Rückwärtspfad endet an der ersten trainierten Schicht. Ein Knoten schickt den Gradienten an
+seinem Eingang nur, wenn vor seiner Partition noch trainiert wird; sonst trägt \code{Backward} nur
+Verlust und Zufallszustand. Ein Knoten, dessen Partition ganz vor der ersten trainierten Schicht
+liegt (z.\,B. der eingefrorene Merkmalsextraktor beim Training des Kopfs), rechnet nur vorwärts
+und hält in \code{LastLayerTraining} und \code{FrozenLayerTraining} keinen Trainingsspeicher.
+Am PC wählt \code{edgeist-distributed-host --frozen-prefix N} diesen Modus, auf den Boards
+\code{EDGEIST_BOARD_FROZEN_PREFIX=N} (Standardanwendung); der Handshake prüft, dass alle Knoten
+dasselbe eingestellt haben.
+
+\textbf{Showcase: am PC trainieren, nur den Kopf auf einem Board nachtrainieren.}\label{sec:showcase}
+\pfad{examples/showcase}: \pfad{prepare.py} trainiert am PC mit PyTorch ein kleines Faltungsnetz
+auf den handgeschriebenen Ziffern von scikit-learn (auf 28×28 skaliert), aber nur auf den Ziffern
+0 bis 5, und exportiert es mit eingefrorenem Rumpf (drei Faltungen, im Modellabbild) und
+trainierbarem Kopf (zwei \code{Linear}-Schichten, 33\,512~Byte). \pfad{run.py} verteilt es: Der PC
+ist Koordinator mit den Daten und rechnet den eingefrorenen Rumpf (nur Inferenz), das Board mit
+dem meisten RAM trainiert den Kopf mit je 20 Beispielen aller zehn Ziffern nach. Am 23.11.2026 mit
+dem NUCLEO-N657X0-Q: Testgenauigkeit 58,5\,\% → 90,5\,\%, die nie gesehenen Ziffern 6–9 von 0\,\%
+auf 85,7\,\%, 4\,000 Trainingsschritte in 6,2\,s, bitgleich zu einem Prozess. Mit
+\code{--all-boards} rechnen NUCLEO-H563ZI, NUCLEO-F767ZI und FRDM-MCXN947 Teile des Rumpfs (fünf
+Knoten): dieselben Genauigkeiten, bitgleich, 58,4\,s, weil jedes Beispiel vier Verbindungen
+durchläuft. Frühere Versuche verloren dabei Rahmen zwischen zwei Boards: Der DHCP-Server des
+Labornetzes hatte feste Adressen der Labordatei an andere Geräte vergeben. \pfad{run.py} prüft
+die Adressen jetzt vor dem Bauen (\pfad{boards/common/tools/net_addresses.py}). Mit dem H563 oder
+dem MCXN947 als Kopf fand die Prüfung zuerst andere letzte Bits: Deren newlib rechnet \code{expf}
+(Softmax, Verlust) in einfacher Genauigkeit und rundet in etwa einem von zehn Fällen anders als
+glibc am PC. Seit die Laufzeit \code{exp}, \code{log} und \code{tanh} selbst rechnet
+(\pfad{edgeist/runtime/math.hpp}, Abschnitt~\ref{sec:elementarfunktionen}), sind auch diese
+Köpfe bitgleich, ebenso eine Kette aus PC, H563, F767 und MCXN947 als Kopf (63,1\,s) und die
+Kette aus fünf Knoten mit dem N657 als Kopf (58,3\,s).
+
+\begin{lstlisting}[style=sh]
+.venv/bin/python examples/showcase/prepare.py --digits <pfad>/digits.csv.gz
+python3 boards/common/tools/edgeist_dashboard.py      # dann http://127.0.0.1:8090
+python3 examples/showcase/run.py                      # PC und Kopf-Board
+\end{lstlisting}
+
+Das \textbf{Dashboard} zeigt im Browser die Knoten im Netz (nach Ethernet und WLAN, mit Adresse,
+Signalstärke und ob sie an USB hängen), die Schichten des Modells unter dem Knoten, der sie rechnet
+(Inferenz oder Nachtraining), und das Training (Genauigkeit je Ziffer vorher und nachher, Verlust
+je Epoche, Statuszeilen); es braucht nur Pythons Standardbibliothek und lädt nichts aus dem Netz.
+
+\section{Gradientennorm über alle Knoten}
+
+Mit \code{gradient_clip_norm} $> 0$ wird die Norm über die Gradienten aller Knoten gebildet:
+Knoten~0 beginnt die Summe der Quadrate mit seinen Schichten und schickt sie mit
+\code{GradientNorm} an Worker~1, der sie fortsetzt und zurückgibt, dann an Worker~2 usw. -- in
+Schichtreihenfolge, wie auf einem Gerät. Knoten~0 berechnet den Faktor und schickt ihn mit
+\code{Update}.
+
+\section{Rekurrente Schichten im Cluster}
+
+Der Zustand einer rekurrenten Schicht lebt auf dem Knoten, der sie besitzt, und wird nie
+übertragen. \code{coordinator.reset_state()} setzt ihn auf allen Knoten zurück. Ein gestapeltes
+LSTM und GRU (drei Schichten und eine versteckte \code{Linear}-Schicht) ist auf den fünf Boards
+verteilt trainiert worden, je Board eine Schicht (Abschnitt~\ref{sec:cluster-tests}).
+
+\section{Gewichte abgleichen}
+
+\code{coordinator.sync_weights()} liest von jedem Worker die Gewichte seiner Schichten
+(\code{ReadTrainable}) in das Abbild von Knoten~0 und schreibt danach jedem Worker die Teile,
+die er nicht besitzt (\code{WriteTrainable}). Danach hält jedes Board das vollständige trainierte
+Modell. Größere Bereiche werden in Stücke geteilt, deren Größe alle Knoten aus der Aufteilung
+ableiten. Das setzt vollständige Abbilder voraus; hält ein Knoten ein Partitionsabbild
+(Abschnitt~\ref{sec:partitionsabbilder}), liest der Koordinator die trainierten Gewichte der
+anderen mit \code{coordinator.read_trainable(offset, ziel)} dort, wo sie liegen, Stück für
+Stück und ohne Kopie des vollständigen Abbilds.
+
+\section{Checkpoint im Cluster: Zwei-Phasen-Commit}\label{sec:zwei-phasen}
+
+\code{coordinator.commit()} gleicht die Gewichte ab und sichert sie dann auf allen Knoten so,
+dass entweder alle den neuen Stand haben oder keiner:
+
+\begin{enumerate}
+  \item \textbf{Prepare:} Knoten~0 schreibt das neue Abbild in seinen freien Slot, gelöscht,
+        programmiert und geprüft, aber \emph{ohne} Commit-Marke; ein Neustart lädt noch den alten
+        Stand. Dann schickt er \code{Prepare}; jeder Worker tut dasselbe und bestätigt.
+  \item \textbf{Entscheidung:} Haben alle bestätigt, schreibt Knoten~0 seine Commit-Marke. Ab
+        jetzt gilt die neue Generation.
+  \item \textbf{Commit:} Knoten~0 schickt \code{Commit}; jeder Worker schreibt seine Marke.
+\end{enumerate}
+
+Die Generationsnummer ist um eins höher als die höchste, die ein Knoten meldet, also auf allen
+gleich. Scheitert ein \code{Prepare}, schickt Knoten~0 \code{Abort} und kein Knoten wechselt.
+Geht ein \code{Commit} verloren oder startet ein Worker danach neu, gleicht der nächste
+Sitzungsbeginn das aus:
+
+\begin{itemize}
+  \item Ein Worker, dessen vorbereitete Generation der bestätigten von Knoten~0 entspricht,
+        bekommt \code{Commit} noch einmal (\emph{roll forward}).
+  \item Jeder andere vorbereitete Slot wird verworfen.
+  \item Unterscheiden sich die bestätigten Generationen trotzdem (Board getauscht, Flash
+        gelöscht), wird der Knoten mit der höchsten Generation zur Quelle einer
+        \emph{Reparatur}: Knoten~0 verteilt dessen Abbild an alle und committet es überall neu.
+\end{itemize}
+
+\code{coordinator.generation()} nennt die Generation, auf die sich alle geeinigt haben (0:
+Werksgewichte).
+
+Mit Partitionsabbildern sichert jeder Knoten die Parameter, die er hält, auch ein Knoten, der
+nichts trainiert (Checkpoint mit 0~Byte Nutzlast, damit die Generationen gleich bleiben). Eine
+Reparatur ist dann nicht möglich: Die Parameter eines Knotens liegen nur auf diesem Knoten.
+\code{start_session()} meldet abweichende Generationen in dem Fall mit \code{ProtocolError}.
+
+\section{Fehler und Wiederaufnahme}
+
+\begin{itemize}
+  \item Gewichte ändern sich nur in \code{apply_updates()}. Scheitert eine Probe (gestörter
+        Rahmen, Fehler eines Workers, Zeitüberschreitung), bleiben die Gewichte aller Knoten wie
+        nach dem letzten Schritt; \code{needs_abort()} ist gesetzt.
+  \item \code{coordinator.abort()} leert die Gradienten auf allen Knoten und verwirft
+        vorbereitete Slots; nach einem gescheiterten \code{apply_updates()} lädt jeder Knoten
+        zusätzlich seinen letzten Checkpoint. Danach wird der Mikro-Batch wiederholt.
+  \item Ein Worker bricht nie ab; er antwortet mit \code{Error} und wartet auf die nächste
+        Anfrage. Ein Fehler trägt den Knoten, an dem er entstand.
+  \item \textbf{Neustarts auf Boards:} Startet der Koordinator neu, bemerken die Worker über
+        TCP-Keepalive innerhalb weniger Sekunden, dass ihre alten Verbindungen tot sind, bauen alle
+        Verbindungen neu auf und warten auf die nächste Sitzung. Ein neu gestarteter Worker kommt
+        dabei wieder hinein, auch wenn die anderen seine alte Verbindung noch für offen halten.
+  \item Grenze: Optimiererzustand und Schrittzähler sind nicht Teil eines Checkpoints und werden
+        bei einem Rückfall nicht zurückgesetzt.
+\end{itemize}
+
+\section{Partitionsabbilder: jeder Knoten hält nur seine Parameter}\label{sec:partitionsabbilder}
+
+Bis zum 19.11.2026 hielt jeder Knoten das vollständige Modellabbild und das vollständige
+trainierbare Abbild; verteilt wurden Rechnung und Aktivierungen, nicht die Parameter, und der
+kleinste Speicher im Cluster begrenzte die Modellgröße. Ein \emph{Partitionsabbild}
+(\pfad{doc/file_format.md}, Abschnitt~3.3) hält dagegen nur die Parameterblöcke der eigenen
+Schichten, dazu die Header und Vorgängertabellen \emph{aller} Schichten. Jeder Knoten kennt so
+Formen, Graph und gültige Schnitte des ganzen Modells, speichert aber nur, womit er rechnet.
+
+\begin{itemize}
+  \item \textbf{Kennzeichnung:} Bit~0 des Felds \code{flags} im Modell-Header (früher
+        \code{reserved}, alte Leser lehnen solche Abbilder darum ab); direkt hinter der
+        Offset-Tabelle steht ein Partitionsdeskriptor (32~Byte) mit dem Schichtbereich, Größe
+        und CRC32 der vollständigen Abbilder und dem Fenster des trainierbaren Abbilds.
+  \item \textbf{Schichten außerhalb der Partition} behalten Header und Vorgängertabelle mit allen
+        Feldern; nur die Offsets in die eigenen Bytes der Schicht (eingefrorene Blöcke,
+        Gewichtsskalen, Masken) sind 0.
+  \item \textbf{Trainierbares Abbild:} das \emph{Fenster} der Partition im vollständigen Abbild.
+        Die Offsets in den Headern bleiben Offsets im vollständigen Abbild; die Fenster aller
+        Knoten ergeben hintereinander das vollständige Abbild. Ein Knoten, der nichts trainiert,
+        hat ein leeres trainierbares Abbild.
+  \item \textbf{Runtime:} Der Leser (\code{ModelView::validate}) nimmt das Abbild an. Die
+        Runtime, der Speicherplaner und \code{resolve_partition} führen nur die eigene Partition
+        aus und lehnen jeden anderen Bereich mit \code{InvalidArgument} ab; die Bereiche der
+        anderen Knoten löst \code{describe_partition} auf.
+  \item \textbf{Cluster:} Im Handshake zählt der Fingerabdruck des vollständigen Modells.
+        \code{NodeConfig::sync_full_image} muss \code{false} sein; \code{sync_weights()} geht nur
+        auf einem Koordinator mit vollständigem Abbild, sonst liest \code{read_trainable()} die
+        Gewichte von ihren Besitzern. Vollständige und Partitionsabbilder lassen sich mischen.
+\end{itemize}
+
+\textbf{Erzeugen.} \code{edgeist::write_partition_image()} (C++) und \code{write_partition()}
+im Exporter schneiden ein Partitionsabbild aus den vollständigen Abbildern, Byte für Byte gleich;
+\code{join_partitions()} setzt die Abbilder einer Aufteilung wieder zusammen und prüft das
+Ergebnis gegen die CRC32 des Deskriptors. \pfad{tools/validate_model.py} prüft
+Partitionsabbilder, mit \code{--complete-model} und \code{--complete-trainable} auch gegen die
+vollständigen Abbilder. Für die Fälle von \code{train_compare}:
+
+\begin{lstlisting}[style=sh]
+python3 examples/train_compare/split_case.py --case <fall> --nodes 5        # gleichmäßig
+python3 examples/train_compare/split_case.py --case <fall> --budgets 1667484,1360748,817852,1746124,571344
+build/host-release/examples/train_compare/edgeist-train-compare --case <fall> \
+    --node-images <fall>/nodes --log <fall>/cluster.log
+\end{lstlisting}
+
+\code{split_case.py} schreibt \pfad{<fall>/nodes/node<k>/model.hex} und
+\pfad{model_trainable.hex} sowie \pfad{partitions.json}. Mit \code{--budgets} (Flash je Knoten
+für die Dateien des Falls) wählt es die Aufteilung, in der der vollste Knoten am wenigsten voll
+ist; mit \code{--ram-budgets} und \code{--planner} zählt auch der RAM (Arena, trainierbares
+Abbild, Heap für die Schichttabellen, etwa 300~Byte je Schicht). Beim Firmware-Bau eines
+Cluster-Knotens nimmt \pfad{EdgeistFirmware.cmake} automatisch \pfad{<fall>/nodes/node<k>/}
+statt der vollständigen Abbilder; die Aufteilung ist die der Abbilder.
+
+\begin{achtung}[Heap auf dem MCBSTM32F200]
+Der Knoten mit der letzten Schicht trainiert den Klassifikator und hält dessen trainierbares
+Abbild, die Gradienten und ihre Puffer. Auf dem MCB (128~KiB RAM) bliebe dann zu wenig Heap für
+die Schichttabellen eines Modells mit 80~Schichten (rund 24~KB): Die Firmware linkt, scheitert
+aber beim Start. \code{cluster_test.py} ordnet die Boards hinter dem Koordinator deshalb so,
+dass Flash und RAM jedes Boards reichen; das MCB rechnet dann eingefrorene Schichten in der
+Mitte der Kette.
+\end{achtung}
+
+\section{Beispiel: Cluster aus fünf verschiedenen Boards}\label{sec:cluster-vier}
+
+Am 19.11.2026 lief ein Cluster aus allen fünf Boards an einem Switch (zuvor schon einer aus
+den ersten vier):
+
+\begin{xltabular}{\linewidth}{@{}P{2.4cm}P{3.6cm}P{3.6cm}L@{}}
+\toprule
+Knoten & Board & Schichten & je Sitzung \\
+\midrule
+0 (Koordinator) & NUCLEO-H563ZI & $[0,1)$ \code{Linear} 784→16 & 889 Rahmen gesendet \\
+1 & NUCLEO-F767ZI & $[1,2)$ ReLU & 266 Rahmen, Arena 772~Byte \\
+2 & NUCLEO-N657X0-Q (Development Boot) & $[2,3)$ \code{Linear} 16→16 & 266 Rahmen, Arena 1860~Byte \\
+3 & FRDM-MCXN947 & $[3,4)$ ReLU & 266 Rahmen, Arena 772~Byte \\
+4 & MCBSTM32F200 & $[4,6)$ \code{Linear} 16→10, \code{Softmax} & 241 Rahmen, Arena 1468~Byte \\
+\bottomrule
+\end{xltabular}
+
+Modell: MLP 784-16-16-10 aus \code{edgeist-make-mlp-model} (Seed 7), fünf MNIST-Proben, drei
+Epochen, Mikro-Batch 5, SGD mit Lernrate 0,01. Gebaut wie in Abschnitt~\ref{sec:cluster-boards}
+gezeigt, zusätzlich mit \code{-DEDGEIST_BOARD_MODEL=.../mlp.hex},
+\code{-DEDGEIST_BOARD_TRAINABLE=.../mlp_trainable.hex} und
+\code{"-DEDGEIST_BOARD_SPLIT=1;2;3;4"}; Knoten~3 mit
+\code{-DEDGEIST_BOARD_ARENA_BYTES=131072}, Knoten~4 mit \code{8192}.
+
+Ergebnisse:
+
+\begin{itemize}
+  \item \textbf{Gleich wie ein Board:} Ab den Werksgewichten liefern die fünf Boards und
+        dasselbe Modell allein auf dem NUCLEO-F767ZI dieselben Verluste (2,314 $\to$ 2,310
+        $\to$ 2,307, nach dem Training 2,303) und dieselben Vorhersagen; ebenso vorher der
+        Cluster aus vier Boards.
+  \item \textbf{Checkpoint auf allen Boards:} Zwei-Phasen-Commit in 1,7 bis 1,8\,s; nach jedem
+        Reset laden alle Boards dieselbe Generation (Generationen 1 bis 4; mit vier Boards zwölf
+        Sitzungen in 1,4 bis 3,1\,s).
+  \item \textbf{Zeiten:} Inferenz 2,4--2,7\,ms, Training 8,2--8,7\,ms je Probe über alle fünf
+        Boards (vier Boards: 1,7 und 6,8\,ms).
+  \item \textbf{Neustarts:} Nach einem Reset des Koordinators lief die nächste Sitzung nach
+        5 bis 7\,s. Ein Worker am Ende der Kette (MCB) und einer in der Mitte (F767, Koordinator
+        2\,s danach zurückgesetzt) starteten zwischen zwei Sitzungen neu und waren in der
+        nächsten wieder dabei.
+\end{itemize}
+
+\begin{achtung}[Gefunden und behoben: Handshake-Timeout]
+Mit fünf Boards brach der Koordinator bei der ersten Sitzung mit \code{session handshake
+failed: Timeout} ab; mit vier Boards war das einmal vorgekommen. Ursache: Das MCB war nach
+seiner ersten Verbindung einmal zurückgesetzt worden und blieb danach im Verbindungsaufbau
+hängen. Die anderen Knoten hielten die alte Verbindung noch für offen und lehnten die neue als
+Duplikat ab, und auf dem MCB wurde eine Verbindung, die kurz stand und dann abbrach, nie
+erneut versucht. Beides ist im Transport \code{lwip_tcp} behoben
+(Abschnitt~\ref{sec:rollen}), und der Koordinator wartet jetzt bis zu 30\,s auf jedes
+\code{SessionAck}. Abhilfe bei älterer Firmware: alle Knoten neu bauen und flashen.
+\end{achtung}
+
+\section{Testfälle: verteilt trainieren und mit dem PC vergleichen}\label{sec:cluster-tests}
+
+\pfad{examples/train_compare/cluster_test.py} prüft ein Modell von Anfang bis Ende auf den Boards
+eines Labors: Es erstellt das Modell, exportiert es, trainiert es am PC (numpy-Referenz, das
+\enquote{lokale Modell}), teilt die Schichten so auf die Boards auf, dass das vollste Board in
+Flash und RAM am wenigsten voll ist (dazu ordnet es die Boards hinter dem Koordinator), schreibt
+die Partitionsabbilder der Knoten, lässt den Fall am PC auf einem Gerät und auf einem simulierten
+Cluster mit diesen Abbildern laufen, baut für jedes Board eine Firmware mit seinem
+Partitionsabbild und der gemessenen Arena, flasht die Worker und zuletzt den Koordinator,
+schneidet dessen Konsole mit und vergleicht mit \code{compare.py}
+(Abschnitt~\ref{sec:train-compare}). In \pfad{lab_5boards.json} steht der Koordinator zuerst;
+\code{case_budget} und \code{ram_budget} nennen Flash und RAM, die ein Board für einen Knoten
+hat (gemessen mit der Firmware vom 20.11.2026, mit 16~KiB Flash und 4~KiB RAM Reserve).
+
+\begin{lstlisting}[style=sh]
+python3 examples/train_compare/cluster_test.py --list
+python3 examples/train_compare/cluster_test.py --scenario mobilenet_v3
+python3 examples/train_compare/cluster_test.py --scenario all
+python3 examples/train_compare/cluster_test.py --scenario partitioned --build-only
+# Ergebnis: build/cluster_tests/<szenario>/result.json, build/cluster_tests/summary.md
+# (--work-dir <verzeichnis>: anderswo)
+\end{lstlisting}
+
+\code{--build-only} hört nach den Builds auf: Jede Knoten-Firmware ist für ihr Board gelinkt
+(\code{result.json} nennt die Speicherbereiche), kein Board wird geflasht, keine Statuszeile
+gesendet.
+
+\textbf{Teststatus auf dem Display.} Jede Phase geht als Textzeile per UDP an Port~7010; das
+MCBSTM32F200 zeigt die Zeilen auf seinem Display als Protokoll (PASS grün, FAIL und Fehler rot,
+Testüberschriften gelb), das Heltec WiFi Kit~8 auf seinem OLED. Der Koordinator meldet
+zusätzlich den verbundenen Cluster, Schritte, Verlust und Trefferquote. Passt ein Fall in ein
+Board mit Display, rechnet es mit; sonst läuft der Fall auf den anderen Boards, und das
+Display-Board zeigt nur den Status. Eigene Zeilen: \code{boards/common/tools/net_status.py "Text"}.
+
+\textbf{Alle Boards in einem Cluster, Ethernet und WLAN.} \pfad{lab_mixed.json} nimmt jedes
+Board des Labors auf: die fünf Ethernet-Boards, das PSOC Edge E84 AI Kit, die vier ESP32-Boards,
+das Heltec WiFi Kit~8, den Raspberry Pi Zero~W und das Sipeed M0S Dock, dreizehn Boards (ein Cluster daraus hat höchstens elf
+Knoten, siehe \emph{Verbindungen}). Das Feld \code{flash} eines
+Boards sagt, wie es gebaut und geflasht wird: \code{psoc} über den KitProg3, \code{esp-idf} und
+\code{esp8266} mit \pfad{tools/idf.sh} bzw.\ \pfad{tools/sdk.sh} über den USB-Port in
+\code{console}, \code{pi} per SSH nach \pfad{\textasciitilde/edgeist-cluster} neben der
+Standard-Firmware, \code{bouffalo} über den Boot-ROM am eigenen USB des M0S Dock. Alle Knoten müssen sich in \emph{einem} IP-Netz erreichen, ohne NAT dazwischen:
+der Switch der Ethernet-Boards an einem LAN-Port des WLAN-Routers, oder der WLAN-Router als Access
+Point am Switch; im Labor ist das die Lab-Bridge, die ihr WLAN \code{edgeist-lab} mit dem
+Ethernet verbindet (\pfad{boards/esp32-poe-iso}). Die Labordatei nutzt 10.42.1.240 bis .251 im
+Ethernet-Netz (Gateway .254; die Ethernet-Boards mit den Adressen aus \pfad{lab_5boards.json}).
+Der Router dort vergibt per DHCP den ganzen Bereich: Am 23.11.2026 antwortete auf .238 bis .252
+niemand, und das Skript prüft die Adressen vor dem Flashen. \code{--subnet} und \code{--gateway}
+verlegen alle Adressen in ein anderes Netz, etwa das eines WLAN-Routers
+(\code{--subnet 192.168.178 --gateway 192.168.178.1}). Die WLAN-Boards nehmen die Adresse ihres Eintrags, der Raspberry Pi behält seine
+DHCP-Adresse (\code{"ip": "auto"} fragt sie per SSH ab). Der Koordinator braucht eine Konsole, die
+das Skript lesen kann, ohne den Chip zurückzusetzen (ST-LINK, MCU-Link, KitProg3 oder der Pi per
+SSH; kein ESP-Board).
+
+\textbf{Verbindungen.} Jeder Knoten hält eine TCP-Verbindung zu jedem anderen. Unter lwIP
+(Ethernet-Boards, PSOC) kostet jede RAM: das Empfangsfenster des Transports (5\,840~Byte, beim MCB
+2\,920) und eine lwIP-Verbindung (164~Byte); das RAM-Budget eines Boards sinkt also mit der Größe
+des Clusters (H563 mit zwölf Knoten 504\,188~Byte, mit fünf 546\,216). lwIP erlaubte fest zehn
+Verbindungen (\code{MEMP_NUM_TCP_PCB}), zu wenige ab acht Knoten; \pfad{EdgeistFirmware.cmake} gibt
+einem Knoten größerer Cluster jetzt Knotenzahl~+~3. Das ESP8266 RTOS SDK erlaubt höchstens 16
+Sockets, bis zu sieben davon brauchen die Dienste des Knotens: Das Heltec WiFi Kit~8 kann in einem
+Cluster von höchstens acht Knoten sein, größeren bleibt es fern (\code{max_nodes}).
+
+Welche Boards mitrechnen, entscheidet das Skript je Szenario: Ein Board, das nicht einmal den
+kleinsten Teil des Modells hält, bleibt draußen, ebenso Boards über die Zahl der möglichen Teile
+hinaus (das LSTM hat sechs Schichten); passt keine Aufteilung, gehen zuerst die Display-Boards
+(\code{"monitor": true}), dann die kleinsten. Die Zusammenfassung nennt sie (Spalte
+\emph{Ausgelassen}); \code{--all-boards} macht das zum Fehler, \code{--skip <name>} lässt ein
+Board ganz weg. Bis acht Knoten probiert das Skript jede Reihenfolge der Boards, darüber sucht es
+sie (lokale Suche: zwei Boards tauschen oder eines versetzen, solange das vollste Board leerer
+wird). Nach dem letzten Szenario bekommt jedes Board seine Standard-Firmware zurück (\code{--keep}:
+nicht).
+
+\begin{lstlisting}[style=sh]
+L=examples/train_compare/lab_mixed.json
+python3 examples/train_compare/cluster_test.py --lab $L --scenario mobilenet_v1 --build-only
+python3 examples/train_compare/cluster_test.py --lab $L --scenario mobilenet_v1,lstm,mobilenet_v3
+python3 examples/train_compare/cluster_test.py --lab $L --skip heltec
+\end{lstlisting}
+
+Stand 23.11.2026: Für \code{mobilenet_v1} (elf Knoten), \code{lstm} (sechs, das Modell hat sechs
+Schichten), \code{partitioned} und \code{mobilenet_v3} (je elf; ohne das Heltec, das nur in Clustern
+bis acht Knoten sein kann) linkt jede Knoten-Firmware, und derselbe Cluster am PC ist PASS. Auf den Boards
+lief zuerst der Ethernet-Teil: \code{mobilenet_v1} auf H563, N657, MCXN und F767 mit PASS
+(Verlust bis 4,8e-7 vom PC entfernt, wie am 19.11.). Der erste Versuch hing bei \enquote{Cluster: waiting for 3 other board(s)}: Nach dem
+Einschalten lief auf dem H563 noch der Koordinator des Fünf-Knoten-Clusters vom 20.11.2026 und
+wartete auf seine Worker; er antwortete den neuen Workern mit dem Hello von fünf Knoten, und jeder
+gab auf (\enquote{peer was configured with a different node count}). Seitdem bekommt das Board
+des Koordinators seine Standard-Firmware, bevor die Worker geflasht werden. Am Nachmittag lief der erste gemischte Cluster über die
+Lab-Bridge: H563 (Koordinator), F767 und MCXN am Switch, PSOC, Thing Plus und LOLIN32 im WLAN
+\code{edgeist-lab}; \code{mobilenet_v1} und \code{lstm} mit PASS (Verlust bis 4,8e-7 bzw.\ 3,9e-6
+vom PC entfernt), danach hatte jedes Board wieder seine Standard-Firmware. Die Budgets der WLAN-Boards (gemessen an ihren
+Knoten-Firmwares) nennt \pfad{examples/train_compare/README.md}, Abschnitt~14.5, mit einer Liste
+für die Vorbereitung eines Laufs.
+
+\textbf{Ergebnisse vom 19.11.2026}, noch mit vollständigen Abbildern auf jedem Knoten und den
+Boards in der Reihenfolge der Labordatei; nur die letzte Zeile, \code{partitioned}, lief am
+20.11.2026 mit Partitionsabbildern und umgeordneten Boards (\emph{Das größte Modell}, unten).
+Alle Szenarien PASS: am PC lokal, am PC verteilt und auf den Boards gegen das numpy-Training am
+PC; Verlustabweichung = größte Abweichung des Verlusts eines Schritts; Zeit je Probe für
+Inferenz / Training über den ganzen Cluster:
+
+{\small
+\begin{xltabular}{\linewidth}{@{}P{2.1cm}P{1.4cm}P{4.3cm}P{1.1cm}P{1.2cm}L@{}}
+\toprule
+Szenario & Para\-meter & Knoten: Schichten & Boards & Verlust\-abw. & je Probe (ms) \\
+\midrule
+\code{mobilenet_v1} & 10\,778 & H563 $[0,2)$, F767 $[2,5)$, N657 $[5,8)$, MCXN $[8,11)$, MCB $[11,14)$ & PASS & 4.8e-7 & 40 / 42 \\
+\code{mobilenet_v2} & 9\,994 & H563 $[0,4)$, F767 $[4,7)$, N657 $[7,13)$, MCXN $[13,18)$, MCB $[18,22)$ & PASS & 9.5e-7 & 53 / 55 \\
+\code{mobilenet_v3} & 111\,524 & H563 $[0,16)$, F767 $[16,29)$, N657 $[29,44)$, MCXN $[44,67)$, MCB $[67,80)$ & PASS & 4.2e-5 & 80 / 87 \\
+\code{lstm} & 6\,100 & H563 $[0,1)$, F767 $[1,2)$, N657 $[2,3)$, MCXN $[3,4)$, MCB $[4,6)$ & PASS & 3.2e-6 & 8 / 18 \\
+\code{gru} & 4\,660 & H563 $[0,1)$, F767 $[1,2)$, N657 $[2,3)$, MCXN $[3,4)$, MCB $[4,6)$ & PASS & 1.8e-7 & 6 / 14 \\
+\code{largest_5} & 140\,946 & H563 $[0,16)$, F767 $[16,29)$, N657 $[29,44)$, MCXN $[44,67)$, MCB $[67,80)$ & PASS & 6.6e-6 & 100 / 108 \\
+\code{largest} & 206\,803 & H563 $[0,20)$, F767 $[20,39)$, N657 $[39,59)$, MCXN $[59,80)$ & PASS & 7.2e-6 & 34 / 36 \\
+\code{partitioned} & 403\,354 & H563 $[0,1)$, N657 $[1,54)$, MCB $[54,59)$, MCXN $[59,76)$, F767 $[76,80)$ & PASS & 2.7e-5 & 61 / 62 \\
+\bottomrule
+\end{xltabular}
+}
+
+Modelle: MobileNetV1 und V2 mit Breite 0,25, MobileNetV3-Small mit 0,25 (Szenario
+\code{mobilenet_v3}), 0,285 (\code{largest_5}), 0,35 (\code{largest}) und 0,5
+(\code{partitioned}), jeweils 32×32×3 und
+zehn Klassen, trainiert wird der Klassifikator auf dem letzten Knoten; LSTM und GRU mit drei
+gestapelten Schichten (4→16, 16 Schritte), einer versteckten \code{Linear}-Schicht und dem
+Klassifikator, alle Schichten trainiert, je Board eine Schicht. \code{largest} passt nicht in
+das MCB: Es lief auf den anderen vier Boards, das MCB zeigte den Status. Derselbe
+MobileNetV3-Small-Fall auf einem einzelnen NUCLEO-H563ZI: PASS mit 19,7~ms je Probe für die
+Inferenz und 20,5~ms für das Training. Der Cluster ist langsamer, weil das MCB keine FPU hat und
+jede Probe vier TCP-Verbindungen durchläuft: Verteilen teilt hier den Speicher, nicht die Zeit.
+
+\textbf{Rezepte.} Die gestapelten LSTM und GRU werden mit Adam und wenigen Schritten trainiert
+(LSTM 0,02 und 40 Schritte, GRU 0,005 und 100 Schritte). Mit 150 Schritten Adam~0,02 verstärkt
+das Training Rundungsunterschiede so stark, dass schon eine geänderte letzte Stelle eines
+Gewichts den Verlust am PC selbst um 0,5 verschiebt (\code{train_pc.py --sensitivity}); dann kann
+kein Gerät eng mit dem PC übereinstimmen. MobileNetV3-Small trainiert aus demselben Grund mit
+Lernrate 0,05 statt 0,5, bei Breite 0,285 mit 0,02.
+
+\subsection*{Das größte Modell}
+
+Solange jeder Knoten das \emph{vollständige} Modellabbild hielt, entschied der kleinste
+Speicher, nicht die Summe. Für MobileNetV3-Small mit nachtrainiertem Klassifikator (fp32,
+32×32×3, zehn Klassen) war das:
+
+\begin{xltabular}{\linewidth}{@{}P{2.6cm}P{4.0cm}P{2.0cm}P{2.0cm}L@{}}
+\toprule
+Cluster & Grenze & Breite & Parameter & Modellabbild \\
+\midrule
+alle fünf Boards & MCBSTM32F200: 768~KiB Flash, davon etwa 200~KiB Firmware & 0,285 & 140\,946 &
+  551\,580~Byte (Flash zu 97\,\% belegt; Breite 0,29 läuft um 1,8~KB über) \\
+vier Boards, MCB nur Status & NUCLEO-N657X0-Q: 1~MiB Code-RAM für Firmware und Modell & 0,35 &
+  206\,803 & 810\,764~Byte (99,4\,\% des Bereichs; die nächste Breitenstufe braucht 12~KB mehr) \\
+\bottomrule
+\end{xltabular}
+
+Mit Partitionsabbildern (Abschnitt~\ref{sec:partitionsabbilder}) zählt die Summe der Boards,
+soweit sich die Schichten aufteilen lassen; eine einzelne Schicht wird nie geteilt. Das
+Szenario \code{partitioned} ist ein MobileNetV3-Small der Breite~0,5: 403\,354~Parameter,
+Modellabbild 1\,587\,192~Byte, trainierbares Abbild 20\,520~Byte. Kein Board des Labors fasst
+es; seine größte Schicht allein, der eingefrorene \code{pre_classifier} (\code{Linear}
+288→512), hat 591\,944~Byte. Aufgeteilt mit den Budgets der Labordatei:
+
+{\small
+\begin{xltabular}{\linewidth}{@{}P{1.0cm}P{1.9cm}P{1.4cm}P{2.6cm}P{4.0cm}L@{}}
+\toprule
+Knoten & Board & Schichten & Modellabbild & Flash der Firmware & RAM der Firmware \\
+\midrule
+0 & H563 (Koordinator) & $[0,1)$ & 7\,336~B & 822\,392 von 1\,900\,544~B (43\,\%) & 204\,376 von 655\,360~B \\
+1 & N657 & $[1,54)$ & 249\,544~B & 470\,608 von 1\,048\,576~B Code-RAM (45\,\%) & 151\,960 von 917\,504~B \\
+2 & MCB & $[54,59)$ & 76\,472~B & 281\,868 von 786\,432~B (36\,\%) & 66\,344 von 131\,072~B \\
+3 & MCXN & $[59,76)$ & 681\,320~B & 891\,448 von 1\,966\,080~B (45\,\%) & 106\,648 von 409\,600~B \\
+4 & F767 & $[76,80)$ & 598\,312~B, dazu 20\,520~B trainierbar & 821\,312 von 1\,572\,864~B (52\,\%) & 165\,176 von 507\,904~B \\
+\bottomrule
+\end{xltabular}
+}
+
+Am PC (fünf Knoten im Prozess mit genau diesen Abbildern) ist der Lauf bitgleich mit einem Gerät
+mit vollständigen Abbildern und PASS gegen das numpy-Training: Verlust je Schritt höchstens
+2,7e-5 vom PC entfernt, 10 → 20 von 64 Auswertungsproben richtig wie am PC.
+
+Auf den fünf Boards des Labors (20.11.2026, \code{cluster_test.py --scenario partitioned}, die
+Firmware der Tabelle) ist der Lauf ebenfalls PASS und bitgleich mit dem PC: Jede
+\code{@tc}-Zeile des Koordinator-Logs (die 64 Schrittverluste, die 128 Ausgaben, die
+trainierten Parameter, die CRC \code{e610707d} des trainierbaren Abbilds) gleicht dem Log der
+fünf Knoten im Prozess und, bis auf die Zeilen zu Speicher und Cluster, dem Log eines Geräts
+mit vollständigen Abbildern. Der Cluster braucht 60,8~ms je Probe für die Inferenz und
+62,2~ms für das Training.
+
+\section{Grenzen}
+
+\begin{itemize}
+  \item Die Knoten bilden eine Kette; jeder braucht eine Verbindung zum nächsten und zu
+        Knoten~0. Höchstens 16 Knoten.
+  \item Eine Skip-Verbindung überquert keine Knotengrenze; ein Block wird von einem Knoten
+        gerechnet.
+  \item Es gibt keine Wiederholschicht im Protokoll: ein gescheiterter Mikro-Batch wird
+        abgebrochen und wiederholt.
+  \item Mit vollständigen Abbildern braucht jeder Knoten das ganze Modell im Speicher; mit
+        Partitionsabbildern nur seine Schichten, dafür kann kein Knoten einen anderen reparieren,
+        dessen Checkpoints verloren sind.
+  \item Eine einzelne Schicht liegt immer ganz auf einem Knoten: Die größte Schicht muss in das
+        Board passen, das sie bekommt.
+\end{itemize}
