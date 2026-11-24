@@ -1,0 +1,60 @@
+menu "Lab bridge (Olimex ESP32-POE-ISO)"
+
+    config BRIDGE_WLAN_CHANNEL
+        int "WLAN channel of the access point (2.4 GHz)"
+        range 1 13
+        default 6
+        help
+            The SSID and the password come from bridge_credentials.cmake (not from here).
+
+    config BRIDGE_WLAN_MAX_STATIONS
+        int "Most WLAN stations at one time"
+        range 1 10
+        default 10
+
+    config BRIDGE_WLAN_TX_POWER_DBM
+        int "Transmit power of the access point in dBm (0: the driver's default, about 20 dBm)"
+        range 0 20
+        default 0
+
+    config BRIDGE_ETH_CLOCK_GPIO
+        int "GPIO of the 50 MHz RMII clock that the ESP32 gives the PHY"
+        default 17
+        help
+            17 on the boards with an ESP32-WROOM module (Rev. D and the standard ESP32-POE-ISO),
+            0 on those with an ESP32-WROVER module (Olimex: from Rev. J on).
+
+    config BRIDGE_ETH_10MBIT
+        bool "Ethernet at 10 Mbit/s (advertise only 10BASE-T)"
+        default y
+        help
+            The ESP32 gives the PHY its 50 MHz clock from its APLL, which is unstable while the
+            WLAN is active (Espressif erratum CLK-3.22). At 10 Mbit/s every RMII symbol lasts ten
+            clock cycles instead of one, which makes the link far less sensitive to that; the
+            bridge's throughput is bounded by the WLAN anyway.
+
+    config BRIDGE_PHY_POWER_GPIO
+        int "GPIO that switches the power of the PHY"
+        default 12
+
+    config BRIDGE_ETH_MDC_GPIO
+        int "GPIO of MDC (SMI)"
+        default 23
+
+    config BRIDGE_ETH_MDIO_GPIO
+        int "GPIO of MDIO (SMI)"
+        default 18
+
+    config BRIDGE_HOSTNAME
+        string "Host name of the bridge (DHCP)"
+        default "edgeist-bridge"
+
+    config BRIDGE_ANNOUNCE
+        bool "Announce the bridge on UDP 7007, as the boards do"
+        default y
+        help
+            One line every 5 s to the broadcast address, port 7007:
+            "edgeist board=ESP32-POE-ISO ip=... mac=... via=dhcp link=bridge wlan=<SSID> stations=<n> uptime=<s>".
+            boards/common/tools/net_discover.py and the dashboard list it.
+
+endmenu

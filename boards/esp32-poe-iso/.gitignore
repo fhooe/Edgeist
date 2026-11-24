@@ -1,0 +1,10 @@
+# The WLAN of the bridge on this machine (see bridge_credentials.cmake.example).
+bridge_credentials.cmake
+# idf.py writes these next to the project when it runs without tools/idf.sh.
+sdkconfig
+sdkconfig.old
+build/
+# The component manager's download directory (the driver itself is kept in components/).
+managed_components/
+# The component manager's lock file: there is nothing to lock (the driver is kept in components/).
+dependencies.lock
