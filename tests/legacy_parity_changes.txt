@@ -1,0 +1,825 @@
+# Legacy parity: the results that deliberately differ from tests/legacy_parity_digests.txt
+# (the runtime of c31c625), each with the value of the current runtime. "absent": the key
+# is not computed any more. tests/legacy_parity_probe.cpp --changes reads this file: a key
+# listed here must have the listed value and must differ from the recording; every key
+# that is not listed must equal the recording. doc/testing.md says how to update the file.
+#
+# The comment in front of each group gives its reason.
+
+# --- Memory of partial training (2.1.0). LastLayerTraining and FrozenLayerTraining keep memory
+# for the backward pass from the first trained layer on; before, every training mode kept
+# the inputs of all layers and gradient buffers for the largest of them. The reports of
+# these two modes and what init() takes from the arena are smaller or equal, never larger;
+# the trained numbers are those of the recording. FullTraining and inference are unchanged.
+# (doc/on_device_training.md, "Memory of partial training")
+# 387 results.
+s.bn_mlp_fp16.memory.frozen.adam 278,282,108,48,180,360,96,792,2,2
+s.bn_mlp_fp16.memory.frozen.momentum 278,282,108,48,180,180,96,612,2,2
+s.bn_mlp_fp16.memory.frozen.sgd 278,282,108,48,180,0,96,432,2,2
+s.bn_mlp_fp16.memory.last.adam 278,282,24,48,84,168,48,372,2,2
+s.bn_mlp_fp16.memory.last.momentum 278,282,24,48,84,84,48,288,2,2
+s.bn_mlp_fp16.memory.last.sgd 278,282,24,48,84,0,48,204,2,2
+s.bn_mlp_fp16.train.frozen.adam.equal init=ok arena=810 status=ok trained=8
+s.bn_mlp_fp16.train.frozen.adam.unequal init=ok arena=810 status=ok trained=8
+s.bn_mlp_fp16.train.frozen.momentum.equal init=ok arena=630 status=ok trained=8
+s.bn_mlp_fp16.train.frozen.momentum.unequal init=ok arena=630 status=ok trained=8
+s.bn_mlp_fp16.train.frozen.sgd.equal init=ok arena=450 status=ok trained=8
+s.bn_mlp_fp16.train.frozen.sgd.unequal init=ok arena=450 status=ok trained=8
+s.bn_mlp_fp16.train.last.adam.equal init=ok arena=390 status=ok trained=8
+s.bn_mlp_fp16.train.last.adam.unequal init=ok arena=390 status=ok trained=8
+s.bn_mlp_fp16.train.last.momentum.equal init=ok arena=306 status=ok trained=8
+s.bn_mlp_fp16.train.last.momentum.unequal init=ok arena=306 status=ok trained=8
+s.bn_mlp_fp16.train.last.sgd.equal init=ok arena=222 status=ok trained=8
+s.bn_mlp_fp16.train.last.sgd.unequal init=ok arena=222 status=ok trained=8
+s.bn_mlp_fp32.memory.frozen.adam 278,564,210,96,180,360,96,942,4,4
+s.bn_mlp_fp32.memory.frozen.momentum 278,564,210,96,180,180,96,762,4,4
+s.bn_mlp_fp32.memory.frozen.sgd 278,564,210,96,180,0,96,582,4,4
+s.bn_mlp_fp32.memory.last.adam 278,564,42,96,84,168,48,438,4,4
+s.bn_mlp_fp32.memory.last.momentum 278,564,42,96,84,84,48,354,4,4
+s.bn_mlp_fp32.memory.last.sgd 278,564,42,96,84,0,48,270,4,4
+s.bn_mlp_fp32.train.frozen.adam.equal init=ok arena=942 status=ok trained=8
+s.bn_mlp_fp32.train.frozen.adam.unequal init=ok arena=942 status=ok trained=8
+s.bn_mlp_fp32.train.frozen.momentum.equal init=ok arena=762 status=ok trained=8
+s.bn_mlp_fp32.train.frozen.momentum.unequal init=ok arena=762 status=ok trained=8
+s.bn_mlp_fp32.train.frozen.sgd.equal init=ok arena=582 status=ok trained=8
+s.bn_mlp_fp32.train.frozen.sgd.unequal init=ok arena=582 status=ok trained=8
+s.bn_mlp_fp32.train.last.adam.equal init=ok arena=438 status=ok trained=8
+s.bn_mlp_fp32.train.last.adam.unequal init=ok arena=438 status=ok trained=8
+s.bn_mlp_fp32.train.last.momentum.equal init=ok arena=354 status=ok trained=8
+s.bn_mlp_fp32.train.last.momentum.unequal init=ok arena=354 status=ok trained=8
+s.bn_mlp_fp32.train.last.sgd.equal init=ok arena=270 status=ok trained=8
+s.bn_mlp_fp32.train.last.sgd.unequal init=ok arena=270 status=ok trained=8
+s.bn_mlp_int8.memory.frozen.adam 278,141,57,24,180,360,96,717,1,1
+s.bn_mlp_int8.memory.frozen.momentum 278,141,57,24,180,180,96,537,1,1
+s.bn_mlp_int8.memory.frozen.sgd 278,141,57,24,180,0,96,357,1,1
+s.bn_mlp_int8.memory.last.adam 278,141,15,24,84,168,48,339,1,1
+s.bn_mlp_int8.memory.last.momentum 278,141,15,24,84,84,48,255,1,1
+s.bn_mlp_int8.memory.last.sgd 278,141,15,24,84,0,48,171,1,1
+s.bn_mlp_int8.train.frozen.adam.equal init=ok arena=726 status=ok trained=8
+s.bn_mlp_int8.train.frozen.adam.unequal init=ok arena=726 status=ok trained=8
+s.bn_mlp_int8.train.frozen.momentum.equal init=ok arena=546 status=ok trained=8
+s.bn_mlp_int8.train.frozen.momentum.unequal init=ok arena=546 status=ok trained=8
+s.bn_mlp_int8.train.frozen.sgd.equal init=ok arena=366 status=ok trained=8
+s.bn_mlp_int8.train.frozen.sgd.unequal init=ok arena=366 status=ok trained=8
+s.bn_mlp_int8.train.last.adam.equal init=ok arena=350 status=ok trained=8
+s.bn_mlp_int8.train.last.adam.unequal init=ok arena=350 status=ok trained=8
+s.bn_mlp_int8.train.last.momentum.equal init=ok arena=266 status=ok trained=8
+s.bn_mlp_int8.train.last.momentum.unequal init=ok arena=266 status=ok trained=8
+s.bn_mlp_int8.train.last.sgd.equal init=ok arena=182 status=ok trained=8
+s.bn_mlp_int8.train.last.sgd.unequal init=ok arena=182 status=ok trained=8
+s.conv_bn_fp16.memory.frozen.adam 326,354,506,1024,372,744,512,3158,2,2
+s.conv_bn_fp16.memory.frozen.momentum 326,354,506,1024,372,372,512,2786,2,2
+s.conv_bn_fp16.memory.frozen.sgd 326,354,506,1024,372,0,512,2414,2,2
+s.conv_bn_fp16.memory.last.adam 326,354,58,1024,340,680,128,2230,2,2
+s.conv_bn_fp16.memory.last.momentum 326,354,58,1024,340,340,128,1890,2,2
+s.conv_bn_fp16.memory.last.sgd 326,354,58,1024,340,0,128,1550,2,2
+s.conv_bn_fp16.train.frozen.adam.equal init=ok arena=3160 status=ok trained=8
+s.conv_bn_fp16.train.frozen.adam.unequal init=ok arena=3160 status=ok trained=8
+s.conv_bn_fp16.train.frozen.momentum.equal init=ok arena=2788 status=ok trained=8
+s.conv_bn_fp16.train.frozen.momentum.unequal init=ok arena=2788 status=ok trained=8
+s.conv_bn_fp16.train.frozen.sgd.equal init=ok arena=2416 status=ok trained=8
+s.conv_bn_fp16.train.frozen.sgd.unequal init=ok arena=2416 status=ok trained=8
+s.conv_bn_fp16.train.last.adam.equal init=ok arena=2232 status=ok trained=8
+s.conv_bn_fp16.train.last.adam.unequal init=ok arena=2232 status=ok trained=8
+s.conv_bn_fp16.train.last.momentum.equal init=ok arena=1892 status=ok trained=8
+s.conv_bn_fp16.train.last.momentum.unequal init=ok arena=1892 status=ok trained=8
+s.conv_bn_fp16.train.last.sgd.equal init=ok arena=1552 status=ok trained=8
+s.conv_bn_fp16.train.last.sgd.unequal init=ok arena=1552 status=ok trained=8
+s.conv_bn_fp32.memory.frozen.adam 326,708,996,2048,372,744,512,4672,4,4
+s.conv_bn_fp32.memory.frozen.momentum 326,708,996,2048,372,372,512,4300,4,4
+s.conv_bn_fp32.memory.frozen.sgd 326,708,996,2048,372,0,512,3928,4,4
+s.conv_bn_fp32.memory.last.adam 326,708,100,2048,340,680,128,3296,4,4
+s.conv_bn_fp32.memory.last.momentum 326,708,100,2048,340,340,128,2956,4,4
+s.conv_bn_fp32.memory.last.sgd 326,708,100,2048,340,0,128,2616,4,4
+s.conv_bn_fp32.train.frozen.adam.equal init=ok arena=4672 status=ok trained=8
+s.conv_bn_fp32.train.frozen.adam.unequal init=ok arena=4672 status=ok trained=8
+s.conv_bn_fp32.train.frozen.momentum.equal init=ok arena=4300 status=ok trained=8
+s.conv_bn_fp32.train.frozen.momentum.unequal init=ok arena=4300 status=ok trained=8
+s.conv_bn_fp32.train.frozen.sgd.equal init=ok arena=3928 status=ok trained=8
+s.conv_bn_fp32.train.frozen.sgd.unequal init=ok arena=3928 status=ok trained=8
+s.conv_bn_fp32.train.last.adam.equal init=ok arena=3296 status=ok trained=8
+s.conv_bn_fp32.train.last.adam.unequal init=ok arena=3296 status=ok trained=8
+s.conv_bn_fp32.train.last.momentum.equal init=ok arena=2956 status=ok trained=8
+s.conv_bn_fp32.train.last.momentum.unequal init=ok arena=2956 status=ok trained=8
+s.conv_bn_fp32.train.last.sgd.equal init=ok arena=2616 status=ok trained=8
+s.conv_bn_fp32.train.last.sgd.unequal init=ok arena=2616 status=ok trained=8
+s.conv_bn_int8.memory.frozen.adam 326,177,261,512,372,744,512,2401,1,1
+s.conv_bn_int8.memory.frozen.momentum 326,177,261,512,372,372,512,2029,1,1
+s.conv_bn_int8.memory.frozen.sgd 326,177,261,512,372,0,512,1657,1,1
+s.conv_bn_int8.memory.last.adam 326,177,37,512,340,680,128,1697,1,1
+s.conv_bn_int8.memory.last.momentum 326,177,37,512,340,340,128,1357,1,1
+s.conv_bn_int8.memory.last.sgd 326,177,37,512,340,0,128,1017,1,1
+s.conv_bn_int8.train.frozen.adam.equal init=ok arena=2404 status=ok trained=8
+s.conv_bn_int8.train.frozen.adam.unequal init=ok arena=2404 status=ok trained=8
+s.conv_bn_int8.train.frozen.momentum.equal init=ok arena=2032 status=ok trained=8
+s.conv_bn_int8.train.frozen.momentum.unequal init=ok arena=2032 status=ok trained=8
+s.conv_bn_int8.train.frozen.sgd.equal init=ok arena=1660 status=ok trained=8
+s.conv_bn_int8.train.frozen.sgd.unequal init=ok arena=1660 status=ok trained=8
+s.conv_bn_int8.train.last.adam.equal init=ok arena=1700 status=ok trained=8
+s.conv_bn_int8.train.last.adam.unequal init=ok arena=1700 status=ok trained=8
+s.conv_bn_int8.train.last.momentum.equal init=ok arena=1360 status=ok trained=8
+s.conv_bn_int8.train.last.momentum.unequal init=ok arena=1360 status=ok trained=8
+s.conv_bn_int8.train.last.sgd.equal init=ok arena=1020 status=ok trained=8
+s.conv_bn_int8.train.last.sgd.unequal init=ok arena=1020 status=ok trained=8
+s.conv_fp16.memory.frozen.adam 249,94,22,144,108,216,96,586,2,2
+s.conv_fp16.memory.frozen.momentum 249,94,22,144,108,108,96,478,2,2
+s.conv_fp16.memory.frozen.sgd 249,94,22,144,108,0,96,370,2,2
+s.conv_fp16.memory.last.adam 249,94,22,144,108,216,96,586,2,2
+s.conv_fp16.memory.last.momentum 249,94,22,144,108,108,96,478,2,2
+s.conv_fp16.memory.last.sgd 249,94,22,144,108,0,96,370,2,2
+s.conv_fp16.train.frozen.adam.equal init=ok arena=604 status=ok trained=8
+s.conv_fp16.train.frozen.adam.unequal init=ok arena=604 status=ok trained=8
+s.conv_fp16.train.frozen.momentum.equal init=ok arena=496 status=ok trained=8
+s.conv_fp16.train.frozen.momentum.unequal init=ok arena=496 status=ok trained=8
+s.conv_fp16.train.frozen.sgd.equal init=ok arena=388 status=ok trained=8
+s.conv_fp16.train.frozen.sgd.unequal init=ok arena=388 status=ok trained=8
+s.conv_fp16.train.last.adam.equal init=ok arena=604 status=ok trained=8
+s.conv_fp16.train.last.adam.unequal init=ok arena=604 status=ok trained=8
+s.conv_fp16.train.last.momentum.equal init=ok arena=496 status=ok trained=8
+s.conv_fp16.train.last.momentum.unequal init=ok arena=496 status=ok trained=8
+s.conv_fp16.train.last.sgd.equal init=ok arena=388 status=ok trained=8
+s.conv_fp16.train.last.sgd.unequal init=ok arena=388 status=ok trained=8
+s.conv_fp32.memory.frozen.adam 249,188,44,288,108,216,96,752,4,4
+s.conv_fp32.memory.frozen.momentum 249,188,44,288,108,108,96,644,4,4
+s.conv_fp32.memory.frozen.sgd 249,188,44,288,108,0,96,536,4,4
+s.conv_fp32.memory.last.adam 249,188,44,288,108,216,96,752,4,4
+s.conv_fp32.memory.last.momentum 249,188,44,288,108,108,96,644,4,4
+s.conv_fp32.memory.last.sgd 249,188,44,288,108,0,96,536,4,4
+s.conv_fp32.train.frozen.adam.equal init=ok arena=752 status=ok trained=8
+s.conv_fp32.train.frozen.adam.unequal init=ok arena=752 status=ok trained=8
+s.conv_fp32.train.frozen.momentum.equal init=ok arena=644 status=ok trained=8
+s.conv_fp32.train.frozen.momentum.unequal init=ok arena=644 status=ok trained=8
+s.conv_fp32.train.frozen.sgd.equal init=ok arena=536 status=ok trained=8
+s.conv_fp32.train.frozen.sgd.unequal init=ok arena=536 status=ok trained=8
+s.conv_fp32.train.last.adam.equal init=ok arena=752 status=ok trained=8
+s.conv_fp32.train.last.adam.unequal init=ok arena=752 status=ok trained=8
+s.conv_fp32.train.last.momentum.equal init=ok arena=644 status=ok trained=8
+s.conv_fp32.train.last.momentum.unequal init=ok arena=644 status=ok trained=8
+s.conv_fp32.train.last.sgd.equal init=ok arena=536 status=ok trained=8
+s.conv_fp32.train.last.sgd.unequal init=ok arena=536 status=ok trained=8
+s.conv_int8.memory.frozen.adam 249,47,11,72,108,216,96,503,1,1
+s.conv_int8.memory.frozen.momentum 249,47,11,72,108,108,96,395,1,1
+s.conv_int8.memory.frozen.sgd 249,47,11,72,108,0,96,287,1,1
+s.conv_int8.memory.last.adam 249,47,11,72,108,216,96,503,1,1
+s.conv_int8.memory.last.momentum 249,47,11,72,108,108,96,395,1,1
+s.conv_int8.memory.last.sgd 249,47,11,72,108,0,96,287,1,1
+s.conv_int8.train.frozen.adam.equal init=ok arena=528 status=ok trained=8
+s.conv_int8.train.frozen.adam.unequal init=ok arena=528 status=ok trained=8
+s.conv_int8.train.frozen.momentum.equal init=ok arena=420 status=ok trained=8
+s.conv_int8.train.frozen.momentum.unequal init=ok arena=420 status=ok trained=8
+s.conv_int8.train.frozen.sgd.equal init=ok arena=312 status=ok trained=8
+s.conv_int8.train.frozen.sgd.unequal init=ok arena=312 status=ok trained=8
+s.conv_int8.train.last.adam.equal init=ok arena=528 status=ok trained=8
+s.conv_int8.train.last.adam.unequal init=ok arena=528 status=ok trained=8
+s.conv_int8.train.last.momentum.equal init=ok arena=420 status=ok trained=8
+s.conv_int8.train.last.momentum.unequal init=ok arena=420 status=ok trained=8
+s.conv_int8.train.last.sgd.equal init=ok arena=312 status=ok trained=8
+s.conv_int8.train.last.sgd.unequal init=ok arena=312 status=ok trained=8
+s.logits_fp16.memory.last.adam 167,166,16,32,108,216,64,436,2,2
+s.logits_fp16.memory.last.momentum 167,166,16,32,108,108,64,328,2,2
+s.logits_fp16.memory.last.sgd 167,166,16,32,108,0,64,220,2,2
+s.logits_fp32.memory.last.adam 167,332,32,64,108,216,64,484,4,4
+s.logits_fp32.memory.last.momentum 167,332,32,64,108,108,64,376,4,4
+s.logits_fp32.memory.last.sgd 167,332,32,64,108,0,64,268,4,4
+s.logits_int8.memory.last.adam 167,83,8,16,108,216,64,412,1,1
+s.logits_int8.memory.last.momentum 167,83,8,16,108,108,64,304,1,1
+s.logits_int8.memory.last.sgd 167,83,8,16,108,0,64,196,1,1
+s.mlp_fp16.memory.frozen.adam 255,276,48,32,328,656,64,1128,2,2
+s.mlp_fp16.memory.frozen.momentum 255,276,48,32,328,328,64,800,2,2
+s.mlp_fp16.memory.frozen.sgd 255,276,48,32,328,0,64,472,2,2
+s.mlp_fp16.memory.last.adam 255,276,20,32,112,224,48,436,2,2
+s.mlp_fp16.memory.last.momentum 255,276,20,32,112,112,48,324,2,2
+s.mlp_fp16.memory.last.sgd 255,276,20,32,112,0,48,212,2,2
+s.mlp_fp16.train.frozen.adam.equal init=ok arena=1128 status=ok trained=8
+s.mlp_fp16.train.frozen.adam.unequal init=ok arena=1128 status=ok trained=8
+s.mlp_fp16.train.frozen.momentum.equal init=ok arena=800 status=ok trained=8
+s.mlp_fp16.train.frozen.momentum.unequal init=ok arena=800 status=ok trained=8
+s.mlp_fp16.train.frozen.sgd.equal init=ok arena=472 status=ok trained=8
+s.mlp_fp16.train.frozen.sgd.unequal init=ok arena=472 status=ok trained=8
+s.mlp_fp16.train.last.adam.equal init=ok arena=436 status=ok trained=8
+s.mlp_fp16.train.last.adam.unequal init=ok arena=436 status=ok trained=8
+s.mlp_fp16.train.last.momentum.equal init=ok arena=324 status=ok trained=8
+s.mlp_fp16.train.last.momentum.unequal init=ok arena=324 status=ok trained=8
+s.mlp_fp16.train.last.sgd.equal init=ok arena=212 status=ok trained=8
+s.mlp_fp16.train.last.sgd.unequal init=ok arena=212 status=ok trained=8
+s.mlp_fp32.memory.frozen.adam 255,552,96,64,328,656,64,1208,4,4
+s.mlp_fp32.memory.frozen.momentum 255,552,96,64,328,328,64,880,4,4
+s.mlp_fp32.memory.frozen.sgd 255,552,96,64,328,0,64,552,4,4
+s.mlp_fp32.memory.last.adam 255,552,40,64,112,224,48,488,4,4
+s.mlp_fp32.memory.last.momentum 255,552,40,64,112,112,48,376,4,4
+s.mlp_fp32.memory.last.sgd 255,552,40,64,112,0,48,264,4,4
+s.mlp_fp32.train.frozen.adam.equal init=ok arena=1208 status=ok trained=8
+s.mlp_fp32.train.frozen.adam.unequal init=ok arena=1208 status=ok trained=8
+s.mlp_fp32.train.frozen.momentum.equal init=ok arena=880 status=ok trained=8
+s.mlp_fp32.train.frozen.momentum.unequal init=ok arena=880 status=ok trained=8
+s.mlp_fp32.train.frozen.sgd.equal init=ok arena=552 status=ok trained=8
+s.mlp_fp32.train.frozen.sgd.unequal init=ok arena=552 status=ok trained=8
+s.mlp_fp32.train.last.adam.equal init=ok arena=488 status=ok trained=8
+s.mlp_fp32.train.last.adam.unequal init=ok arena=488 status=ok trained=8
+s.mlp_fp32.train.last.momentum.equal init=ok arena=376 status=ok trained=8
+s.mlp_fp32.train.last.momentum.unequal init=ok arena=376 status=ok trained=8
+s.mlp_fp32.train.last.sgd.equal init=ok arena=264 status=ok trained=8
+s.mlp_fp32.train.last.sgd.unequal init=ok arena=264 status=ok trained=8
+s.mlp_int8.memory.frozen.adam 255,138,24,16,328,656,64,1088,1,1
+s.mlp_int8.memory.frozen.momentum 255,138,24,16,328,328,64,760,1,1
+s.mlp_int8.memory.frozen.sgd 255,138,24,16,328,0,64,432,1,1
+s.mlp_int8.memory.last.adam 255,138,10,16,112,224,48,410,1,1
+s.mlp_int8.memory.last.momentum 255,138,10,16,112,112,48,298,1,1
+s.mlp_int8.memory.last.sgd 255,138,10,16,112,0,48,186,1,1
+s.mlp_int8.train.frozen.adam.equal init=ok arena=1104 status=ok trained=8
+s.mlp_int8.train.frozen.adam.unequal init=ok arena=1104 status=ok trained=8
+s.mlp_int8.train.frozen.momentum.equal init=ok arena=776 status=ok trained=8
+s.mlp_int8.train.frozen.momentum.unequal init=ok arena=776 status=ok trained=8
+s.mlp_int8.train.frozen.sgd.equal init=ok arena=448 status=ok trained=8
+s.mlp_int8.train.frozen.sgd.unequal init=ok arena=448 status=ok trained=8
+s.mlp_int8.train.last.adam.equal init=ok arena=428 status=ok trained=8
+s.mlp_int8.train.last.adam.unequal init=ok arena=428 status=ok trained=8
+s.mlp_int8.train.last.momentum.equal init=ok arena=316 status=ok trained=8
+s.mlp_int8.train.last.momentum.unequal init=ok arena=316 status=ok trained=8
+s.mlp_int8.train.last.sgd.equal init=ok arena=204 status=ok trained=8
+s.mlp_int8.train.last.sgd.unequal init=ok arena=204 status=ok trained=8
+s.mlp_tables_fp16.memory.frozen.adam 267,276,48,32,328,656,64,1128,2,2
+s.mlp_tables_fp16.memory.frozen.momentum 267,276,48,32,328,328,64,800,2,2
+s.mlp_tables_fp16.memory.frozen.sgd 267,276,48,32,328,0,64,472,2,2
+s.mlp_tables_fp16.memory.last.adam 267,276,20,32,112,224,48,436,2,2
+s.mlp_tables_fp16.memory.last.momentum 267,276,20,32,112,112,48,324,2,2
+s.mlp_tables_fp16.memory.last.sgd 267,276,20,32,112,0,48,212,2,2
+s.mlp_tables_fp16.train.frozen.adam.equal init=ok arena=1128 status=ok trained=8
+s.mlp_tables_fp16.train.frozen.adam.unequal init=ok arena=1128 status=ok trained=8
+s.mlp_tables_fp16.train.frozen.momentum.equal init=ok arena=800 status=ok trained=8
+s.mlp_tables_fp16.train.frozen.momentum.unequal init=ok arena=800 status=ok trained=8
+s.mlp_tables_fp16.train.frozen.sgd.equal init=ok arena=472 status=ok trained=8
+s.mlp_tables_fp16.train.frozen.sgd.unequal init=ok arena=472 status=ok trained=8
+s.mlp_tables_fp16.train.last.adam.equal init=ok arena=436 status=ok trained=8
+s.mlp_tables_fp16.train.last.adam.unequal init=ok arena=436 status=ok trained=8
+s.mlp_tables_fp16.train.last.momentum.equal init=ok arena=324 status=ok trained=8
+s.mlp_tables_fp16.train.last.momentum.unequal init=ok arena=324 status=ok trained=8
+s.mlp_tables_fp16.train.last.sgd.equal init=ok arena=212 status=ok trained=8
+s.mlp_tables_fp16.train.last.sgd.unequal init=ok arena=212 status=ok trained=8
+s.mlp_tables_fp32.memory.frozen.adam 267,552,96,64,328,656,64,1208,4,4
+s.mlp_tables_fp32.memory.frozen.momentum 267,552,96,64,328,328,64,880,4,4
+s.mlp_tables_fp32.memory.frozen.sgd 267,552,96,64,328,0,64,552,4,4
+s.mlp_tables_fp32.memory.last.adam 267,552,40,64,112,224,48,488,4,4
+s.mlp_tables_fp32.memory.last.momentum 267,552,40,64,112,112,48,376,4,4
+s.mlp_tables_fp32.memory.last.sgd 267,552,40,64,112,0,48,264,4,4
+s.mlp_tables_fp32.train.frozen.adam.equal init=ok arena=1208 status=ok trained=8
+s.mlp_tables_fp32.train.frozen.adam.unequal init=ok arena=1208 status=ok trained=8
+s.mlp_tables_fp32.train.frozen.momentum.equal init=ok arena=880 status=ok trained=8
+s.mlp_tables_fp32.train.frozen.momentum.unequal init=ok arena=880 status=ok trained=8
+s.mlp_tables_fp32.train.frozen.sgd.equal init=ok arena=552 status=ok trained=8
+s.mlp_tables_fp32.train.frozen.sgd.unequal init=ok arena=552 status=ok trained=8
+s.mlp_tables_fp32.train.last.adam.equal init=ok arena=488 status=ok trained=8
+s.mlp_tables_fp32.train.last.adam.unequal init=ok arena=488 status=ok trained=8
+s.mlp_tables_fp32.train.last.momentum.equal init=ok arena=376 status=ok trained=8
+s.mlp_tables_fp32.train.last.momentum.unequal init=ok arena=376 status=ok trained=8
+s.mlp_tables_fp32.train.last.sgd.equal init=ok arena=264 status=ok trained=8
+s.mlp_tables_fp32.train.last.sgd.unequal init=ok arena=264 status=ok trained=8
+s.mlp_tables_int8.memory.frozen.adam 267,138,24,16,328,656,64,1088,1,1
+s.mlp_tables_int8.memory.frozen.momentum 267,138,24,16,328,328,64,760,1,1
+s.mlp_tables_int8.memory.frozen.sgd 267,138,24,16,328,0,64,432,1,1
+s.mlp_tables_int8.memory.last.adam 267,138,10,16,112,224,48,410,1,1
+s.mlp_tables_int8.memory.last.momentum 267,138,10,16,112,112,48,298,1,1
+s.mlp_tables_int8.memory.last.sgd 267,138,10,16,112,0,48,186,1,1
+s.mlp_tables_int8.train.frozen.adam.equal init=ok arena=1104 status=ok trained=8
+s.mlp_tables_int8.train.frozen.adam.unequal init=ok arena=1104 status=ok trained=8
+s.mlp_tables_int8.train.frozen.momentum.equal init=ok arena=776 status=ok trained=8
+s.mlp_tables_int8.train.frozen.momentum.unequal init=ok arena=776 status=ok trained=8
+s.mlp_tables_int8.train.frozen.sgd.equal init=ok arena=448 status=ok trained=8
+s.mlp_tables_int8.train.frozen.sgd.unequal init=ok arena=448 status=ok trained=8
+s.mlp_tables_int8.train.last.adam.equal init=ok arena=428 status=ok trained=8
+s.mlp_tables_int8.train.last.adam.unequal init=ok arena=428 status=ok trained=8
+s.mlp_tables_int8.train.last.momentum.equal init=ok arena=316 status=ok trained=8
+s.mlp_tables_int8.train.last.momentum.unequal init=ok arena=316 status=ok trained=8
+s.mlp_tables_int8.train.last.sgd.equal init=ok arena=204 status=ok trained=8
+s.mlp_tables_int8.train.last.sgd.unequal init=ok arena=204 status=ok trained=8
+s.separable_fp16.memory.frozen.adam 516,852,536,864,608,1216,1248,4472,2,2
+s.separable_fp16.memory.frozen.momentum 516,852,536,864,608,608,1248,3864,2,2
+s.separable_fp16.memory.frozen.sgd 516,852,536,864,608,0,1248,3256,2,2
+s.separable_fp16.memory.last.adam 516,852,56,864,400,800,288,2408,2,2
+s.separable_fp16.memory.last.momentum 516,852,56,864,400,400,288,2008,2,2
+s.separable_fp16.memory.last.sgd 516,852,56,864,400,0,288,1608,2,2
+s.separable_fp16.train.frozen.adam.equal init=ok arena=4472 status=ok trained=8
+s.separable_fp16.train.frozen.adam.unequal init=ok arena=4472 status=ok trained=8
+s.separable_fp16.train.frozen.momentum.equal init=ok arena=3864 status=ok trained=8
+s.separable_fp16.train.frozen.momentum.unequal init=ok arena=3864 status=ok trained=8
+s.separable_fp16.train.frozen.sgd.equal init=ok arena=3256 status=ok trained=8
+s.separable_fp16.train.frozen.sgd.unequal init=ok arena=3256 status=ok trained=8
+s.separable_fp16.train.last.adam.equal init=ok arena=2408 status=ok trained=8
+s.separable_fp16.train.last.adam.unequal init=ok arena=2408 status=ok trained=8
+s.separable_fp16.train.last.momentum.equal init=ok arena=2008 status=ok trained=8
+s.separable_fp16.train.last.momentum.unequal init=ok arena=2008 status=ok trained=8
+s.separable_fp16.train.last.sgd.equal init=ok arena=1608 status=ok trained=8
+s.separable_fp16.train.last.sgd.unequal init=ok arena=1608 status=ok trained=8
+s.separable_fp32.memory.frozen.adam 516,1704,1072,1728,608,1216,1248,5872,4,4
+s.separable_fp32.memory.frozen.momentum 516,1704,1072,1728,608,608,1248,5264,4,4
+s.separable_fp32.memory.frozen.sgd 516,1704,1072,1728,608,0,1248,4656,4,4
+s.separable_fp32.memory.last.adam 516,1704,112,1728,400,800,288,3328,4,4
+s.separable_fp32.memory.last.momentum 516,1704,112,1728,400,400,288,2928,4,4
+s.separable_fp32.memory.last.sgd 516,1704,112,1728,400,0,288,2528,4,4
+s.separable_fp32.train.frozen.adam.equal init=ok arena=5872 status=ok trained=8
+s.separable_fp32.train.frozen.adam.unequal init=ok arena=5872 status=ok trained=8
+s.separable_fp32.train.frozen.momentum.equal init=ok arena=5264 status=ok trained=8
+s.separable_fp32.train.frozen.momentum.unequal init=ok arena=5264 status=ok trained=8
+s.separable_fp32.train.frozen.sgd.equal init=ok arena=4656 status=ok trained=8
+s.separable_fp32.train.frozen.sgd.unequal init=ok arena=4656 status=ok trained=8
+s.separable_fp32.train.last.adam.equal init=ok arena=3328 status=ok trained=8
+s.separable_fp32.train.last.adam.unequal init=ok arena=3328 status=ok trained=8
+s.separable_fp32.train.last.momentum.equal init=ok arena=2928 status=ok trained=8
+s.separable_fp32.train.last.momentum.unequal init=ok arena=2928 status=ok trained=8
+s.separable_fp32.train.last.sgd.equal init=ok arena=2528 status=ok trained=8
+s.separable_fp32.train.last.sgd.unequal init=ok arena=2528 status=ok trained=8
+s.separable_int8.memory.frozen.adam 516,426,268,432,608,1216,1248,3772,1,1
+s.separable_int8.memory.frozen.momentum 516,426,268,432,608,608,1248,3164,1,1
+s.separable_int8.memory.frozen.sgd 516,426,268,432,608,0,1248,2556,1,1
+s.separable_int8.memory.last.adam 516,426,28,432,400,800,288,1948,1,1
+s.separable_int8.memory.last.momentum 516,426,28,432,400,400,288,1548,1,1
+s.separable_int8.memory.last.sgd 516,426,28,432,400,0,288,1148,1,1
+s.separable_int8.train.frozen.adam.equal init=ok arena=3788 status=ok trained=8
+s.separable_int8.train.frozen.adam.unequal init=ok arena=3788 status=ok trained=8
+s.separable_int8.train.frozen.momentum.equal init=ok arena=3180 status=ok trained=8
+s.separable_int8.train.frozen.momentum.unequal init=ok arena=3180 status=ok trained=8
+s.separable_int8.train.frozen.sgd.equal init=ok arena=2572 status=ok trained=8
+s.separable_int8.train.frozen.sgd.unequal init=ok arena=2572 status=ok trained=8
+s.separable_int8.train.last.adam.equal init=ok arena=1964 status=ok trained=8
+s.separable_int8.train.last.adam.unequal init=ok arena=1964 status=ok trained=8
+s.separable_int8.train.last.momentum.equal init=ok arena=1564 status=ok trained=8
+s.separable_int8.train.last.momentum.unequal init=ok arena=1564 status=ok trained=8
+s.separable_int8.train.last.sgd.equal init=ok arena=1164 status=ok trained=8
+s.separable_int8.train.last.sgd.unequal init=ok arena=1164 status=ok trained=8
+s.softmax_mid_fp16.memory.frozen.adam 182,78,14,20,60,120,32,246,2,2
+s.softmax_mid_fp16.memory.frozen.momentum 182,78,14,20,60,60,32,186,2,2
+s.softmax_mid_fp16.memory.frozen.sgd 182,78,14,20,60,0,32,126,2,2
+s.softmax_mid_fp16.memory.last.adam 182,78,14,20,60,120,32,246,2,2
+s.softmax_mid_fp16.memory.last.momentum 182,78,14,20,60,60,32,186,2,2
+s.softmax_mid_fp16.memory.last.sgd 182,78,14,20,60,0,32,126,2,2
+s.softmax_mid_fp16.train.frozen.adam.equal init=ok arena=260 status=ok trained=8
+s.softmax_mid_fp16.train.frozen.adam.unequal init=ok arena=260 status=ok trained=8
+s.softmax_mid_fp16.train.frozen.momentum.equal init=ok arena=200 status=ok trained=8
+s.softmax_mid_fp16.train.frozen.momentum.unequal init=ok arena=200 status=ok trained=8
+s.softmax_mid_fp16.train.frozen.sgd.equal init=ok arena=140 status=ok trained=8
+s.softmax_mid_fp16.train.frozen.sgd.unequal init=ok arena=140 status=ok trained=8
+s.softmax_mid_fp16.train.last.adam.equal init=ok arena=260 status=ok trained=8
+s.softmax_mid_fp16.train.last.adam.unequal init=ok arena=260 status=ok trained=8
+s.softmax_mid_fp16.train.last.momentum.equal init=ok arena=200 status=ok trained=8
+s.softmax_mid_fp16.train.last.momentum.unequal init=ok arena=200 status=ok trained=8
+s.softmax_mid_fp16.train.last.sgd.equal init=ok arena=140 status=ok trained=8
+s.softmax_mid_fp16.train.last.sgd.unequal init=ok arena=140 status=ok trained=8
+s.softmax_mid_fp32.memory.frozen.adam 182,156,28,40,60,120,32,280,4,4
+s.softmax_mid_fp32.memory.frozen.momentum 182,156,28,40,60,60,32,220,4,4
+s.softmax_mid_fp32.memory.frozen.sgd 182,156,28,40,60,0,32,160,4,4
+s.softmax_mid_fp32.memory.last.adam 182,156,28,40,60,120,32,280,4,4
+s.softmax_mid_fp32.memory.last.momentum 182,156,28,40,60,60,32,220,4,4
+s.softmax_mid_fp32.memory.last.sgd 182,156,28,40,60,0,32,160,4,4
+s.softmax_mid_fp32.train.frozen.adam.equal init=ok arena=304 status=ok trained=8
+s.softmax_mid_fp32.train.frozen.adam.unequal init=ok arena=304 status=ok trained=8
+s.softmax_mid_fp32.train.frozen.momentum.equal init=ok arena=244 status=ok trained=8
+s.softmax_mid_fp32.train.frozen.momentum.unequal init=ok arena=244 status=ok trained=8
+s.softmax_mid_fp32.train.frozen.sgd.equal init=ok arena=184 status=ok trained=8
+s.softmax_mid_fp32.train.frozen.sgd.unequal init=ok arena=184 status=ok trained=8
+s.softmax_mid_fp32.train.last.adam.equal init=ok arena=304 status=ok trained=8
+s.softmax_mid_fp32.train.last.adam.unequal init=ok arena=304 status=ok trained=8
+s.softmax_mid_fp32.train.last.momentum.equal init=ok arena=244 status=ok trained=8
+s.softmax_mid_fp32.train.last.momentum.unequal init=ok arena=244 status=ok trained=8
+s.softmax_mid_fp32.train.last.sgd.equal init=ok arena=184 status=ok trained=8
+s.softmax_mid_fp32.train.last.sgd.unequal init=ok arena=184 status=ok trained=8
+s.softmax_mid_int8.memory.frozen.adam 182,39,7,10,60,120,32,229,1,1
+s.softmax_mid_int8.memory.frozen.momentum 182,39,7,10,60,60,32,169,1,1
+s.softmax_mid_int8.memory.frozen.sgd 182,39,7,10,60,0,32,109,1,1
+s.softmax_mid_int8.memory.last.adam 182,39,7,10,60,120,32,229,1,1
+s.softmax_mid_int8.memory.last.momentum 182,39,7,10,60,60,32,169,1,1
+s.softmax_mid_int8.memory.last.sgd 182,39,7,10,60,0,32,109,1,1
+s.softmax_mid_int8.train.frozen.adam.equal init=ok arena=252 status=ok trained=8
+s.softmax_mid_int8.train.frozen.adam.unequal init=ok arena=252 status=ok trained=8
+s.softmax_mid_int8.train.frozen.momentum.equal init=ok arena=192 status=ok trained=8
+s.softmax_mid_int8.train.frozen.momentum.unequal init=ok arena=192 status=ok trained=8
+s.softmax_mid_int8.train.frozen.sgd.equal init=ok arena=132 status=ok trained=8
+s.softmax_mid_int8.train.frozen.sgd.unequal init=ok arena=132 status=ok trained=8
+s.softmax_mid_int8.train.last.adam.equal init=ok arena=252 status=ok trained=8
+s.softmax_mid_int8.train.last.adam.unequal init=ok arena=252 status=ok trained=8
+s.softmax_mid_int8.train.last.momentum.equal init=ok arena=192 status=ok trained=8
+s.softmax_mid_int8.train.last.momentum.unequal init=ok arena=192 status=ok trained=8
+s.softmax_mid_int8.train.last.sgd.equal init=ok arena=132 status=ok trained=8
+s.softmax_mid_int8.train.last.sgd.unequal init=ok arena=132 status=ok trained=8
+
+# --- Loss selection (restore work, 40e09c3). The runtime of the recording had one loss, the
+# cross-entropy on the model output, and applied it to any model. The loss is now chosen
+# with TrainingConfig::loss; its default, CrossEntropy, expects probabilities, and
+# ModelRuntime::init turns it down with InvalidArgument for a model that does not end in
+# Softmax (the models "logits"). Such a model is trained with SoftmaxCrossEntropy,
+# MeanSquaredError or SigmoidBinaryCrossEntropy (doc/on_device_training.md, "Loss
+# functions"); its inference is unchanged.
+# 108 results.
+n.logits_fp16.train.frozen.adam.equal absent
+n.logits_fp16.train.frozen.adam.unequal absent
+n.logits_fp16.train.frozen.momentum.equal absent
+n.logits_fp16.train.frozen.momentum.unequal absent
+n.logits_fp16.train.frozen.sgd.equal absent
+n.logits_fp16.train.frozen.sgd.unequal absent
+n.logits_fp16.train.full.adam.equal absent
+n.logits_fp16.train.full.adam.unequal absent
+n.logits_fp16.train.full.momentum.equal absent
+n.logits_fp16.train.full.momentum.unequal absent
+n.logits_fp16.train.full.sgd.equal absent
+n.logits_fp16.train.full.sgd.unequal absent
+n.logits_fp16.train.last.adam.equal absent
+n.logits_fp16.train.last.adam.unequal absent
+n.logits_fp16.train.last.momentum.equal absent
+n.logits_fp16.train.last.momentum.unequal absent
+n.logits_fp16.train.last.sgd.equal absent
+n.logits_fp16.train.last.sgd.unequal absent
+n.logits_fp32.train.frozen.adam.equal absent
+n.logits_fp32.train.frozen.adam.unequal absent
+n.logits_fp32.train.frozen.momentum.equal absent
+n.logits_fp32.train.frozen.momentum.unequal absent
+n.logits_fp32.train.frozen.sgd.equal absent
+n.logits_fp32.train.frozen.sgd.unequal absent
+n.logits_fp32.train.full.adam.equal absent
+n.logits_fp32.train.full.adam.unequal absent
+n.logits_fp32.train.full.momentum.equal absent
+n.logits_fp32.train.full.momentum.unequal absent
+n.logits_fp32.train.full.sgd.equal absent
+n.logits_fp32.train.full.sgd.unequal absent
+n.logits_fp32.train.last.adam.equal absent
+n.logits_fp32.train.last.adam.unequal absent
+n.logits_fp32.train.last.momentum.equal absent
+n.logits_fp32.train.last.momentum.unequal absent
+n.logits_fp32.train.last.sgd.equal absent
+n.logits_fp32.train.last.sgd.unequal absent
+n.logits_int8.train.frozen.adam.equal absent
+n.logits_int8.train.frozen.adam.unequal absent
+n.logits_int8.train.frozen.momentum.equal absent
+n.logits_int8.train.frozen.momentum.unequal absent
+n.logits_int8.train.frozen.sgd.equal absent
+n.logits_int8.train.frozen.sgd.unequal absent
+n.logits_int8.train.full.adam.equal absent
+n.logits_int8.train.full.adam.unequal absent
+n.logits_int8.train.full.momentum.equal absent
+n.logits_int8.train.full.momentum.unequal absent
+n.logits_int8.train.full.sgd.equal absent
+n.logits_int8.train.full.sgd.unequal absent
+n.logits_int8.train.last.adam.equal absent
+n.logits_int8.train.last.adam.unequal absent
+n.logits_int8.train.last.momentum.equal absent
+n.logits_int8.train.last.momentum.unequal absent
+n.logits_int8.train.last.sgd.equal absent
+n.logits_int8.train.last.sgd.unequal absent
+s.logits_fp16.train.frozen.adam.equal init=error:InvalidArgument
+s.logits_fp16.train.frozen.adam.unequal init=error:InvalidArgument
+s.logits_fp16.train.frozen.momentum.equal init=error:InvalidArgument
+s.logits_fp16.train.frozen.momentum.unequal init=error:InvalidArgument
+s.logits_fp16.train.frozen.sgd.equal init=error:InvalidArgument
+s.logits_fp16.train.frozen.sgd.unequal init=error:InvalidArgument
+s.logits_fp16.train.full.adam.equal init=error:InvalidArgument
+s.logits_fp16.train.full.adam.unequal init=error:InvalidArgument
+s.logits_fp16.train.full.momentum.equal init=error:InvalidArgument
+s.logits_fp16.train.full.momentum.unequal init=error:InvalidArgument
+s.logits_fp16.train.full.sgd.equal init=error:InvalidArgument
+s.logits_fp16.train.full.sgd.unequal init=error:InvalidArgument
+s.logits_fp16.train.last.adam.equal init=error:InvalidArgument
+s.logits_fp16.train.last.adam.unequal init=error:InvalidArgument
+s.logits_fp16.train.last.momentum.equal init=error:InvalidArgument
+s.logits_fp16.train.last.momentum.unequal init=error:InvalidArgument
+s.logits_fp16.train.last.sgd.equal init=error:InvalidArgument
+s.logits_fp16.train.last.sgd.unequal init=error:InvalidArgument
+s.logits_fp32.train.frozen.adam.equal init=error:InvalidArgument
+s.logits_fp32.train.frozen.adam.unequal init=error:InvalidArgument
+s.logits_fp32.train.frozen.momentum.equal init=error:InvalidArgument
+s.logits_fp32.train.frozen.momentum.unequal init=error:InvalidArgument
+s.logits_fp32.train.frozen.sgd.equal init=error:InvalidArgument
+s.logits_fp32.train.frozen.sgd.unequal init=error:InvalidArgument
+s.logits_fp32.train.full.adam.equal init=error:InvalidArgument
+s.logits_fp32.train.full.adam.unequal init=error:InvalidArgument
+s.logits_fp32.train.full.momentum.equal init=error:InvalidArgument
+s.logits_fp32.train.full.momentum.unequal init=error:InvalidArgument
+s.logits_fp32.train.full.sgd.equal init=error:InvalidArgument
+s.logits_fp32.train.full.sgd.unequal init=error:InvalidArgument
+s.logits_fp32.train.last.adam.equal init=error:InvalidArgument
+s.logits_fp32.train.last.adam.unequal init=error:InvalidArgument
+s.logits_fp32.train.last.momentum.equal init=error:InvalidArgument
+s.logits_fp32.train.last.momentum.unequal init=error:InvalidArgument
+s.logits_fp32.train.last.sgd.equal init=error:InvalidArgument
+s.logits_fp32.train.last.sgd.unequal init=error:InvalidArgument
+s.logits_int8.train.frozen.adam.equal init=error:InvalidArgument
+s.logits_int8.train.frozen.adam.unequal init=error:InvalidArgument
+s.logits_int8.train.frozen.momentum.equal init=error:InvalidArgument
+s.logits_int8.train.frozen.momentum.unequal init=error:InvalidArgument
+s.logits_int8.train.frozen.sgd.equal init=error:InvalidArgument
+s.logits_int8.train.frozen.sgd.unequal init=error:InvalidArgument
+s.logits_int8.train.full.adam.equal init=error:InvalidArgument
+s.logits_int8.train.full.adam.unequal init=error:InvalidArgument
+s.logits_int8.train.full.momentum.equal init=error:InvalidArgument
+s.logits_int8.train.full.momentum.unequal init=error:InvalidArgument
+s.logits_int8.train.full.sgd.equal init=error:InvalidArgument
+s.logits_int8.train.full.sgd.unequal init=error:InvalidArgument
+s.logits_int8.train.last.adam.equal init=error:InvalidArgument
+s.logits_int8.train.last.adam.unequal init=error:InvalidArgument
+s.logits_int8.train.last.momentum.equal init=error:InvalidArgument
+s.logits_int8.train.last.momentum.unequal init=error:InvalidArgument
+s.logits_int8.train.last.sgd.equal init=error:InvalidArgument
+s.logits_int8.train.last.sgd.unequal init=error:InvalidArgument
+
+# --- Softmax in the middle of a model (restore work, 40e09c3). The backward pass of a Softmax
+# layer was a copy of the gradient wherever the layer stood. That is right only for a final
+# Softmax under the cross-entropy; everywhere else the layer now applies its Jacobian. It
+# shows where a trained layer lies in front of such a Softmax: FullTraining of the models
+# "softmax_mid". (Their Adam cases with unequal batches also fall under the next group.)
+# 16 results.
+n.softmax_mid_fp16.train.full.adam.equal losses=a6257ed0cc5b0ee4 image=3ab283ab617bb01d output=67777553eff81a93
+n.softmax_mid_fp16.train.full.adam.unequal losses=7c16b1eedcdc6a07 image=b2a9250a79dd556a output=548e8f0281aece46
+n.softmax_mid_fp16.train.full.momentum.equal losses=7a7755213e4df31b image=9fe12b860175e144 output=7eb79d66ee31ef6b
+n.softmax_mid_fp16.train.full.momentum.unequal losses=a1c909a6e526364f image=72e6c8644f9ace78 output=28dc1049bc501cac
+n.softmax_mid_fp16.train.full.sgd.equal losses=14044032a8c4fa73 image=c08548f49a6d2945 output=c1b2ec2555ae1793
+n.softmax_mid_fp16.train.full.sgd.unequal losses=8557828929ab0cf8 image=fe9ea48d7e3abb5c output=23ba79fedb0f1d1f
+n.softmax_mid_fp32.train.full.adam.equal losses=35835a1dbe356017 image=d1e688d8b6808f56 output=5f943c9683a8062c
+n.softmax_mid_fp32.train.full.adam.unequal losses=52b9a0ea545ae366 image=421fdf3ea41fa071 output=61b8da8a650048a7
+n.softmax_mid_fp32.train.full.momentum.equal losses=eef2b637b96f1e95 image=4d7a131d80255203 output=1496f8e4328bc235
+n.softmax_mid_fp32.train.full.momentum.unequal losses=270513cd25ac4e36 image=29ebbcf1f95c34f9 output=91abfc7c1a662741
+n.softmax_mid_fp32.train.full.sgd.equal losses=c43188e7614211df image=b056156ba77291cb output=034e1951dee64c7a
+n.softmax_mid_fp32.train.full.sgd.unequal losses=b7c55fe9952fb1fb image=2504667d6544dcf8 output=50c8cff03637b1cc
+n.softmax_mid_int8.train.full.adam.equal losses=3777d087432f5056 image=83695b34a3263070 output=92c64e1941b1c3cd
+n.softmax_mid_int8.train.full.adam.unequal losses=26c1c0a5241f5c65 image=30e25aedad3cc66b output=179fb24478960aed
+n.softmax_mid_int8.train.full.momentum.equal losses=75a5be9227721395 image=9a4cc975aed611e8 output=57a989d5ffb6b645
+n.softmax_mid_int8.train.full.sgd.equal losses=75a5be9227721395 image=a531f475b5a469bb output=39f3636fcc022e45
+
+# --- Adam's time step (2.1.0). The time step was derived as trained samples / samples of the
+# micro batch, which is the number of the optimizer step only while all micro batches have
+# one size. It is now counted (RuntimeStats::optimizer_steps). Adam with micro batches of
+# unequal size gives other parameters from the first step on whose number was wrong; in
+# the generated cases (3, 3, 2 samples) that is the last step, so their losses are those
+# of the recording. SGD, Momentum and Adam with equal batches are unchanged.
+# 56 results.
+n.bn_mlp_fp16.train.frozen.adam.unequal losses=b8a80ccd36ced125 image=d99ab5e28b6f3c4e output=939cf07b698f369e
+n.bn_mlp_fp16.train.full.adam.unequal losses=7e17efa6553cf0d3 image=a1026ebc6a145751 output=efeddc69abe10658
+n.bn_mlp_fp16.train.last.adam.unequal losses=23c42294510784a5 image=de5f791564735ef5 output=5e7ae5cfc22a9940
+n.bn_mlp_fp32.train.frozen.adam.unequal losses=9b4d3b0425b6c49c image=4298e2e523411dfb output=ffad456081c7da10
+n.bn_mlp_fp32.train.full.adam.unequal losses=10bec53c41e5491b image=3bce667a72c847ea output=26f920fd34116399
+n.bn_mlp_fp32.train.last.adam.unequal losses=0afeac0350cd51ba image=b7ee69d4b1441b61 output=33fda3bc684a0eca
+n.bn_mlp_int8.train.full.adam.unequal losses=217ab49f78fedf7d image=b9a76fdaa5370aac output=252d49f18de9de45
+n.bn_mlp_int8.train.last.adam.unequal losses=217ab49f78fedf7d image=e23f21cc42863101 output=7547436d3a37e485
+n.conv_bn_fp16.train.frozen.adam.unequal losses=5f3faa69ef7907b6 image=e41f7de16fe1ee93 output=2e3f141ffb52489d
+n.conv_bn_fp16.train.full.adam.unequal losses=d6228e1dabac2dc7 image=8e6d1a57c7d742c7 output=9ad780979c4769e5
+n.conv_bn_fp16.train.last.adam.unequal losses=3d62c1cbe559fca7 image=65f5fc3f1c1c6c5d output=b11755b47e523e1a
+n.conv_bn_fp32.train.frozen.adam.unequal losses=d13b501eec573256 image=0e5ca2ef30b5e565 output=15e33d0e612e5a52
+n.conv_bn_fp32.train.full.adam.unequal losses=5d7380a2e55c689b image=4c4dc2369034d574 output=6e034c7f21c5f614
+n.conv_bn_fp32.train.last.adam.unequal losses=5a10ee996c8ac271 image=73834db63fc8fad7 output=425640e31b65dfb8
+n.conv_bn_int8.train.frozen.adam.unequal losses=45e653f5f2d3340d image=5fc34d6b266cd2aa output=5d13b442b783dfa5
+n.conv_bn_int8.train.full.adam.unequal losses=45e653f5f2d3340d image=7e9709bd97fc1cf2 output=5d13b442b783dfa5
+n.conv_bn_int8.train.last.adam.unequal losses=45e653f5f2d3340d image=a9f933a682581f85 output=ae6a8bfd498af6b5
+n.conv_fp16.train.frozen.adam.unequal losses=10d6ba41f45d7918 image=cc07ef826f8bc4b6 output=9da722d5481ab9dd
+n.conv_fp16.train.full.adam.unequal losses=671d9b080d796a9e image=5c5c31fdca93766e output=c05bbc93585409b0
+n.conv_fp16.train.last.adam.unequal losses=10d6ba41f45d7918 image=cc07ef826f8bc4b6 output=9da722d5481ab9dd
+n.conv_fp32.train.frozen.adam.unequal losses=29267b1114560339 image=e149aa7a87fc1438 output=427b018de4fed604
+n.conv_fp32.train.full.adam.unequal losses=60de22b40906c4ce image=16a369bd020a5493 output=2bb7307f05023d5e
+n.conv_fp32.train.last.adam.unequal losses=29267b1114560339 image=e149aa7a87fc1438 output=427b018de4fed604
+n.conv_int8.train.frozen.adam.unequal losses=e5f180df4de78cba image=ca7836cc9ff6ca8f output=7708f40f36de8dd5
+n.conv_int8.train.full.adam.unequal losses=05bf0b327d3395d9 image=c400e7ef628f2799 output=18cb3063e01cc4cd
+n.conv_int8.train.last.adam.unequal losses=e5f180df4de78cba image=ca7836cc9ff6ca8f output=7708f40f36de8dd5
+n.mlp_fp16.train.frozen.adam.unequal losses=7e78a0f0b2af205e image=663d59ba28b980a2 output=55da1d6d4837934e
+n.mlp_fp16.train.full.adam.unequal losses=806295419b2a6c98 image=b4beff247115bd53 output=ee21e4d5e89c05ec
+n.mlp_fp16.train.last.adam.unequal losses=76c60350b77a52eb image=7ac254c9349bb753 output=e5ba86619137dcca
+n.mlp_fp32.train.frozen.adam.unequal losses=7dccb9b0a695ac11 image=878cb4da25c3e4f2 output=06504a33c004f556
+n.mlp_fp32.train.full.adam.unequal losses=ec8ff55fa3af61e3 image=54c7d5b985d57199 output=8cad9ae5f2d3f0e4
+n.mlp_fp32.train.last.adam.unequal losses=721ff824a75eca35 image=2d9cd7f17f781b4b output=dc9b3b2e9c1f3390
+n.mlp_int8.train.full.adam.unequal losses=e83637f9f8975594 image=028cfb245b68016f output=f668814148bb0a95
+n.mlp_tables_fp16.train.frozen.adam.unequal losses=7e78a0f0b2af205e image=663d59ba28b980a2 output=55da1d6d4837934e
+n.mlp_tables_fp16.train.full.adam.unequal losses=806295419b2a6c98 image=b4beff247115bd53 output=ee21e4d5e89c05ec
+n.mlp_tables_fp16.train.last.adam.unequal losses=76c60350b77a52eb image=7ac254c9349bb753 output=e5ba86619137dcca
+n.mlp_tables_fp32.train.frozen.adam.unequal losses=7dccb9b0a695ac11 image=878cb4da25c3e4f2 output=06504a33c004f556
+n.mlp_tables_fp32.train.full.adam.unequal losses=ec8ff55fa3af61e3 image=54c7d5b985d57199 output=8cad9ae5f2d3f0e4
+n.mlp_tables_fp32.train.last.adam.unequal losses=721ff824a75eca35 image=2d9cd7f17f781b4b output=dc9b3b2e9c1f3390
+n.mlp_tables_int8.train.full.adam.unequal losses=e83637f9f8975594 image=028cfb245b68016f output=f668814148bb0a95
+n.mnist.train.frozen.adam.unequal losses=f918399047b1c716 image=67b65e76b126d9ea output=d618404e1423449d
+n.mnist.train.full.adam.unequal losses=f918399047b1c716 image=67b65e76b126d9ea output=d618404e1423449d
+n.mnist.train.last.adam.unequal losses=f918399047b1c716 image=67b65e76b126d9ea output=d618404e1423449d
+n.separable_fp16.train.frozen.adam.unequal losses=be3fcb1a6e00f8b2 image=71c9987b0fd55e30 output=457a5c15068dce5e
+n.separable_fp16.train.full.adam.unequal losses=6ac64c56e5307197 image=cc2f8143c7c7a9ed output=05328698493ffdb3
+n.separable_fp16.train.last.adam.unequal losses=1bc069298d2efa86 image=5a188819a855d4a2 output=c50fa1e67715f246
+n.separable_fp32.train.frozen.adam.unequal losses=7165c078304b8564 image=1dc2472159c8cb83 output=e98c36d4f4537a2f
+n.separable_fp32.train.full.adam.unequal losses=581dcbb8050a6da6 image=7b791b398b9a3353 output=306675ab4f4f63c2
+n.separable_fp32.train.last.adam.unequal losses=2c2282f9f5b0bdf3 image=6af8d7d5266290ef output=0cdf1531b732388b
+n.separable_int8.train.frozen.adam.unequal losses=fedba37484f4d8d3 image=a62fa365ab0cc017 output=d8016c566f675bb5
+n.separable_int8.train.full.adam.unequal losses=7a32ce999aadb703 image=c4e9bc0041c0f5f7 output=16e15340c086c7c5
+n.separable_int8.train.last.adam.unequal losses=a7684c58a2eed69a image=1169f53b6679db80 output=d70a2897192798bd
+n.softmax_mid_fp16.train.frozen.adam.unequal losses=6b0557ad35e99cf1 image=ebd87c1a5f01dbd3 output=b64145a0280c2bf5
+n.softmax_mid_fp16.train.last.adam.unequal losses=6b0557ad35e99cf1 image=ebd87c1a5f01dbd3 output=b64145a0280c2bf5
+n.softmax_mid_fp32.train.frozen.adam.unequal losses=c1d8a403c6447c96 image=fd04e4e6f7d40fa7 output=0297a97cab8b9efc
+n.softmax_mid_fp32.train.last.adam.unequal losses=c1d8a403c6447c96 image=fd04e4e6f7d40fa7 output=0297a97cab8b9efc
+
+# --- Validation of damaged files (2.1.0). Three kinds of single-byte changes are judged
+# differently:
+#  - byte 6 or 7 of the file, a digit of the version field, increased by one: the version
+#    was not looked at; its major number now selects the layout, so "12.00.00" is refused as
+#    too new and "03.00.00" is read as layout 3, which these files are not.
+#  - an entry of a predecessor table set to 0 (models "mlp_tables"): the table was only
+#    required to point backwards; the runtime now executes it, and validation refuses a
+#    layer whose input size is not the output size of its predecessor.
+#  - the id of a BatchNorm2d layer (11) increased by one (models "conv_bn"): id 12 was
+#    unknown and is now ReLU6, whose header these bytes happen to form.
+# 28 results.
+s.bn_mlp_fp16.damaged.byte_plus_1 InvalidModel=47 Ok=68 OutOfBounds=46 ShapeMismatch=113 UnsupportedDataEncoding=3 UnsupportedLayer=1 sequence=30c703b1a41220d7
+s.bn_mlp_fp32.damaged.byte_plus_1 InvalidModel=47 Ok=73 OutOfBounds=44 ShapeMismatch=113 UnsupportedLayer=1 sequence=4874dfc8e5709c9f
+s.bn_mlp_int8.damaged.byte_plus_1 InvalidModel=47 Ok=68 OutOfBounds=46 ShapeMismatch=113 UnsupportedDataEncoding=3 UnsupportedLayer=1 sequence=30c703b1a41220d7
+s.conv_bn_fp16.damaged.byte_plus_1 InvalidModel=52 Ok=83 OutOfBounds=46 ShapeMismatch=140 UnsupportedDataEncoding=4 UnsupportedLayer=1 sequence=2623c026b2b373fc
+s.conv_bn_fp32.damaged.byte_plus_1 InvalidModel=52 Ok=90 OutOfBounds=42 ShapeMismatch=140 UnsupportedDataEncoding=1 UnsupportedLayer=1 sequence=d93851637ce742b8
+s.conv_bn_int8.damaged.byte_plus_1 InvalidModel=53 Ok=83 OutOfBounds=46 ShapeMismatch=139 UnsupportedDataEncoding=4 UnsupportedLayer=1 sequence=58452986061dc6a1
+s.conv_fp16.damaged.byte_plus_1 InvalidModel=42 Ok=70 OutOfBounds=31 ShapeMismatch=102 UnsupportedDataEncoding=3 UnsupportedLayer=1 sequence=4872aacd8ab342b1
+s.conv_fp32.damaged.byte_plus_1 InvalidModel=42 Ok=72 OutOfBounds=31 ShapeMismatch=102 UnsupportedDataEncoding=1 UnsupportedLayer=1 sequence=f22734d413eadd79
+s.conv_int8.damaged.byte_plus_1 InvalidModel=42 Ok=70 OutOfBounds=31 ShapeMismatch=102 UnsupportedDataEncoding=3 UnsupportedLayer=1 sequence=4872aacd8ab342b1
+s.logits_fp16.damaged.byte_plus_1 InvalidModel=25 Ok=52 OutOfBounds=31 ShapeMismatch=55 UnsupportedDataEncoding=3 UnsupportedLayer=1 sequence=9087312f9fd3ffb1
+s.logits_fp32.damaged.byte_plus_1 InvalidModel=25 Ok=54 OutOfBounds=31 ShapeMismatch=55 UnsupportedDataEncoding=1 UnsupportedLayer=1 sequence=4b551ac66e246609
+s.logits_int8.damaged.byte_plus_1 InvalidModel=25 Ok=52 OutOfBounds=31 ShapeMismatch=55 UnsupportedDataEncoding=3 UnsupportedLayer=1 sequence=9087312f9fd3ffb1
+s.mlp_fp16.damaged.byte_plus_1 InvalidModel=42 Ok=66 OutOfBounds=46 ShapeMismatch=96 UnsupportedDataEncoding=4 UnsupportedLayer=1 sequence=76b838a844eca13c
+s.mlp_fp32.damaged.byte_plus_1 InvalidModel=42 Ok=71 OutOfBounds=44 ShapeMismatch=96 UnsupportedDataEncoding=1 UnsupportedLayer=1 sequence=1fd9a29b9676d21a
+s.mlp_int8.damaged.byte_plus_1 InvalidModel=42 Ok=66 OutOfBounds=46 ShapeMismatch=96 UnsupportedDataEncoding=4 UnsupportedLayer=1 sequence=76b838a844eca13c
+s.mlp_tables_fp16.damaged.byte_00 InvalidModel=17 Ok=215 OutOfBounds=2 ShapeMismatch=27 UnsupportedLayer=6 sequence=b7895c370391881a
+s.mlp_tables_fp16.damaged.byte_plus_1 InvalidModel=52 Ok=68 OutOfBounds=46 ShapeMismatch=97 UnsupportedDataEncoding=3 UnsupportedLayer=1 sequence=6472afa722d45522
+s.mlp_tables_fp32.damaged.byte_00 InvalidModel=17 Ok=217 ShapeMismatch=27 UnsupportedLayer=6 sequence=918d24df3df660e4
+s.mlp_tables_fp32.damaged.byte_plus_1 InvalidModel=52 Ok=73 OutOfBounds=44 ShapeMismatch=97 UnsupportedLayer=1 sequence=80ecea1c80d72456
+s.mlp_tables_int8.damaged.byte_00 InvalidModel=17 Ok=214 OutOfBounds=3 ShapeMismatch=27 UnsupportedLayer=6 sequence=9387b7aaf2716b40
+s.mlp_tables_int8.damaged.byte_plus_1 InvalidModel=52 Ok=68 OutOfBounds=46 ShapeMismatch=97 UnsupportedDataEncoding=3 UnsupportedLayer=1 sequence=6472afa722d45522
+s.mnist.damaged.byte_plus_1 InvalidModel=22 Ok=39 OutOfBounds=16 ShapeMismatch=31 UnsupportedLayer=1 sequence=ee689f0272e53e3e
+s.separable_fp16.damaged.byte_plus_1 InvalidModel=71 Ok=135 OutOfBounds=70 ShapeMismatch=233 UnsupportedDataEncoding=6 UnsupportedLayer=1 sequence=f7bc3d1f6afd9f44
+s.separable_fp32.damaged.byte_plus_1 InvalidModel=71 Ok=142 OutOfBounds=68 ShapeMismatch=233 UnsupportedDataEncoding=1 UnsupportedLayer=1 sequence=794410206dbc26ba
+s.separable_int8.damaged.byte_plus_1 InvalidModel=71 Ok=133 OutOfBounds=72 ShapeMismatch=233 UnsupportedDataEncoding=6 UnsupportedLayer=1 sequence=696c4d3ef182a084
+s.softmax_mid_fp16.damaged.byte_plus_1 InvalidModel=32 Ok=51 OutOfBounds=31 ShapeMismatch=64 UnsupportedDataEncoding=3 UnsupportedLayer=1 sequence=a9dc1c47993824d4
+s.softmax_mid_fp32.damaged.byte_plus_1 InvalidModel=32 Ok=53 OutOfBounds=31 ShapeMismatch=64 UnsupportedDataEncoding=1 UnsupportedLayer=1 sequence=b903059a561f418e
+s.softmax_mid_int8.damaged.byte_plus_1 InvalidModel=32 Ok=51 OutOfBounds=31 ShapeMismatch=64 UnsupportedDataEncoding=3 UnsupportedLayer=1 sequence=a9dc1c47993824d4
+
+# --- The runtime's own elementary functions (2026-11-23). Softmax, Sigmoid, Tanh, the losses
+# and Adam's bias correction called exp, log, log1p, tanh and powf of the C library, whose last
+# bits differ between C libraries (newlib's single-precision expf of a Cortex-M33 and glibc's
+# expf in about one case in ten), so a board did not compute the bits of the PC. They now use
+# edgeist/runtime/math.hpp, which gives the same bits on every platform: its exp differs from
+# glibc's expf in 0.05 % of the arguments, its log from logf in 0.6 %, and Adam's 1 - beta^t is
+# formed in float64 and rounded once (before: 1 - powf(beta, t) in float32). The reported
+# losses of most trainings change in their last bits (log of the cross-entropy), Adam's
+# parameters from the first step on, the parameters of a few SGD and Momentum runs where the
+# Softmax's exp differs, and one inference (a Softmax in the middle of a model). 39 results
+# of the groups above have new values for the same reason.
+# 166 results.
+n.bn_mlp_fp16.train.frozen.sgd.equal losses=56b0e88afe375b40 image=41be9074ae16d32a output=3ee865a7473ea3da
+n.bn_mlp_fp16.train.full.momentum.unequal losses=edace287518ef201 image=4cce108519f26bae output=db25566a23a815da
+n.bn_mlp_fp16.train.full.sgd.equal losses=3e991587ba1b8c94 image=e7b858c38fe3a921 output=c494889c88e576fa
+n.bn_mlp_fp16.train.full.sgd.unequal losses=eb5aac1f5ce74ed6 image=2184a7b399d85e8e output=c4e4f92407d01d65
+n.bn_mlp_fp16.train.last.adam.equal losses=6f717dc954c3ab0e image=5e5e1d04334a3256 output=7252373ceedb775a
+n.bn_mlp_fp16.train.last.momentum.unequal losses=6b91d42eae4b4265 image=cfc40adab6d7a8fa output=90a694093c03ea11
+n.bn_mlp_fp16.train.last.sgd.equal losses=5a0700d3051921d6 image=c3d0bf9ea51bedd9 output=8c10073fccf53e31
+n.bn_mlp_fp16.train.last.sgd.unequal losses=75a02c338fb29532 image=7b544e86811eb4c1 output=2f947393a1d256a5
+n.bn_mlp_fp32.train.frozen.adam.equal losses=ffa0aead69d604fd image=13449d79f3ded5fb output=180dc972e701ccbe
+n.bn_mlp_fp32.train.frozen.momentum.equal losses=61c80972a198e2a1 image=92df36567f16c3f7 output=eda106a97aafb324
+n.bn_mlp_fp32.train.frozen.momentum.unequal losses=ad8e8667fa6cd01e image=08bf73b3486a773e output=e517f1d40f2d0bd3
+n.bn_mlp_fp32.train.frozen.sgd.equal losses=123b8a297fd6f6ad image=0474f7de1694933f output=0903de0a3d3b1c20
+n.bn_mlp_fp32.train.frozen.sgd.unequal losses=ba4fa33ce4100840 image=615a0669cded386f output=ed8d6ece7184100f
+n.bn_mlp_fp32.train.full.adam.equal losses=81e54fe0aa42822b image=010d4d8b533bcfbf output=8c7fec815b2805ce
+n.bn_mlp_fp32.train.full.momentum.equal losses=38b1a437a124bc77 image=08141f355bdf3b96 output=5fc2d2dd1879d752
+n.bn_mlp_fp32.train.full.momentum.unequal losses=e13a522b7d26c3a0 image=f42a525c46068215 output=f65a0b8fa6a9074e
+n.bn_mlp_fp32.train.full.sgd.equal losses=0b0ac0d0cab0f249 image=ff5816504ca207e5 output=6a7917973bd0211f
+n.bn_mlp_fp32.train.full.sgd.unequal losses=30a93ba7e8a354a7 image=2cb17cecb9c58708 output=c84091e864291a82
+n.bn_mlp_fp32.train.last.adam.equal losses=5d513a6445cd23fb image=a744dcd5bae89d82 output=53abc721a20f084c
+n.bn_mlp_fp32.train.last.momentum.equal losses=b9dbacc1dcbe7c2c image=7f4a7d786ca800fe output=e736315e0585526f
+n.bn_mlp_fp32.train.last.momentum.unequal losses=27a3bb69750be82f image=46c63ffc67b76470 output=59a43a94c247a06e
+n.bn_mlp_fp32.train.last.sgd.equal losses=9b7bbf16b2a6fc75 image=c45c738939098237 output=b7fb40c1abc985b6
+n.bn_mlp_fp32.train.last.sgd.unequal losses=d14814c247f1cb23 image=7c541ca705263a89 output=d2b3cae6d8c96b37
+n.bn_mlp_int8.train.frozen.adam.unequal losses=217ab49f78fedf7d image=fe96f8debfa5aa2b output=119aa6d7e64c5d8d
+n.bn_mlp_int8.train.frozen.momentum.unequal losses=bbadf8115e15df8a image=84e90a49d1bd5c48 output=7547436d3a37e485
+n.bn_mlp_int8.train.frozen.sgd.unequal losses=bbadf8115e15df8a image=7c093149cca72e73 output=f92fcd0d2ae223bd
+n.bn_mlp_int8.train.full.momentum.unequal losses=bbadf8115e15df8a image=84e90a49d1bd5c48 output=7547436d3a37e485
+n.bn_mlp_int8.train.full.sgd.unequal losses=bbadf8115e15df8a image=7c093149cca72e73 output=f92fcd0d2ae223bd
+n.bn_mlp_int8.train.last.momentum.unequal losses=bbadf8115e15df8a image=84e90a49d1bd5c48 output=7547436d3a37e485
+n.bn_mlp_int8.train.last.sgd.unequal losses=bbadf8115e15df8a image=7c093149cca72e73 output=f92fcd0d2ae223bd
+n.conv_bn_fp16.train.frozen.momentum.equal losses=65eb628d850741cc image=6d33f68f32b7f0c0 output=7698b4bc71adf14e
+n.conv_bn_fp16.train.full.adam.equal losses=f25098f9431255d5 image=507599e71f0c6a06 output=421ceeebe3a3f63a
+n.conv_bn_fp16.train.last.adam.equal losses=1aa9b0b6ad73666f image=1b8acf7b5fbf2f3d output=62a8f2634f66fb4a
+n.conv_bn_fp16.train.last.momentum.equal losses=16fe1a1c4660e12d image=1fae8978674dc396 output=2feb1fa6e08c42bb
+n.conv_bn_fp32.train.frozen.adam.equal losses=f11d520124993842 image=30be46f7329e8e12 output=d1f06a9ab2287d7e
+n.conv_bn_fp32.train.frozen.momentum.equal losses=5fbf99628455d733 image=7db305a94fed8ef8 output=3da9742862816fcd
+n.conv_bn_fp32.train.frozen.momentum.unequal losses=a0a233e84ffd926c image=f0ce2d11cf58f223 output=b6f5033975597170
+n.conv_bn_fp32.train.frozen.sgd.equal losses=9df2ec86fdb7027d image=35840fd49b56ae5b output=7939927a05f0ecae
+n.conv_bn_fp32.train.frozen.sgd.unequal losses=29316a3180f6c13e image=ccf10fd42552e869 output=1b3dbda70cc9a041
+n.conv_bn_fp32.train.full.adam.equal losses=8c3687f18d626993 image=5ab5987a09050f78 output=7e2be2d63d03e666
+n.conv_bn_fp32.train.full.momentum.equal losses=0b3244e434e5f0aa image=319ff73a8dc00f48 output=907499c99c419f7d
+n.conv_bn_fp32.train.full.momentum.unequal losses=ea38f4782eda8894 image=3b0c00a509a16c89 output=15885352fa5c9910
+n.conv_bn_fp32.train.full.sgd.equal losses=22a082db6c73c28c image=a0bef37a9d29f233 output=35c0c870d8124448
+n.conv_bn_fp32.train.full.sgd.unequal losses=4e276789f24d081e image=3873186c8309a4ab output=9cf7e5e9b3297326
+n.conv_bn_fp32.train.last.adam.equal losses=479027ed69eade97 image=6d5a7bc240704851 output=21154a5f5d77fff7
+n.conv_bn_fp32.train.last.momentum.equal losses=bc6a708dea033720 image=b44664f6afa8e0c9 output=dee6f1ad8af6bf3a
+n.conv_bn_fp32.train.last.momentum.unequal losses=a430a00ffd32db35 image=692158a109f200f9 output=68d86491430af485
+n.conv_bn_fp32.train.last.sgd.equal losses=f766c19c8b3366d2 image=a333fa65e7f1c6c9 output=63f87804823a4875
+n.conv_bn_fp32.train.last.sgd.unequal losses=78e7f7d8395ecd21 image=c1c1d67acf6e195e output=2cbe6cd45c6aab9a
+n.conv_fp16.train.frozen.adam.equal losses=1c7d384991c5c5bd image=89a3ebcd7e37c22a output=dcf3b64b66a4b756
+n.conv_fp16.train.frozen.sgd.unequal losses=8dc8df770a171195 image=7f7eb9fb7f0c5cca output=046972bba5a953d2
+n.conv_fp16.train.full.adam.equal losses=9049310dde67565f image=c1852569edb9701f output=fc81533bf9e442c4
+n.conv_fp16.train.full.momentum.equal losses=1190edcfb8b1feb4 image=7103c31c81070316 output=1b830bd273c62043
+n.conv_fp16.train.last.adam.equal losses=1c7d384991c5c5bd image=89a3ebcd7e37c22a output=dcf3b64b66a4b756
+n.conv_fp16.train.last.sgd.unequal losses=8dc8df770a171195 image=7f7eb9fb7f0c5cca output=046972bba5a953d2
+n.conv_fp32.train.frozen.adam.equal losses=f60a3ca90671deb7 image=ae646438c49a6446 output=972f085f06b19ac5
+n.conv_fp32.train.frozen.momentum.equal losses=8ea4274848f696e1 image=1fdd44bd57c80a44 output=8f279d860323abbc
+n.conv_fp32.train.frozen.momentum.unequal losses=2db1da5a87928fd2 image=c2b321fbe34a27f0 output=e2cc08d43a0657d6
+n.conv_fp32.train.frozen.sgd.equal losses=568f262f4d0c4963 image=9bee4fdb21e196fd output=a0d158cac1342710
+n.conv_fp32.train.frozen.sgd.unequal losses=7fb46102347f4a44 image=36b46a64d9229d0a output=3310fefae9b7c000
+n.conv_fp32.train.full.adam.equal losses=3e374945ba7dcaa8 image=8f4f32a7aed7a74b output=57ab777cde47ca20
+n.conv_fp32.train.full.momentum.equal losses=605452dc91e5a4d7 image=aa4cff43c8534516 output=5787ee50e82523d4
+n.conv_fp32.train.full.momentum.unequal losses=d6d0521c3caad9d9 image=5fbaed17057ef5df output=f5561785087f294c
+n.conv_fp32.train.full.sgd.equal losses=60a70c70f23a872b image=2cca1dd4712294c4 output=a9bb4828ef1edf0c
+n.conv_fp32.train.full.sgd.unequal losses=b889ea6f4382480f image=9aba4d471d71e474 output=d7cfb9c82ddd6fb4
+n.conv_fp32.train.last.adam.equal losses=f60a3ca90671deb7 image=ae646438c49a6446 output=972f085f06b19ac5
+n.conv_fp32.train.last.momentum.equal losses=8ea4274848f696e1 image=1fdd44bd57c80a44 output=8f279d860323abbc
+n.conv_fp32.train.last.momentum.unequal losses=2db1da5a87928fd2 image=c2b321fbe34a27f0 output=e2cc08d43a0657d6
+n.conv_fp32.train.last.sgd.equal losses=568f262f4d0c4963 image=9bee4fdb21e196fd output=a0d158cac1342710
+n.conv_fp32.train.last.sgd.unequal losses=7fb46102347f4a44 image=36b46a64d9229d0a output=3310fefae9b7c000
+n.mlp_fp16.train.frozen.adam.equal losses=9e47b42d29051898 image=da91d28b3eb80d06 output=1ccaad23d7748d3d
+n.mlp_fp16.train.frozen.momentum.equal losses=c5ab8d1fa29ff914 image=6e6e8c23fb2974ef output=7909f8f7b947ccac
+n.mlp_fp16.train.frozen.momentum.unequal losses=8fe65f7284247b1d image=a26ee35d577f9307 output=cbdaeb5350e00f57
+n.mlp_fp16.train.frozen.sgd.equal losses=0a4f717c33fcb4ce image=68c9a7e19391afa5 output=93c6f765e71ddf1d
+n.mlp_fp16.train.frozen.sgd.unequal losses=6910217c284a4b04 image=c9dbe8cadd937a20 output=cc92bac7de876c48
+n.mlp_fp16.train.full.adam.equal losses=790253474d8081b6 image=36aed85fd26e29df output=0b6bbc75566d54e3
+n.mlp_fp16.train.full.momentum.equal losses=2f4c5df7bdd3dc4a image=e2679cf7a2c881e2 output=ed3024d436e066dc
+n.mlp_fp16.train.full.momentum.unequal losses=8cd701657deb71b0 image=e248ce5f8884bcf4 output=2481079ee911d1ce
+n.mlp_fp16.train.full.sgd.equal losses=58b093545da6c55a image=5fe0808b4a09626d output=75d06e4e7a2e0b16
+n.mlp_fp16.train.full.sgd.unequal losses=50ba6023575d238c image=2566489d0159d3ad output=4f0022cf044b71e8
+n.mlp_fp16.train.last.adam.equal losses=96e6d5e3a4d0e66f image=71b8f2fa911db154 output=49ef7d681c1cf9cc
+n.mlp_fp16.train.last.momentum.equal losses=6cf462f26327c056 image=f9bf8e5b9f61b643 output=4c4639ff070ae1c1
+n.mlp_fp16.train.last.momentum.unequal losses=c5d48cec8f1a5393 image=6306cc2766edaac1 output=4e67f2898243f2e3
+n.mlp_fp16.train.last.sgd.equal losses=cfee68c45578a483 image=17e857e74f7097bf output=eb00cc4d1bea52fa
+n.mlp_fp16.train.last.sgd.unequal losses=805821775c6884df image=3c25c82f9b163ced output=4c2f62223902ce90
+n.mlp_fp32.train.frozen.adam.equal losses=e05c31059f4ddb2e image=d94a31f7e79ddd38 output=9081c6f0a45da7ed
+n.mlp_fp32.train.frozen.momentum.equal losses=fff089b2132d48de image=cb644023f490ee27 output=ebcb7bf7c6bcf4ea
+n.mlp_fp32.train.frozen.momentum.unequal losses=6cb92e427b402db4 image=3860f2b2ab239bc7 output=a6081d0209884c08
+n.mlp_fp32.train.frozen.sgd.equal losses=6b3a0608fdbc7a23 image=457ec10156880042 output=e011a6d8c2fb39c4
+n.mlp_fp32.train.frozen.sgd.unequal losses=0473e90105f35546 image=392fc3eec2d27385 output=73d6083a076b4884
+n.mlp_fp32.train.full.adam.equal losses=ae143486a407fbcb image=7536811821c9aeea output=6f1f5deb92a9bf91
+n.mlp_fp32.train.full.momentum.equal losses=676460f05fab0310 image=e9c8847ded96329a output=bc1c371574370baf
+n.mlp_fp32.train.full.momentum.unequal losses=5f3065550ea19367 image=117f7f605da75ac6 output=fd006aa5b5f56259
+n.mlp_fp32.train.full.sgd.equal losses=dbe18cb9146c13f7 image=b9de61d1e05b9749 output=193cb88d47002bd8
+n.mlp_fp32.train.full.sgd.unequal losses=0567bf8c9cba273e image=0d4bce5f040e21ac output=2c5cef638b0e78ba
+n.mlp_fp32.train.last.adam.equal losses=02ec81eaafe23b53 image=ab5d556ff46da42f output=2864cb9ca2e11771
+n.mlp_fp32.train.last.momentum.equal losses=a0c80aa66f4dff5d image=b1d13be61f18cfbe output=6cac9bf89d1cefb7
+n.mlp_fp32.train.last.momentum.unequal losses=b77c2105ceb3abbe image=03e32b206a6633d5 output=d9d653cad5f2f4db
+n.mlp_fp32.train.last.sgd.equal losses=c607f7d5a680cf09 image=875632723c4db324 output=68c63128d64ef58d
+n.mlp_fp32.train.last.sgd.unequal losses=1ed28f86c7360e10 image=6933701211c69978 output=66934b8960b9af26
+n.mlp_tables_fp16.train.frozen.adam.equal losses=9e47b42d29051898 image=da91d28b3eb80d06 output=1ccaad23d7748d3d
+n.mlp_tables_fp16.train.frozen.momentum.equal losses=c5ab8d1fa29ff914 image=6e6e8c23fb2974ef output=7909f8f7b947ccac
+n.mlp_tables_fp16.train.frozen.momentum.unequal losses=8fe65f7284247b1d image=a26ee35d577f9307 output=cbdaeb5350e00f57
+n.mlp_tables_fp16.train.frozen.sgd.equal losses=0a4f717c33fcb4ce image=68c9a7e19391afa5 output=93c6f765e71ddf1d
+n.mlp_tables_fp16.train.frozen.sgd.unequal losses=6910217c284a4b04 image=c9dbe8cadd937a20 output=cc92bac7de876c48
+n.mlp_tables_fp16.train.full.adam.equal losses=790253474d8081b6 image=36aed85fd26e29df output=0b6bbc75566d54e3
+n.mlp_tables_fp16.train.full.momentum.equal losses=2f4c5df7bdd3dc4a image=e2679cf7a2c881e2 output=ed3024d436e066dc
+n.mlp_tables_fp16.train.full.momentum.unequal losses=8cd701657deb71b0 image=e248ce5f8884bcf4 output=2481079ee911d1ce
+n.mlp_tables_fp16.train.full.sgd.equal losses=58b093545da6c55a image=5fe0808b4a09626d output=75d06e4e7a2e0b16
+n.mlp_tables_fp16.train.full.sgd.unequal losses=50ba6023575d238c image=2566489d0159d3ad output=4f0022cf044b71e8
+n.mlp_tables_fp16.train.last.adam.equal losses=96e6d5e3a4d0e66f image=71b8f2fa911db154 output=49ef7d681c1cf9cc
+n.mlp_tables_fp16.train.last.momentum.equal losses=6cf462f26327c056 image=f9bf8e5b9f61b643 output=4c4639ff070ae1c1
+n.mlp_tables_fp16.train.last.momentum.unequal losses=c5d48cec8f1a5393 image=6306cc2766edaac1 output=4e67f2898243f2e3
+n.mlp_tables_fp16.train.last.sgd.equal losses=cfee68c45578a483 image=17e857e74f7097bf output=eb00cc4d1bea52fa
+n.mlp_tables_fp16.train.last.sgd.unequal losses=805821775c6884df image=3c25c82f9b163ced output=4c2f62223902ce90
+n.mlp_tables_fp32.train.frozen.adam.equal losses=e05c31059f4ddb2e image=d94a31f7e79ddd38 output=9081c6f0a45da7ed
+n.mlp_tables_fp32.train.frozen.momentum.equal losses=fff089b2132d48de image=cb644023f490ee27 output=ebcb7bf7c6bcf4ea
+n.mlp_tables_fp32.train.frozen.momentum.unequal losses=6cb92e427b402db4 image=3860f2b2ab239bc7 output=a6081d0209884c08
+n.mlp_tables_fp32.train.frozen.sgd.equal losses=6b3a0608fdbc7a23 image=457ec10156880042 output=e011a6d8c2fb39c4
+n.mlp_tables_fp32.train.frozen.sgd.unequal losses=0473e90105f35546 image=392fc3eec2d27385 output=73d6083a076b4884
+n.mlp_tables_fp32.train.full.adam.equal losses=ae143486a407fbcb image=7536811821c9aeea output=6f1f5deb92a9bf91
+n.mlp_tables_fp32.train.full.momentum.equal losses=676460f05fab0310 image=e9c8847ded96329a output=bc1c371574370baf
+n.mlp_tables_fp32.train.full.momentum.unequal losses=5f3065550ea19367 image=117f7f605da75ac6 output=fd006aa5b5f56259
+n.mlp_tables_fp32.train.full.sgd.equal losses=dbe18cb9146c13f7 image=b9de61d1e05b9749 output=193cb88d47002bd8
+n.mlp_tables_fp32.train.full.sgd.unequal losses=0567bf8c9cba273e image=0d4bce5f040e21ac output=2c5cef638b0e78ba
+n.mlp_tables_fp32.train.last.adam.equal losses=02ec81eaafe23b53 image=ab5d556ff46da42f output=2864cb9ca2e11771
+n.mlp_tables_fp32.train.last.momentum.equal losses=a0c80aa66f4dff5d image=b1d13be61f18cfbe output=6cac9bf89d1cefb7
+n.mlp_tables_fp32.train.last.momentum.unequal losses=b77c2105ceb3abbe image=03e32b206a6633d5 output=d9d653cad5f2f4db
+n.mlp_tables_fp32.train.last.sgd.equal losses=c607f7d5a680cf09 image=875632723c4db324 output=68c63128d64ef58d
+n.mlp_tables_fp32.train.last.sgd.unequal losses=1ed28f86c7360e10 image=6933701211c69978 output=66934b8960b9af26
+n.mnist.train.frozen.adam.epoch losses=e6091147f271e2c9 image=24fb7b82e64156af output=80e2605bd00e8109
+n.mnist.train.frozen.adam.single losses=96b48f4daea5593e image=ebd5017a9d2a7a94 output=a06c54797c4628d6
+n.mnist.train.frozen.sgd.single losses=8f6a3799cd916db6 image=ba204d2bf0c38a12 output=35e50ffa6a0f111d
+n.mnist.train.frozen.sgd.unequal losses=eb31cb0904aad638 image=d039aa7ced5ce235 output=c7df716054ea7085
+n.mnist.train.full.adam.epoch losses=e6091147f271e2c9 image=24fb7b82e64156af output=80e2605bd00e8109
+n.mnist.train.full.adam.single losses=96b48f4daea5593e image=ebd5017a9d2a7a94 output=a06c54797c4628d6
+n.mnist.train.full.sgd.single losses=8f6a3799cd916db6 image=ba204d2bf0c38a12 output=35e50ffa6a0f111d
+n.mnist.train.full.sgd.unequal losses=eb31cb0904aad638 image=d039aa7ced5ce235 output=c7df716054ea7085
+n.mnist.train.last.adam.epoch losses=e6091147f271e2c9 image=24fb7b82e64156af output=80e2605bd00e8109
+n.mnist.train.last.adam.single losses=96b48f4daea5593e image=ebd5017a9d2a7a94 output=a06c54797c4628d6
+n.mnist.train.last.sgd.single losses=8f6a3799cd916db6 image=ba204d2bf0c38a12 output=35e50ffa6a0f111d
+n.mnist.train.last.sgd.unequal losses=eb31cb0904aad638 image=d039aa7ced5ce235 output=c7df716054ea7085
+n.separable_fp16.train.frozen.adam.equal losses=aaf96f5328f95cf8 image=752a7f822e80b73e output=92ad87a94c4432fe
+n.separable_fp16.train.frozen.momentum.equal losses=a01701f9a35db311 image=3885156ef506d86a output=73928a9f62b08a3c
+n.separable_fp16.train.frozen.sgd.equal losses=2ea0cac9c1c1a30d image=58d66eb61cc32b14 output=5373c7287ff9e4db
+n.separable_fp16.train.full.adam.equal losses=500543c97ef7ffd2 image=6360b89ed30b9a12 output=5fa7946328aaa3f5
+n.separable_fp16.train.full.sgd.unequal losses=73a8ef0a9fbc94fd image=d08297320a75c3f8 output=6dee7c73aac1d0fa
+n.separable_fp16.train.last.momentum.unequal losses=a40e454e4eebe9cb image=04da1ee3d6596cd2 output=6e9f995e78ae9c73
+n.separable_fp32.train.frozen.adam.equal losses=503ebf64c7b56d85 image=b6c5af733b2c3bfd output=fa0c316ddc5e836e
+n.separable_fp32.train.frozen.sgd.unequal losses=73709f703ad6d1f8 image=f88a14df7b009f75 output=3501470296cd9445
+n.separable_fp32.train.full.adam.equal losses=be1a27b2365a449c image=7422ce58b0180d8f output=176826627c92b52c
+n.separable_fp32.train.full.momentum.equal losses=6803587adeea614f image=98f2ca0c976d4efa output=b15608899cc1f4ee
+n.separable_fp32.train.full.sgd.equal losses=b07f5b0b6073062c image=f663db6da012cc40 output=8b307d909ed6e446
+n.separable_fp32.train.last.adam.equal losses=277a9541946e7eb3 image=5c37ccb02594fba8 output=3018c2c8c61776a8
+n.separable_int8.train.frozen.adam.equal losses=2e2a3e28e2102d87 image=2489791365aed13e output=1af70a39f557306d
+n.softmax_mid_fp32.inference outputs=3e66a18bafae6595 trace=53951a30c809ed4b
+n.softmax_mid_fp32.train.frozen.adam.equal losses=f385fd5da17bab05 image=e09d83d9996c9b84 output=6d4a89ee2164be90
+n.softmax_mid_fp32.train.frozen.momentum.equal losses=4bf5f8faceb369c0 image=928866e8c0032eb7 output=b9afedec2fa59854
+n.softmax_mid_fp32.train.frozen.momentum.unequal losses=e0a7ccc0d1e9abdb image=0fb2ae672125699c output=9d9cba399378803f
+n.softmax_mid_fp32.train.frozen.sgd.equal losses=3faae3ca9826bb48 image=41a7ff048975f04e output=af648236db5cf7f2
+n.softmax_mid_fp32.train.frozen.sgd.unequal losses=90e70eb21c0f1833 image=54834e9f38a31a4d output=8c99fa595b62d997
+n.softmax_mid_fp32.train.last.adam.equal losses=f385fd5da17bab05 image=e09d83d9996c9b84 output=6d4a89ee2164be90
+n.softmax_mid_fp32.train.last.momentum.equal losses=4bf5f8faceb369c0 image=928866e8c0032eb7 output=b9afedec2fa59854
+n.softmax_mid_fp32.train.last.momentum.unequal losses=e0a7ccc0d1e9abdb image=0fb2ae672125699c output=9d9cba399378803f
+n.softmax_mid_fp32.train.last.sgd.equal losses=3faae3ca9826bb48 image=41a7ff048975f04e output=af648236db5cf7f2
+n.softmax_mid_fp32.train.last.sgd.unequal losses=90e70eb21c0f1833 image=54834e9f38a31a4d output=8c99fa595b62d997

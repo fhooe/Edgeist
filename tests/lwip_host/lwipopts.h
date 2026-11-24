@@ -22,12 +22,14 @@
 #define LWIP_ETHERNET 0
 #define LWIP_ICMP 1
 #define LWIP_DHCP 0
-#define LWIP_UDP 0
+#define LWIP_UDP 1 /* the echo service test (test_net_echo.cpp) */
 #define LWIP_RAW 0
 #define LWIP_DNS 0
 #define LWIP_STATS 0
 
 #define LWIP_TCP 1
+/* Keepalive probes on the cluster streams (lwip_tcp transport, LwipTcpOptions). */
+#define LWIP_TCP_KEEPALIVE 1
 #define TCP_MSS (1500 - 40)
 #define TCP_SND_BUF (4 * TCP_MSS)
 #define TCP_WND (4 * TCP_MSS)

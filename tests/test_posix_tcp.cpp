@@ -10,6 +10,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <array>
+#include <chrono>
 #include <memory>
 #include <thread>
 
@@ -336,12 +338,131 @@ void test_protocol_over_tcp_matches_single_device()
     EXPECT_OK(worker_results[1]);
 }
 
+// TCP keepalive (PosixTcpOptions) is on by default, as in lwip_tcp. It can be switched off;
+// keepalive without a probe interval or a probe count is refused. A node with keepalive and
+// one without it exchange bytes as usual.
+void test_keepalive_options()
+{
+    auto peers = local_peers(2);
+    const ClusterConfig first { 0, ConstSpan<Peer>(peers.data(), peers.size()) };
+    PosixTcpOptions no_interval;
+    no_interval.keepalive_interval_ms = 0;
+    PosixTcpOptions no_count;
+    no_count.keepalive_count = 0;
+    PosixTcpTransport node;
+    EXPECT_CODE(node.init(first, no_interval), ErrorCode::InvalidArgument);
+    EXPECT_CODE(node.init(first, no_count), ErrorCode::InvalidArgument);
+    PosixTcpOptions off;
+    off.keepalive_idle_ms = 0;
+    off.keepalive_interval_ms = 0;
+    off.keepalive_count = 0;
+    EXPECT_OK(node.init(first, off));
+
+    PosixTcpTransport other; // default options: keepalive on
+    EXPECT_OK(other.init(ClusterConfig { 1, ConstSpan<Peer>(peers.data(), peers.size()) }));
+    edgeist::Status connected_other;
+    std::thread thread([&] { connected_other = other.connect(5000); });
+    const auto connected_node = node.connect(5000);
+    thread.join();
+    EXPECT_OK(connected_node);
+    EXPECT_OK(connected_other);
+    const std::array<std::byte, 4> out { std::byte { 1 }, std::byte { 2 }, std::byte { 3 }, std::byte { 4 } };
+    std::array<std::byte, 4> in {};
+    EXPECT_OK(other.send(0, ConstByteSpan(out.data(), out.size())));
+    EXPECT_OK(node.recv(1, ByteSpan(in.data(), in.size()), 5000));
+    EXPECT_TRUE(in == out);
+}
+
+// A raw TCP connection to `endpoint`, retried while nobody listens there yet; -1 after 5 s.
+auto connect_raw(const Endpoint& endpoint) -> int
+{
+    sockaddr_in address {};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(endpoint.port);
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    for (int attempt = 0; attempt < 500; ++attempt) {
+        const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+        if (fd >= 0 && ::connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0) {
+            return fd;
+        }
+        if (fd >= 0) {
+            ::close(fd);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return -1;
+}
+
+// A node that restarts while the listener still waits for others introduces itself again. A
+// board that is reset sends no RST, so its first stream still looks up on the listener: the
+// new stream must replace it (lwip_tcp: test_restart_during_connect). Refused as a duplicate,
+// the restarted node stayed out of the cluster.
+void test_restart_during_connect()
+{
+    auto peers = local_peers(3);
+    const ConstSpan<Peer> table(peers.data(), peers.size());
+    PosixTcpTransport node0;
+    EXPECT_OK(node0.init(ClusterConfig { 0, table }));
+    edgeist::Status connected0;
+    std::thread listener([&] { connected0 = node0.connect(10000); });
+
+    // The first life of node 1: connects to node 0, says hello, reads the answer and is "reset"
+    // without closing its stream.
+    const int stale = connect_raw(peers[0].endpoint);
+    EXPECT_TRUE(stale >= 0);
+    std::array<std::byte, kHelloBytes> hello {};
+    encode_hello(hello.data(), 1, 3);
+    EXPECT_TRUE(::send(stale, hello.data(), hello.size(), 0) == static_cast<ssize_t>(hello.size()));
+    std::array<std::byte, kHelloBytes> answer {};
+    EXPECT_TRUE(::recv(stale, answer.data(), answer.size(), MSG_WAITALL) == static_cast<ssize_t>(answer.size()));
+
+    // Node 1 starts again. Node 0 replaces the stale stream as soon as the new one introduces
+    // itself, and closes the stale one: only then does node 2 join. (Were node 2 first, node 0
+    // would be complete with the stale stream and close its listener before the restarted node 1
+    // came: a stream that is found dead later, by keepalive, not the case of this test.)
+    PosixTcpTransport node1;
+    PosixTcpTransport node2;
+    EXPECT_OK(node1.init(ClusterConfig { 1, table }));
+    EXPECT_OK(node2.init(ClusterConfig { 2, table }));
+    edgeist::Status connected1;
+    edgeist::Status connected2;
+    std::thread second([&] { connected1 = node1.connect(10000); });
+    if (stale >= 0) {
+        const timeval wait { 5, 0 };
+        (void)::setsockopt(stale, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait));
+        std::byte probe {};
+        EXPECT_TRUE(::recv(stale, &probe, 1, 0) == 0); // closed by node 0: replaced
+    }
+    std::thread third([&] { connected2 = node2.connect(10000); });
+    listener.join();
+    second.join();
+    third.join();
+    if (stale >= 0) {
+        ::close(stale);
+    }
+    EXPECT_OK(connected0);
+    EXPECT_OK(connected1);
+    EXPECT_OK(connected2);
+
+    // Node 0 talks to the new node 1, not to the stale stream.
+    const std::array<std::byte, 2> out { std::byte { 0x0A }, std::byte { 0x01 } };
+    std::array<std::byte, 2> in {};
+    EXPECT_OK(node0.send(1, ConstByteSpan(out.data(), out.size())));
+    EXPECT_OK(node1.recv(0, ByteSpan(in.data(), in.size()), 5000));
+    EXPECT_TRUE(in == out);
+    EXPECT_OK(node1.send(0, ConstByteSpan(out.data(), out.size())));
+    EXPECT_OK(node0.recv(1, ByteSpan(in.data(), in.size()), 5000));
+    EXPECT_TRUE(in == out);
+}
+
 } // namespace
 
 int main()
 {
     RUN_TEST(test_streams_between_three_nodes);
     RUN_TEST(test_connect_failures);
+    RUN_TEST(test_keepalive_options);
+    RUN_TEST(test_restart_during_connect);
     RUN_TEST(test_protocol_over_tcp_matches_single_device);
     return testsupport::finish("Edgeist posix_tcp");
 }

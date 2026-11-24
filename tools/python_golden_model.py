@@ -236,23 +236,38 @@ def exact_inputs(count: int, sample: int) -> list[float]:
 
 
 def make_net(spec: list[tuple]) -> list[dict]:
-    """Build layers from tuples; every parameter block gets its own seed."""
+    """Build layers from tuples; every parameter block gets its own seed.
+
+    A "linear" or "conv2d" tuple may end with the name of a fused activation
+    (a key of ACTIVATIONS), e.g. ("linear", 4, 6, "relu6"): the layer then
+    applies that function to its result, like the `activation` field of a
+    layout-3 layer header.
+
+    A "conv2d" tuple is ("conv2d", cin, cout, h, w, k, pad, stride) with a
+    square kernel and the same padding and stride in both directions. Behind
+    that (and behind the fused activation, if there is one) it may carry a dict
+    with "groups" and "dilation", e.g. ("conv2d", 8, 8, 5, 5, 3, 1, 1,
+    {"groups": 8}) for a depthwise convolution; both default to 1. The weight
+    block holds cout x (cin / groups) x k x k values.
+    """
     layers: list[dict] = []
     seed = 1
     for item in spec:
         kind = item[0]
         if kind == "linear":
-            _, n_in, n_out = item
-            layers.append({"type": kind, "in": n_in, "out": n_out,
+            _, n_in, n_out = item[:3]
+            layers.append({"type": kind, "in": n_in, "out": n_out, "act": fused_activation(item, 3),
                            "w": exact_params(n_in * n_out, seed), "b": exact_params(n_out, seed + 1)})
             seed += 2
         elif kind == "conv2d":
-            _, cin, cout, h, w, k, pad, stride = item
-            oh = (h + 2 * pad - k) // stride + 1
-            ow = (w + 2 * pad - k) // stride + 1
+            item, groups, dilation = conv2d_options(item)
+            _, cin, cout, h, w, k, pad, stride = item[:8]
+            oh = conv2d_output_size(h, k, pad, stride, dilation)
+            ow = conv2d_output_size(w, k, pad, stride, dilation)
             layers.append({"type": kind, "cin": cin, "cout": cout, "h": h, "w_in": w, "k": k, "pad": pad,
-                           "stride": stride, "oh": oh, "ow": ow,
-                           "w": exact_params(cout * cin * k * k, seed), "b": exact_params(cout, seed + 1)})
+                           "stride": stride, "oh": oh, "ow": ow, "groups": groups, "dilation": dilation,
+                           "act": fused_activation(item, 8),
+                           "w": exact_params(cout * (cin // groups) * k * k, seed), "b": exact_params(cout, seed + 1)})
             seed += 2
         elif kind == "maxpool2d":
             _, c, h, w, k, stride = item
@@ -260,11 +275,40 @@ def make_net(spec: list[tuple]) -> list[dict]:
                            "oh": (h - k) // stride + 1, "ow": (w - k) // stride + 1})
         elif kind == "dropout":
             layers.append({"type": kind, "n": item[1], "rate": item[2]})
-        elif kind in ("relu", "softmax", "flatten"):
+        elif kind in ("softmax", "flatten") or kind in ACTIVATIONS:
             layers.append({"type": kind, "n": item[1]})
         else:
             raise ValueError(kind)
     return layers
+
+
+def conv2d_options(item: tuple) -> tuple[tuple, int, int]:
+    """Split the optional {"groups": g, "dilation": d} dict off the end of a "conv2d" tuple."""
+    groups, dilation = 1, 1
+    if isinstance(item[-1], dict):
+        options = item[-1]
+        item = item[:-1]
+        if set(options) - {"groups", "dilation"}:
+            raise ValueError(options)
+        groups, dilation = options.get("groups", 1), options.get("dilation", 1)
+    cin, cout = item[1], item[2]
+    if groups < 1 or dilation < 1 or cin % groups != 0 or cout % groups != 0:
+        raise ValueError(item)
+    return item, groups, dilation
+
+
+def conv2d_output_size(size: int, k: int, pad: int, stride: int, dilation: int = 1) -> int:
+    """Output rows or columns of a convolution over `size` input rows or columns."""
+    return (size + 2 * pad - dilation * (k - 1) - 1) // stride + 1
+
+
+def fused_activation(item: tuple, position: int) -> str | None:
+    """Name of the fused activation at the end of a layer tuple, or None."""
+    if len(item) == position:
+        return None
+    if len(item) != position + 1 or item[position] not in ACTIVATIONS:
+        raise ValueError(item)
+    return item[position]
 
 
 def net_trainable(layers: list[dict]) -> list[float]:
@@ -287,12 +331,109 @@ class DropoutRng:
         return float(self.state >> 8) * (1.0 / 16777216.0)
 
 
+# ---------------------------------------------------------------------------
+# Activation functions (runtime/include/edgeist/runtime/activations.hpp).
+#
+# ACTIVATIONS maps a layer kind to (f, f'), both written as functions of the
+# input x. The runtime computes most derivatives from the output instead, so the
+# two sides reach the same numbers in different ways.
+#
+# Convention at the kinks, as in the runtime: ReLU (0), ReLU6 (0 and 6) and
+# HardSigmoid (-3 and 3) take the derivative of the flat side, 0. HardSwish
+# uses its middle branch on the closed interval [-3, 3]: f'(-3) = -1/2 and
+# f'(3) = 3/2.
+# ---------------------------------------------------------------------------
+
+
+def sigmoid(z: float) -> float:
+    if z >= 0.0:
+        return 1.0 / (1.0 + math.exp(-z))
+    e = math.exp(z)
+    return e / (1.0 + e)
+
+
+def relu_value(x: float) -> float:
+    return x if x > 0.0 else 0.0
+
+
+def relu6_value(x: float) -> float:
+    return min(max(x, 0.0), 6.0)
+
+
+def hard_sigmoid_value(x: float) -> float:
+    return relu6_value(x + 3.0) / 6.0
+
+
+def hard_swish_value(x: float) -> float:
+    return x * relu6_value(x + 3.0) / 6.0
+
+
+def relu_derivative(x: float) -> float:
+    return 1.0 if x > 0.0 else 0.0
+
+
+def relu6_derivative(x: float) -> float:
+    return 1.0 if 0.0 < x < 6.0 else 0.0
+
+
+def sigmoid_derivative(x: float) -> float:
+    s = sigmoid(x)
+    return s * (1.0 - s)
+
+
+def tanh_derivative(x: float) -> float:
+    t = math.tanh(x)
+    return 1.0 - t * t
+
+
+def hard_sigmoid_derivative(x: float) -> float:
+    return 1.0 / 6.0 if -3.0 < x < 3.0 else 0.0
+
+
+def hard_swish_derivative(x: float) -> float:
+    if x < -3.0:
+        return 0.0
+    if x <= 3.0:
+        return x / 3.0 + 0.5
+    return 1.0
+
+
+ACTIVATIONS = {
+    "relu": (relu_value, relu_derivative),
+    "relu6": (relu6_value, relu6_derivative),
+    "sigmoid": (sigmoid, sigmoid_derivative),
+    "tanh": (math.tanh, tanh_derivative),
+    "hard_sigmoid": (hard_sigmoid_value, hard_sigmoid_derivative),
+    "hard_swish": (hard_swish_value, hard_swish_derivative),
+}
+
+
+def activation_backward(kind: str, x: list[float], g: list[float]) -> list[float]:
+    """g * f'(x); a zero derivative gives +0.0 whatever g is, as in the runtime."""
+    derivative = ACTIVATIONS[kind][1]
+    out: list[float] = []
+    for xv, gv in zip(x, g):
+        d = derivative(xv)
+        out.append(gv * d if d != 0.0 else 0.0)
+    return out
+
+
 def layer_forward(layer: dict, x: list[float], cache: dict, rng: DropoutRng | None) -> list[float]:
+    out = layer_forward_plain(layer, x, cache, rng)
+    if layer.get("act"):
+        # Fused activation: keep the value before it for the backward pass. (The runtime
+        # keeps the output instead and computes the derivative from that.)
+        cache["pre_activation"] = out
+        out = [ACTIVATIONS[layer["act"]][0](v) for v in out]
+    return out
+
+
+def layer_forward_plain(layer: dict, x: list[float], cache: dict, rng: DropoutRng | None) -> list[float]:
     kind = layer["type"]
     if kind == "linear":
         return linear(x, layer["w"], layer["b"], layer["in"], layer["out"])
-    if kind == "relu":
-        return [v if v > 0.0 else 0.0 for v in x]
+    if kind in ACTIVATIONS:
+        return [ACTIVATIONS[kind][0](v) for v in x]
     if kind == "softmax":
         return softmax(x)
     if kind == "flatten":
@@ -305,21 +446,27 @@ def layer_forward(layer: dict, x: list[float], cache: dict, rng: DropoutRng | No
         cache["mask"] = mask
         return [v * scale if keep else 0.0 for v, keep in zip(x, mask)]
     if kind == "conv2d":
+        # Output channel oc belongs to group oc // (cout / groups) and sees the cin / groups
+        # input channels of that group, in ascending order (the accumulation order of the runtime).
         cin, cout, h, w, k = layer["cin"], layer["cout"], layer["h"], layer["w_in"], layer["k"]
         pad, stride, oh, ow = layer["pad"], layer["stride"], layer["oh"], layer["ow"]
+        groups, dilation = layer.get("groups", 1), layer.get("dilation", 1)
+        cin_g, cout_g = cin // groups, cout // groups
         out = [0.0] * (cout * oh * ow)
         for oc in range(cout):
+            first_ic = (oc // cout_g) * cin_g
             for oy in range(oh):
                 for ox in range(ow):
                     acc = layer["b"][oc]
-                    for ic in range(cin):
+                    for icg in range(cin_g):
+                        ic = first_ic + icg
                         for ky in range(k):
                             for kx in range(k):
-                                iy = oy * stride + ky - pad
-                                ix = ox * stride + kx - pad
+                                iy = oy * stride + ky * dilation - pad
+                                ix = ox * stride + kx * dilation - pad
                                 if iy < 0 or ix < 0 or iy >= h or ix >= w:
                                     continue
-                                acc += x[(ic * h + iy) * w + ix] * layer["w"][((oc * cin + ic) * k + ky) * k + kx]
+                                acc += x[(ic * h + iy) * w + ix] * layer["w"][((oc * cin_g + icg) * k + ky) * k + kx]
                     out[(oc * oh + oy) * ow + ox] = acc
         return out
     if kind == "maxpool2d":
@@ -344,9 +491,16 @@ def layer_forward(layer: dict, x: list[float], cache: dict, rng: DropoutRng | No
     raise ValueError(kind)
 
 
-def layer_backward(layer: dict, x: list[float], g: list[float], cache: dict, grads: dict | None, fused_softmax: bool) -> list[float]:
-    """Return dL/dx; accumulate parameter gradients into grads when given."""
+def layer_backward(layer: dict, x: list[float], g: list[float], cache: dict, grads: dict | None, fused_loss: bool) -> list[float]:
+    """Return dL/dx; accumulate parameter gradients into grads when given.
+
+    fused_loss: the layer is the last one and g is already the gradient at the
+    input of its final function, because the loss is fused with it ("ce" with a
+    Softmax layer, "sigmoid_bce_prob" with a Sigmoid layer or a fused sigmoid).
+    """
     kind = layer["type"]
+    if layer.get("act") and not (fused_loss and layer["act"] == "sigmoid"):
+        g = activation_backward(layer["act"], cache["pre_activation"], g)
     if kind == "linear":
         n_in, n_out = layer["in"], layer["out"]
         gx = [0.0] * n_in
@@ -358,10 +512,12 @@ def layer_backward(layer: dict, x: list[float], g: list[float], cache: dict, gra
                     grads["w"][o * n_in + i] += g[o] * x[i]
                 gx[i] += g[o] * layer["w"][o * n_in + i]
         return gx
-    if kind == "relu":
-        return [gv if xv > 0.0 else 0.0 for xv, gv in zip(x, g)]
+    if kind in ACTIVATIONS:
+        if fused_loss and kind == "sigmoid":
+            return list(g)
+        return activation_backward(kind, x, g)
     if kind == "softmax":
-        if fused_softmax:
+        if fused_loss:
             return list(g)
         y = softmax(x)
         dot = sum(yv * gv for yv, gv in zip(y, g))
@@ -374,22 +530,26 @@ def layer_backward(layer: dict, x: list[float], g: list[float], cache: dict, gra
     if kind == "conv2d":
         cin, cout, h, w, k = layer["cin"], layer["cout"], layer["h"], layer["w_in"], layer["k"]
         pad, stride, oh, ow = layer["pad"], layer["stride"], layer["oh"], layer["ow"]
+        groups, dilation = layer.get("groups", 1), layer.get("dilation", 1)
+        cin_g, cout_g = cin // groups, cout // groups
         gx = [0.0] * (cin * h * w)
         for oc in range(cout):
+            first_ic = (oc // cout_g) * cin_g
             for oy in range(oh):
                 for ox in range(ow):
                     go = g[(oc * oh + oy) * ow + ox]
                     if grads is not None:
                         grads["b"][oc] += go
-                    for ic in range(cin):
+                    for icg in range(cin_g):
+                        ic = first_ic + icg
                         for ky in range(k):
                             for kx in range(k):
-                                iy = oy * stride + ky - pad
-                                ix = ox * stride + kx - pad
+                                iy = oy * stride + ky * dilation - pad
+                                ix = ox * stride + kx * dilation - pad
                                 if iy < 0 or ix < 0 or iy >= h or ix >= w:
                                     continue
                                 ii = (ic * h + iy) * w + ix
-                                wi = ((oc * cin + ic) * k + ky) * k + kx
+                                wi = ((oc * cin_g + icg) * k + ky) * k + kx
                                 if grads is not None:
                                     grads["w"][wi] += go * x[ii]
                                 gx[ii] += go * layer["w"][wi]
@@ -414,14 +574,10 @@ def loss_value(kind: str, pred: list[float], target: list[float]) -> float:
         return sum((y - t) ** 2 for y, t in zip(pred, target)) / n
     if kind == "sigmoid_bce":
         return sum(max(z, 0.0) - z * t + math.log1p(math.exp(-abs(z))) for z, t in zip(pred, target)) / n
+    if kind == "sigmoid_bce_prob":  # the model ends in a sigmoid: pred holds probabilities
+        clamp = lambda v: min(max(v, 1e-7), 1.0)
+        return -sum(t * math.log(clamp(p)) + (1.0 - t) * math.log(clamp(1.0 - p)) for p, t in zip(pred, target)) / n
     raise ValueError(kind)
-
-
-def sigmoid(z: float) -> float:
-    if z >= 0.0:
-        return 1.0 / (1.0 + math.exp(-z))
-    e = math.exp(z)
-    return e / (1.0 + e)
 
 
 def loss_gradient(kind: str, pred: list[float], target: list[float]) -> list[float]:
@@ -434,7 +590,13 @@ def loss_gradient(kind: str, pred: list[float], target: list[float]) -> list[flo
         return [2.0 * (y - t) / n for y, t in zip(pred, target)]
     if kind == "sigmoid_bce":
         return [(sigmoid(z) - t) / n for z, t in zip(pred, target)]
+    if kind == "sigmoid_bce_prob":  # fused with the final sigmoid: gradient at its input
+        return [(p - t) / n for p, t in zip(pred, target)]
     raise ValueError(kind)
+
+
+# Losses whose gradient is taken at the input of the model's final Softmax or sigmoid.
+FUSED_LOSSES = ("ce", "sigmoid_bce_prob")
 
 
 def net_forward(layers: list[dict], x: list[float], rng: DropoutRng | None = None) -> tuple[list[float], list[list[float]], list[dict]]:
@@ -458,10 +620,13 @@ class Optimizer:
         self.kind, self.lr, self.momentum, self.beta1, self.beta2, self.eps = kind, lr, momentum, beta1, beta2, eps
         self.m = zero_grads(layers)
         self.v = zero_grads(layers)
-        self.trained_samples = 0
+        self.steps = 0  # optimizer steps applied so far (RuntimeStats::optimizer_steps)
 
     def apply(self, layers: list[dict], grads: list[dict | None], batch: int) -> None:
-        t = max(1, self.trained_samples // batch)
+        # Adam's time step is the number of the step, counted from 1, whatever the sizes of
+        # the micro batches are (ModelRuntime::apply_updates).
+        self.steps += 1
+        t = self.steps
         b1c = 1.0 - self.beta1 ** t
         b2c = 1.0 - self.beta2 ** t
         for li, layer in enumerate(layers):
@@ -485,7 +650,7 @@ def net_train(layers: list[dict], samples: list[tuple[list[float], list[float]]]
               batch: int, rng: DropoutRng | None = None) -> list[float]:
     """Micro-batch training; returns the per-sample losses in presentation order."""
     losses: list[float] = []
-    fused = loss_kind == "ce"
+    fused = loss_kind in FUSED_LOSSES
     for start in range(0, len(samples), batch):
         grads = zero_grads(layers)
         chunk = samples[start:start + batch]
@@ -496,7 +661,6 @@ def net_train(layers: list[dict], samples: list[tuple[list[float], list[float]]]
             for li in range(len(layers) - 1, -1, -1):
                 g = layer_backward(layers[li], inputs[li], g, caches[li], grads[li],
                                    fused and li == len(layers) - 1)
-            optimizer.trained_samples += 1
         optimizer.apply(layers, grads, len(chunk))
     return losses
 
@@ -753,15 +917,46 @@ CASES = {
 }
 
 
+def load_extension_cases() -> dict:
+    """Golden cases that live next to this file as tools/golden_<topic>.py.
+
+    Each such module exports a CASES dict (case name -> function returning the
+    same mapping as the cases above) and may reuse the helpers of this file
+    with `import python_golden_model`. Keeping every topic in its own file lets
+    several features grow their reference models without touching this one.
+    """
+    import importlib.util
+    import pathlib
+    import sys
+
+    here = pathlib.Path(__file__).resolve().parent
+    if str(here) not in sys.path:
+        sys.path.insert(0, str(here))
+    cases: dict = {}
+    for path in sorted(here.glob("golden_*.py")):
+        spec = importlib.util.spec_from_file_location(path.stem, path)
+        if spec is None or spec.loader is None:
+            raise SystemExit(f"cannot load golden case module {path.name}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[path.stem] = module
+        spec.loader.exec_module(module)
+        for name, function in module.CASES.items():
+            if name in CASES or name in cases:
+                raise SystemExit(f"duplicate golden case {name!r} in {path.name}")
+            cases[name] = function
+    return cases
+
+
 def main() -> int:
+    cases = {**CASES, **load_extension_cases()}
     parser = argparse.ArgumentParser()
-    parser.add_argument("--case", choices=sorted(CASES) + ["all"], required=True)
+    parser.add_argument("--case", choices=sorted(cases) + ["all"], required=True)
     args = parser.parse_args()
     if args.case == "all":
-        for name in sorted(CASES):
-            emit(CASES[name](), prefix=f"{name}.")
+        for name in sorted(cases):
+            emit(cases[name](), prefix=f"{name}.")
     else:
-        emit(CASES[args.case]())
+        emit(cases[args.case]())
     return 0
 
 

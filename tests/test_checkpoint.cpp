@@ -122,13 +122,53 @@ void test_geometry_is_validated()
     }
     {
         SimulatedFlashDriver flash(1024, 256, 16);
-        CheckpointManager manager(flash, ConstByteSpan(), kFingerprint);
+        // A null pointer with a size is no image; an empty image is (test_empty_trainable_image_keeps_generations).
+        CheckpointManager manager(flash, ConstByteSpan(nullptr, 4U), kFingerprint);
         EXPECT_CODE(manager.init(), ErrorCode::InvalidArgument);
         CheckpointManager uninitialized(flash, span_of(factory), kFingerprint);
         std::vector<std::byte> destination(factory.size());
         EXPECT_CODE(uninitialized.load_latest(span_of(destination)), ErrorCode::NotInitialized);
         EXPECT_CODE(uninitialized.commit(span_of(factory)), ErrorCode::NotInitialized);
     }
+}
+
+// A node of a cluster whose partition image trains nothing has an empty trainable image
+// (doc/file_format.md, section 3.3). It still keeps checkpoint generations, with payloads of 0
+// bytes, so that it takes part in the two-phase commit of its cluster.
+void test_empty_trainable_image_keeps_generations()
+{
+    SimulatedFlashDriver flash(1024, 256, 16);
+    {
+        CheckpointManager manager(flash, ConstByteSpan(), kFingerprint);
+        EXPECT_OK(manager.init());
+        EXPECT_EQ(manager.latest().sequence, 0U);
+        EXPECT_OK(manager.load_latest(ByteSpan()));
+        EXPECT_OK(manager.restore_factory(ByteSpan()));
+        EXPECT_OK(manager.prepare(ConstByteSpan(), 1U));
+        EXPECT_EQ(manager.prepared_sequence(), 1U);
+        EXPECT_OK(manager.finalize());
+        EXPECT_EQ(manager.latest().sequence, 1U);
+        EXPECT_EQ(manager.latest().payload_bytes, 0U);
+        EXPECT_OK(manager.commit(ConstByteSpan()));
+        EXPECT_EQ(manager.latest().sequence, 2U);
+        EXPECT_OK(manager.prepare(ConstByteSpan(), 3U)); // prepared, not finalized: a reboot finds it
+        std::vector<std::byte> one(1);
+        EXPECT_CODE(manager.load_latest(span_of(one)), ErrorCode::InvalidArgument);
+    }
+    // After a reboot: the committed generation and the prepared one.
+    CheckpointManager rebooted(flash, ConstByteSpan(), kFingerprint);
+    EXPECT_OK(rebooted.init());
+    EXPECT_EQ(rebooted.latest().sequence, 2U);
+    EXPECT_EQ(rebooted.prepared_sequence(), 3U);
+    EXPECT_OK(rebooted.finalize());
+    EXPECT_EQ(rebooted.latest().sequence, 3U);
+    ConstByteSpan mapped(reinterpret_cast<const std::byte*>(&rebooted), 1U);
+    EXPECT_OK(rebooted.map_latest(mapped));
+    EXPECT_EQ(mapped.size(), 0U);
+    // Another model (fingerprint) does not see these generations.
+    CheckpointManager other(flash, ConstByteSpan(), kFingerprint + 1U);
+    EXPECT_OK(other.init());
+    EXPECT_EQ(other.latest().sequence, 0U);
 }
 
 void test_commit_and_reload_round_trip()
@@ -733,6 +773,7 @@ int main()
     RUN_TEST(test_crc32_known_vectors);
     RUN_TEST(test_simulated_flash_enforces_nor_rules);
     RUN_TEST(test_geometry_is_validated);
+    RUN_TEST(test_empty_trainable_image_keeps_generations);
     RUN_TEST(test_commit_and_reload_round_trip);
     RUN_TEST(test_corrupted_checkpoint_falls_back);
     RUN_TEST(test_fingerprint_mismatch_is_rejected);

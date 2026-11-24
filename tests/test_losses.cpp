@@ -49,6 +49,68 @@ void test_loss_values_and_gradients_python_golden()
         "sigmoid_bce_extreme", 1.0e-5, 1.0e-6);
 }
 
+auto to_floats(const std::vector<double>& values) -> std::vector<float>
+{
+    std::vector<float> out(values.size());
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        out[i] = static_cast<float>(values[i]);
+    }
+    return out;
+}
+
+void test_sigmoid_bce_on_probabilities_python_golden()
+{
+    // The form of SigmoidBinaryCrossEntropy for a model that already applied the sigmoid.
+    const auto golden = run_python_case("sigmoid_bce_probabilities");
+    const auto logits = to_floats(require_key(golden, "logits"));
+    const auto target = to_floats(require_key(golden, "target"));
+    std::vector<float> probabilities(logits.size(), 0.0F);
+    EXPECT_OK(edgeist::activations::sigmoid(ConstSpan<float>(logits), Span<float>(probabilities)));
+    expect_vector_near(probabilities, require_key(golden, "probabilities"), 1.0e-6, "probabilities");
+
+    float loss = -1.0F;
+    EXPECT_OK(edgeist::losses::sigmoid_bce_value_from_probabilities(ConstSpan<float>(probabilities), ConstSpan<float>(target), loss));
+    EXPECT_NEAR(loss, require_key(golden, "value").front(), 1.0e-6);
+    std::vector<float> grad(logits.size(), -1.0F);
+    EXPECT_OK(edgeist::losses::sigmoid_bce_gradient_from_probabilities(ConstSpan<float>(probabilities), ConstSpan<float>(target), Span<float>(grad)));
+    expect_vector_near(grad, require_key(golden, "gradient"), 1.0e-6, "gradient at the logits");
+
+    // It is the same loss as the logit form: same value, and the gradient at the logits bit for bit.
+    float logit_loss = -1.0F;
+    EXPECT_OK(edgeist::losses::value(LossKind::SigmoidBinaryCrossEntropy, ConstSpan<float>(logits), ConstSpan<float>(target), logit_loss));
+    EXPECT_NEAR(logit_loss, require_key(golden, "logit_value").front(), 1.0e-6);
+    EXPECT_NEAR(loss, logit_loss, 1.0e-6);
+    std::vector<float> logit_grad(logits.size(), -1.0F);
+    EXPECT_OK(edgeist::losses::gradient(LossKind::SigmoidBinaryCrossEntropy, ConstSpan<float>(logits), ConstSpan<float>(target), Span<float>(logit_grad)));
+    for (std::size_t i = 0; i < grad.size(); ++i) {
+        EXPECT_TRUE(std::memcmp(&grad[i], &logit_grad[i], sizeof(float)) == 0);
+    }
+
+    // Probabilities of exactly 0 and 1 (a float32 sigmoid returns them for large |z|): the
+    // logarithm is clamped at 1e-7 as in CrossEntropy, the gradient needs no clamp.
+    const auto saturated = to_floats(require_key(golden, "saturated"));
+    const auto saturated_target = to_floats(require_key(golden, "saturated_target"));
+    EXPECT_OK(edgeist::losses::sigmoid_bce_value_from_probabilities(ConstSpan<float>(saturated), ConstSpan<float>(saturated_target), loss));
+    EXPECT_NEAR(loss, require_key(golden, "saturated_value").front(), 1.0e-5);
+    grad.assign(saturated.size(), -1.0F);
+    EXPECT_OK(edgeist::losses::sigmoid_bce_gradient_from_probabilities(ConstSpan<float>(saturated), ConstSpan<float>(saturated_target), Span<float>(grad)));
+    expect_vector_near(grad, require_key(golden, "saturated_gradient"), 1.0e-7, "gradient of saturated probabilities");
+
+    // Arguments are checked like those of the other losses.
+    const std::array<float, 1> short_span { 1.0F };
+    EXPECT_CODE(edgeist::losses::sigmoid_bce_value_from_probabilities(ConstSpan<float>(saturated), ConstSpan<float>(short_span), loss),
+        edgeist::ErrorCode::BufferTooSmall);
+    EXPECT_CODE(edgeist::losses::sigmoid_bce_value_from_probabilities(ConstSpan<float>(), ConstSpan<float>(saturated_target), loss),
+        edgeist::ErrorCode::NullPointer);
+    EXPECT_CODE(edgeist::losses::sigmoid_bce_gradient_from_probabilities(ConstSpan<float>(saturated), ConstSpan<float>(saturated_target),
+                    Span<float>(grad.data(), 2)),
+        edgeist::ErrorCode::BufferTooSmall);
+    EXPECT_CODE(edgeist::losses::sigmoid_bce_gradient_from_probabilities(ConstSpan<float>(saturated), ConstSpan<float>(saturated_target), Span<float>()),
+        edgeist::ErrorCode::NullPointer);
+    EXPECT_CODE(edgeist::losses::sigmoid_bce_gradient_from_probabilities(ConstSpan<float>(saturated), ConstSpan<float>(short_span), Span<float>(grad)),
+        edgeist::ErrorCode::BufferTooSmall);
+}
+
 void test_loss_argument_validation()
 {
     const std::array<float, 2> prediction { 0.25F, 0.75F };
@@ -144,6 +206,14 @@ void test_loss_and_model_output_must_match_at_init()
     // The loss is irrelevant for inference: today's default config keeps working on a logits model.
     EXPECT_OK(init_status(logits_model, LossKind::CrossEntropy, edgeist::RuntimeMode::InferenceOnly));
     EXPECT_OK(init_status(softmax_model, LossKind::SoftmaxCrossEntropy, edgeist::RuntimeMode::InferenceOnly));
+
+    // A model that ends in a Sigmoid layer: SigmoidBinaryCrossEntropy takes its probabilities
+    // (see test_sigmoid_bce_on_a_final_sigmoid_layer_python_golden); it is no Softmax model.
+    const std::vector<LayerSpec> sigmoid_model { linear(3, 4), relu(4), linear(4, 2), sigmoid(2) };
+    EXPECT_OK(init_status(sigmoid_model, LossKind::SigmoidBinaryCrossEntropy, training));
+    EXPECT_OK(init_status(sigmoid_model, LossKind::SigmoidBinaryCrossEntropy, edgeist::RuntimeMode::LastLayerTraining));
+    EXPECT_OK(init_status(sigmoid_model, LossKind::MeanSquaredError, training));
+    EXPECT_CODE(init_status(sigmoid_model, LossKind::CrossEntropy, training), edgeist::ErrorCode::InvalidArgument);
 }
 
 void expect_training_matches(const std::string& case_name, const TrainSetup& setup)
@@ -175,6 +245,73 @@ void test_sigmoid_bce_binary_classifier_training_python_golden()
     setup.batch = 2;
     setup.samples = 8;
     expect_training_matches("bce_binary_training", setup);
+}
+
+void test_sigmoid_bce_on_a_final_sigmoid_layer_python_golden()
+{
+    // SigmoidBinaryCrossEntropy applies the sigmoid itself. On a model that ends in a Sigmoid
+    // layer it must not apply a second one: the loss is evaluated on the layer's
+    // probabilities and the gradient is taken at the layer's input, as CrossEntropy does
+    // with a final Softmax.
+    struct Case {
+        const char* golden;
+        std::uint32_t outputs;
+    };
+    for (const auto& c : { Case { "bce_sigmoid_layer_training", 1 }, Case { "bce_sigmoid_layer_wide_training", 3 } }) {
+        const auto golden = run_python_case(c.golden);
+        TrainSetup setup;
+        setup.spec = { linear(3, 4), relu(4), linear(4, c.outputs), sigmoid(c.outputs) };
+        setup.loss = LossKind::SigmoidBinaryCrossEntropy;
+        setup.targets = TargetMode::Binary;
+        setup.batch = 2;
+        setup.samples = 8;
+        const auto result = run_single_device_training(setup);
+        expect_vector_near(result.losses, require_key(golden, "losses"), 1.0e-5, std::string(c.golden) + " losses");
+        expect_vector_near(result.final_trainable, require_key(golden, "final_trainable"), 1.0e-5, std::string(c.golden) + " final trainable");
+        expect_vector_near(result.final_output, require_key(golden, "final_output"), 1.0e-5, std::string(c.golden) + " final output");
+
+        // The same layers without the Sigmoid layer, trained on logits: identical parameters,
+        // bit for bit, the same losses, and an output that is the sigmoid of these logits.
+        auto logits_setup = setup;
+        logits_setup.spec.pop_back();
+        const auto logits = run_single_device_training(logits_setup);
+        expect_vector_near(logits.losses, require_key(golden, "logit_losses"), 1.0e-5, std::string(c.golden) + " logit losses");
+        expect_vector_near(logits.final_output, require_key(golden, "final_logits"), 1.0e-5, std::string(c.golden) + " final logits");
+        expect_vectors_close(result.losses, logits.losses, 1.0e-6, std::string(c.golden) + " loss on probabilities equals loss on logits");
+        EXPECT_EQ(result.final_trainable.size(), logits.final_trainable.size());
+        EXPECT_EQ(result.final_output.size(), logits.final_output.size());
+        for (std::size_t i = 0; i < result.final_trainable.size() && i < logits.final_trainable.size(); ++i) {
+            EXPECT_TRUE(std::memcmp(&result.final_trainable[i], &logits.final_trainable[i], sizeof(float)) == 0);
+        }
+        for (std::size_t i = 0; i < result.final_output.size() && i < logits.final_output.size(); ++i) {
+            const float expected = edgeist::activations::sigmoid(logits.final_output[i]);
+            EXPECT_TRUE(std::memcmp(&result.final_output[i], &expected, sizeof(float)) == 0);
+        }
+
+        // With MSE the Sigmoid layer is an ordinary layer with its real derivative: other parameters.
+        auto mse_setup = setup;
+        mse_setup.loss = LossKind::MeanSquaredError;
+        const auto mse = run_single_device_training(mse_setup);
+        bool differs = false;
+        for (std::size_t i = 0; i < mse.final_trainable.size() && i < result.final_trainable.size(); ++i) {
+            differs = differs || mse.final_trainable[i] != result.final_trainable[i];
+        }
+        EXPECT_TRUE(differs);
+    }
+    // A Sigmoid layer that is not the last layer has nothing to do with the loss.
+    TrainSetup inner;
+    inner.spec = { linear(3, 4), sigmoid(4), linear(4, 1) };
+    inner.loss = LossKind::SigmoidBinaryCrossEntropy;
+    inner.targets = TargetMode::Binary;
+    inner.batch = 2;
+    inner.samples = 8;
+    const auto with_sigmoid = run_single_device_training(inner);
+    inner.spec[1] = tanh_layer(4);
+    const auto with_tanh = run_single_device_training(inner);
+    EXPECT_TRUE(with_sigmoid.final_trainable != with_tanh.final_trainable);
+    for (const float loss : with_sigmoid.losses) {
+        EXPECT_TRUE(std::isfinite(loss) && loss > 0.0F);
+    }
 }
 
 void test_mse_on_softmax_output_uses_real_jacobian_python_golden()
@@ -252,12 +389,14 @@ void test_softmax_ce_on_logits_equals_fused_cross_entropy_python_golden()
 int main()
 {
     RUN_TEST(test_loss_values_and_gradients_python_golden);
+    RUN_TEST(test_sigmoid_bce_on_probabilities_python_golden);
     RUN_TEST(test_loss_argument_validation);
     RUN_TEST(test_softmax_backward_jacobian_python_golden);
 #if EDGEIST_ENABLE_TRAINING
     RUN_TEST(test_loss_and_model_output_must_match_at_init);
     RUN_TEST(test_mse_regression_training_python_golden);
     RUN_TEST(test_sigmoid_bce_binary_classifier_training_python_golden);
+    RUN_TEST(test_sigmoid_bce_on_a_final_sigmoid_layer_python_golden);
     RUN_TEST(test_mse_on_softmax_output_uses_real_jacobian_python_golden);
     RUN_TEST(test_softmax_ce_on_logits_equals_fused_cross_entropy_python_golden);
 #endif

@@ -13,6 +13,7 @@
 
 #include <chrono>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 
 extern "C" u32_t sys_now(void)
@@ -256,6 +257,90 @@ void test_connect_failures()
     small.close();
 }
 
+// Runs connect_step() on the given nodes until all of them are connected or the time is up.
+auto step_until_connected(Mesh& mesh, std::initializer_list<std::size_t> indices, std::uint32_t timeout_ms) -> edgeist::Status
+{
+    std::vector<bool> done(mesh.nodes.size(), false);
+    const auto deadline = sys_now() + timeout_ms;
+    for (;;) {
+        stack_poll(nullptr);
+        bool all = true;
+        for (const auto index : indices) {
+            if (done[index]) {
+                continue;
+            }
+            bool complete = false;
+            EDGEIST_RETURN_IF_ERROR(mesh.nodes[index]->connect_step(complete));
+            done[index] = complete;
+            all = all && complete;
+        }
+        if (all) {
+            return edgeist::Status::success();
+        }
+        if (static_cast<std::int32_t>(sys_now() - deadline) >= 0) {
+            return edgeist::make_status(ErrorCode::Timeout, "nodes did not connect");
+        }
+    }
+}
+
+// A node restarts while the others are still connecting (found with five boards, where the
+// coordinator then stopped with "session handshake failed: Timeout"):
+//   1. the node that listens still has the old stream up and must take the new one instead of
+//      refusing it as a duplicate;
+//   2. the node that connects had its stream up once, then lost it, and must try again.
+void test_restart_during_connect()
+{
+    g_background = nullptr;
+    const auto restart = [](Mesh& mesh, std::size_t index) {
+        mesh.nodes[index] = std::make_unique<LwipTcpTransport>(); // the destructor aborts the old streams
+        EXPECT_OK(mesh.nodes[index]->init(ClusterConfig { static_cast<NodeIndex>(index), ConstSpan<Peer>(mesh.peers.data(), mesh.peers.size()) },
+            LwipTcpHooks { stack_poll, clock_ms, nullptr }, ByteSpan(mesh.storage[index].data(), mesh.storage[index].size())));
+        EXPECT_OK(mesh.nodes[index]->start_connect());
+    };
+    const auto connected_pair = [](Mesh& mesh, std::size_t low, std::size_t high) {
+        const auto deadline = sys_now() + 2000U;
+        while (!(mesh.nodes[low]->connected(static_cast<NodeIndex>(high)) && mesh.nodes[high]->connected(static_cast<NodeIndex>(low)))
+            && static_cast<std::int32_t>(sys_now() - deadline) < 0) {
+            stack_poll(nullptr);
+            bool complete = false;
+            (void)mesh.nodes[low]->connect_step(complete);
+            (void)mesh.nodes[high]->connect_step(complete);
+        }
+        return mesh.nodes[low]->connected(static_cast<NodeIndex>(high)) && mesh.nodes[high]->connected(static_cast<NodeIndex>(low));
+    };
+
+    // 1. Nodes 0 and 1 are up with each other and wait for node 2; node 1 restarts.
+    {
+        Mesh mesh(3);
+        EXPECT_OK(mesh.nodes[0]->start_connect());
+        EXPECT_OK(mesh.nodes[1]->start_connect());
+        EXPECT_TRUE(connected_pair(mesh, 0, 1));
+        restart(mesh, 1);
+        EXPECT_OK(mesh.nodes[2]->start_connect());
+        EXPECT_OK(step_until_connected(mesh, { 0, 1, 2 }, 5000));
+        const std::array<std::byte, 2> out { std::byte { 7 }, std::byte { 9 } };
+        std::array<std::byte, 2> in {};
+        EXPECT_OK(mesh.nodes[0]->send(1, ConstByteSpan(out)));
+        EXPECT_OK(mesh.nodes[1]->recv(0, ByteSpan(in), 1000)); // the new stream carries the data
+        EXPECT_TRUE(in == out);
+    }
+    // 2. The same, but node 0 restarts: node 1 loses the stream it already had up.
+    {
+        Mesh mesh(3);
+        EXPECT_OK(mesh.nodes[0]->start_connect());
+        EXPECT_OK(mesh.nodes[1]->start_connect());
+        EXPECT_TRUE(connected_pair(mesh, 0, 1));
+        restart(mesh, 0);
+        EXPECT_OK(mesh.nodes[2]->start_connect());
+        EXPECT_OK(step_until_connected(mesh, { 0, 1, 2 }, 5000));
+        const std::array<std::byte, 2> out { std::byte { 3 }, std::byte { 4 } };
+        std::array<std::byte, 2> in {};
+        EXPECT_OK(mesh.nodes[1]->send(0, ConstByteSpan(out)));
+        EXPECT_OK(mesh.nodes[0]->recv(1, ByteSpan(in), 1000));
+        EXPECT_TRUE(in == out);
+    }
+}
+
 // The F5 protocol over lwIP: coordinator and two workers in one thread. While a node waits
 // for a reply, the poll hook lets every worker that is not already busy serve one request.
 void test_protocol_over_lwip_matches_single_device()
@@ -372,6 +457,7 @@ int main()
     lwip_init(); // adds the loopback interface 127.0.0.1
     RUN_TEST(test_streams_between_three_nodes);
     RUN_TEST(test_connect_failures);
+    RUN_TEST(test_restart_during_connect);
     RUN_TEST(test_protocol_over_lwip_matches_single_device);
     return testsupport::finish("Edgeist lwip_tcp");
 }

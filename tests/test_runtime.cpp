@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+#include <unistd.h> // getpid()
+
 namespace {
 
 #ifndef EDGEIST_PYTHON_EXECUTABLE
@@ -22,6 +24,9 @@ namespace {
 
 #ifndef EDGEIST_PYTHON_GOLDEN_MODEL
 #define EDGEIST_PYTHON_GOLDEN_MODEL "tools/python_golden_model.py"
+#endif
+#ifndef EDGEIST_PYTHON_TIMEOUT
+#define EDGEIST_PYTHON_TIMEOUT "120s" // tests/CMakeLists.txt: longer in a cross build, whose tests run on the board
 #endif
 
 int g_failures = 0;
@@ -36,10 +41,31 @@ void fail(const char* expr, const char* file, int line, const std::string& detai
     std::cerr << '\n';
 }
 
-#define EXPECT_TRUE(expr) do { if (!(expr)) fail(#expr, __FILE__, __LINE__); } while (false)
-#define EXPECT_EQ(a, b) do { auto _a = (a); auto _b = (b); if (!(_a == _b)) fail(#a " == " #b, __FILE__, __LINE__, std::to_string(_a) + " vs " + std::to_string(_b)); } while (false)
-#define EXPECT_NEAR(a, b, tol) do { auto _a = static_cast<double>(a); auto _b = static_cast<double>(b); if (std::fabs(_a - _b) > static_cast<double>(tol)) fail(#a " ~= " #b, __FILE__, __LINE__, std::to_string(_a) + " vs " + std::to_string(_b)); } while (false)
-#define RUN_TEST(fn) do { std::cout << "[ RUN      ] " #fn "\n"; fn(); std::cout << "[     DONE ] " #fn "\n"; } while (false)
+#define EXPECT_TRUE(expr)                    \
+    do {                                     \
+        if (!(expr))                         \
+            fail(#expr, __FILE__, __LINE__); \
+    } while (false)
+#define EXPECT_EQ(a, b)                                                                               \
+    do {                                                                                              \
+        auto _a = (a);                                                                                \
+        auto _b = (b);                                                                                \
+        if (!(_a == _b))                                                                              \
+            fail(#a " == " #b, __FILE__, __LINE__, std::to_string(_a) + " vs " + std::to_string(_b)); \
+    } while (false)
+#define EXPECT_NEAR(a, b, tol)                                                                        \
+    do {                                                                                              \
+        auto _a = static_cast<double>(a);                                                             \
+        auto _b = static_cast<double>(b);                                                             \
+        if (std::fabs(_a - _b) > static_cast<double>(tol))                                            \
+            fail(#a " ~= " #b, __FILE__, __LINE__, std::to_string(_a) + " vs " + std::to_string(_b)); \
+    } while (false)
+#define RUN_TEST(fn)                           \
+    do {                                       \
+        std::cout << "[ RUN      ] " #fn "\n"; \
+        fn();                                  \
+        std::cout << "[     DONE ] " #fn "\n"; \
+    } while (false)
 
 template <typename T>
 void append_struct(std::vector<std::byte>& bytes, const T& value)
@@ -65,7 +91,6 @@ std::vector<float> floats_from_bytes(const std::vector<std::byte>& bytes)
     std::memcpy(out.data(), bytes.data(), out.size() * sizeof(float));
     return out;
 }
-
 
 template <typename T, std::size_t N>
 auto bytes_of(const std::array<T, N>& arr) -> edgeist::ConstByteSpan
@@ -157,8 +182,10 @@ GoldenMap parse_golden_output(const std::string& output)
 
 GoldenMap load_all_python_golden()
 {
-    const std::string output_path = std::string("/tmp/edgeist_golden_all_") + std::to_string(std::rand()) + ".txt";
-    const std::string command = std::string("timeout 60s \"") + EDGEIST_PYTHON_EXECUTABLE + "\" \"" + EDGEIST_PYTHON_GOLDEN_MODEL
+    // The process id keeps runs of this binary in other checkouts or presets from sharing the file.
+    const std::string output_path = std::string("/tmp/edgeist_golden_all_") + std::to_string(static_cast<long long>(::getpid())) + "_"
+        + std::to_string(std::rand()) + ".txt";
+    const std::string command = std::string("timeout " EDGEIST_PYTHON_TIMEOUT " \"") + EDGEIST_PYTHON_EXECUTABLE + "\" \"" + EDGEIST_PYTHON_GOLDEN_MODEL
         + "\" --case all > \"" + output_path + "\" 2>&1";
     const int rc = std::system(command.c_str());
     std::ifstream in(output_path);
@@ -343,9 +370,24 @@ std::vector<std::byte> make_network_trainable()
 {
     std::vector<std::byte> trainable;
     append_floats(trainable, {
-        0.2F, -0.1F, -0.3F, 0.4F, 0.1F, 0.2F, 0.0F, 0.1F, -0.1F,
-        0.3F, -0.2F, 0.1F, -0.4F, 0.2F, 0.5F, 0.0F, 0.0F,
-    });
+                                 0.2F,
+                                 -0.1F,
+                                 -0.3F,
+                                 0.4F,
+                                 0.1F,
+                                 0.2F,
+                                 0.0F,
+                                 0.1F,
+                                 -0.1F,
+                                 0.3F,
+                                 -0.2F,
+                                 0.1F,
+                                 -0.4F,
+                                 0.2F,
+                                 0.5F,
+                                 0.0F,
+                                 0.0F,
+                             });
     return trainable;
 }
 
@@ -512,7 +554,6 @@ void test_precision_selection_python_golden()
     EXPECT_EQ(edgeist::numeric_data_type_bytes(edgeist::NumericDataType::Int8), 1U);
 }
 
-
 void test_runtime_uses_exported_parameter_dtype_python_golden()
 {
     const auto golden = run_python_case("precision");
@@ -526,9 +567,9 @@ void test_runtime_uses_exported_parameter_dtype_python_golden()
         EXPECT_EQ(info.trainable_bytes, 8U);
 
         std::array<std::byte, 4096> scratch {};
-        edgeist::ScratchArena arena{edgeist::ByteSpan(scratch)};
-        edgeist::SramStorage storage{edgeist::ByteSpan(trainable)};
-        edgeist::ModelView view{edgeist::ConstByteSpan(model), edgeist::ConstByteSpan(trainable)};
+        edgeist::ScratchArena arena { edgeist::ByteSpan(scratch) };
+        edgeist::SramStorage storage { edgeist::ByteSpan(trainable) };
+        edgeist::ModelView view { edgeist::ConstByteSpan(model), edgeist::ConstByteSpan(trainable) };
         edgeist::TrainingConfig config;
         config.mode = edgeist::RuntimeMode::InferenceOnly;
         config.inference_data_type = edgeist::NumericDataType::Int8;
@@ -540,7 +581,7 @@ void test_runtime_uses_exported_parameter_dtype_python_golden()
         expect_vector_near(edgeist::ConstSpan<float>(output), require_key(golden, "int8_linear_output"), 1.0e-6, "int8 exported runtime output");
 
         std::array<std::byte, 4096> mismatch_scratch {};
-        edgeist::ScratchArena mismatch_arena{edgeist::ByteSpan(mismatch_scratch)};
+        edgeist::ScratchArena mismatch_arena { edgeist::ByteSpan(mismatch_scratch) };
         edgeist::ModelRuntime mismatch_runtime;
         edgeist::TrainingConfig mismatch_config;
         mismatch_config.inference_data_type = edgeist::NumericDataType::Float32;
@@ -556,9 +597,9 @@ void test_runtime_uses_exported_parameter_dtype_python_golden()
         EXPECT_EQ(info.trainable_bytes, 16U);
 
         std::array<std::byte, 4096> scratch {};
-        edgeist::ScratchArena arena{edgeist::ByteSpan(scratch)};
-        edgeist::SramStorage storage{edgeist::ByteSpan(trainable)};
-        edgeist::ModelView view{edgeist::ConstByteSpan(model), edgeist::ConstByteSpan(trainable)};
+        edgeist::ScratchArena arena { edgeist::ByteSpan(scratch) };
+        edgeist::SramStorage storage { edgeist::ByteSpan(trainable) };
+        edgeist::ModelView view { edgeist::ConstByteSpan(model), edgeist::ConstByteSpan(trainable) };
         edgeist::TrainingConfig config;
         config.mode = edgeist::RuntimeMode::InferenceOnly;
         config.inference_data_type = edgeist::NumericDataType::Float16;
@@ -591,9 +632,9 @@ void test_binary_validation_runtime_inference_and_trace_python_golden()
     EXPECT_TRUE(!status.ok());
 
     std::array<std::byte, 4096> scratch {};
-    edgeist::ScratchArena arena{edgeist::ByteSpan(scratch)};
-    edgeist::SramStorage storage{edgeist::ByteSpan(trainable)};
-    edgeist::ModelView view{edgeist::ConstByteSpan(model), edgeist::ConstByteSpan(trainable)};
+    edgeist::ScratchArena arena { edgeist::ByteSpan(scratch) };
+    edgeist::SramStorage storage { edgeist::ByteSpan(trainable) };
+    edgeist::ModelView view { edgeist::ConstByteSpan(model), edgeist::ConstByteSpan(trainable) };
     edgeist::TrainingConfig config;
     config.mode = edgeist::RuntimeMode::InferenceOnly;
     edgeist::ModelRuntime runtime;
@@ -617,9 +658,9 @@ void test_network_activation_trace_python_golden()
     auto model = make_network_model();
     auto trainable = make_network_trainable();
     std::array<std::byte, 8192> scratch {};
-    edgeist::ScratchArena arena{edgeist::ByteSpan(scratch)};
-    edgeist::SramStorage storage{edgeist::ByteSpan(trainable)};
-    edgeist::ModelView view{edgeist::ConstByteSpan(model), edgeist::ConstByteSpan(trainable)};
+    edgeist::ScratchArena arena { edgeist::ByteSpan(scratch) };
+    edgeist::SramStorage storage { edgeist::ByteSpan(trainable) };
+    edgeist::ModelView view { edgeist::ConstByteSpan(model), edgeist::ConstByteSpan(trainable) };
     edgeist::TrainingConfig config;
     config.mode = edgeist::RuntimeMode::InferenceOnly;
     edgeist::ModelRuntime runtime;
@@ -645,9 +686,9 @@ void test_full_network_training_python_golden()
     auto model = make_network_model();
     auto trainable = make_network_trainable();
     std::array<std::byte, 16384> scratch {};
-    edgeist::ScratchArena arena{edgeist::ByteSpan(scratch)};
-    edgeist::SramStorage storage{edgeist::ByteSpan(trainable)};
-    edgeist::ModelView view{edgeist::ConstByteSpan(model), edgeist::ConstByteSpan(trainable)};
+    edgeist::ScratchArena arena { edgeist::ByteSpan(scratch) };
+    edgeist::SramStorage storage { edgeist::ByteSpan(trainable) };
+    edgeist::ModelView view { edgeist::ConstByteSpan(model), edgeist::ConstByteSpan(trainable) };
     edgeist::TrainingConfig config;
     config.mode = edgeist::RuntimeMode::FullTraining;
     config.optimizer = edgeist::OptimizerKind::Sgd;

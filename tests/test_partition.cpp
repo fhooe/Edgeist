@@ -69,15 +69,9 @@ auto run_partitioned_training(const TrainSetup& setup, const std::vector<std::ui
                 activation = std::move(next);
             }
             float loss = 0.0F;
-            std::vector<float> grad(nodes.back()->runtime.partition_input_elements(), 0.0F);
-            EXPECT_OK(nodes.back()->runtime.loss_backward_partition(ConstSpan<float>(target.data(), target.size()),
-                Span<float>(grad.data(), grad.size()), &loss));
+            // Gradients travel as far as the training mode needs them (test_support.hpp).
+            (void)testsupport::backward_through_partitions(nodes, target, &loss);
             result.losses.push_back(loss);
-            for (std::size_t k = nodes.size() - 1U; k-- > 0;) {
-                std::vector<float> next(nodes[k]->runtime.partition_input_elements(), 0.0F);
-                EXPECT_OK(nodes[k]->runtime.backward_partition(ConstSpan<float>(grad.data(), grad.size()), Span<float>(next.data(), next.size())));
-                grad = std::move(next);
-            }
         }
         for (auto& node : nodes) {
             EXPECT_OK(node->runtime.apply_updates(static_cast<std::uint32_t>(count)));
