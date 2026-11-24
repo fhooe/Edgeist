@@ -12,6 +12,8 @@
 #   EDGEIST_DEMO_BASE_PORT   first TCP port (default 47310); node k listens on base + k
 #   EDGEIST_DEMO_WORK_DIR    where the model, peer file, checkpoints and logs go
 #   EDGEIST_DEMO_DATA        packed MNIST file used for training and testing
+#   EDGEIST_DEMO_MODEL       NMCF model with 784 inputs to use instead of the generated MLP,
+#   EDGEIST_DEMO_TRAINABLE   and its trainable image
 set -eu
 
 if [ $# -lt 1 ]; then
@@ -30,8 +32,15 @@ DATA=${EDGEIST_DEMO_DATA:-$ROOT/examples/mnist_training/mnist_train_all_random.b
 rm -rf "$WORK"
 mkdir -p "$WORK"
 
-# Linear(784,32) ReLU Linear(32,10) Softmax with reproducible random weights.
-"$BIN/edgeist-make-mlp-model" --layers 784,32,10 --seed 1 --model "$WORK/mlp.hex" --trainable "$WORK/mlp_trainable.hex"
+if [ -n "${EDGEIST_DEMO_MODEL:-}" ]; then
+    MODEL=$EDGEIST_DEMO_MODEL
+    TRAINABLE=${EDGEIST_DEMO_TRAINABLE:?EDGEIST_DEMO_MODEL needs EDGEIST_DEMO_TRAINABLE}
+else
+    # Linear(784,32) ReLU Linear(32,10) Softmax with reproducible random weights.
+    MODEL=$WORK/mlp.hex
+    TRAINABLE=$WORK/mlp_trainable.hex
+    "$BIN/edgeist-make-mlp-model" --layers 784,32,10 --seed 1 --model "$MODEL" --trainable "$TRAINABLE"
+fi
 
 # Peer table: the same file for every node.
 i=0
@@ -40,7 +49,7 @@ while [ "$i" -lt "$NODES" ]; do
     i=$((i + 1))
 done
 
-COMMON="--peers $WORK/peers.txt --model $WORK/mlp.hex --trainable $WORK/mlp_trainable.hex --learning-rate 0.05"
+COMMON="--peers $WORK/peers.txt --model $MODEL --trainable $TRAINABLE --learning-rate 0.05"
 if [ "$MODE" = "inference" ]; then
     COMMON="$COMMON --inference-only"
     COORDINATOR="--test-images $DATA --verify"

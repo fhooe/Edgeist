@@ -8,6 +8,7 @@
 //
 // See examples/distributed_host/README.md.
 
+#include "default_partitions.hpp"
 #include "edgeist/distributed/node.hpp"
 #include "edgeist/distributed/peer_table.hpp"
 #include "edgeist/distributed/posix_tcp.hpp"
@@ -17,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -52,6 +54,7 @@ struct Options {
     std::uint32_t epochs { 1 };
     std::uint32_t batch_size { 64 };
     float learning_rate { 0.001F };
+    std::uint32_t frozen_prefix { 0 }; // 0: FullTraining; N: FrozenLayerTraining from layer N on
     edgeist::OptimizerKind optimizer { edgeist::OptimizerKind::Sgd };
     edgeist::LossKind loss { edgeist::LossKind::CrossEntropy };
     std::uint32_t connect_timeout_ms { 15000 };
@@ -67,11 +70,15 @@ void print_usage(const char* executable)
               << "  --peers <file>                   Peer table: one '<index> <a.b.c.d>:<port>' line per node\n"
               << "  --model, -m <file>               NMCF fixed image (the same on every node)\n"
               << "  --trainable, -t <file>           Trainable image with the factory weights\n"
-              << "  --split <a,b,...>                First layer of node 1, 2, ... (default: layers divided evenly)\n"
+              << "  --split <a,b,...>                First layer of node 1, 2, ... (default: layers divided evenly,\n"
+              << "                                   boundaries moved to where a model with skip connections can be cut)\n"
               << "  --optimizer sgd|momentum|adam    Optimizer (default sgd)\n"
               << "  --learning-rate <f>              Learning rate (default 0.001)\n"
               << "  --loss cross-entropy|softmax-cross-entropy|mse|sigmoid-bce  Loss (default cross-entropy)\n"
               << "  --inference-only                 Session without training\n"
+              << "  --frozen-prefix <n>              Train only the layers from <n> on (FrozenLayerTraining): nodes whose\n"
+              << "                                   layers all lie in front of layer <n> run no backward pass (default 0:\n"
+              << "                                   every layer with a trainable block)\n"
               << "  --checkpoint-dir <dir>           Keep this node's A/B checkpoints in <dir>/node<index>_flash.bin\n"
               << "  --connect-timeout-ms <n>         Time to wait for the other nodes (default 15000)\n"
               << "The options above must be the same on all nodes; the session handshake checks it.\n"
@@ -109,7 +116,7 @@ auto load_file(const std::string& path) -> std::vector<std::byte>
     const auto size = in.tellg();
     in.seekg(0, std::ios::beg);
     std::vector<std::byte> data(static_cast<std::size_t>(size));
-    in.read(reinterpret_cast<char*>(data.data()), size);
+    in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(size));
     if (!in) {
         throw std::runtime_error("failed to read file: " + path);
     }
@@ -204,6 +211,8 @@ auto parse_arguments(int argc, char** argv, Options& options) -> bool
             }
         } else if (arg == "--inference-only") {
             options.inference_only = true;
+        } else if (arg == "--frozen-prefix" && has_value && parse_u32(argv[i + 1], options.frozen_prefix)) {
+            ++i;
         } else if (arg == "--verify") {
             options.verify = true;
         } else {
@@ -268,11 +277,16 @@ void evaluate(const Engine& engine, const MnistDataset& dataset, edgeist::LossKi
     std::vector<float> output(classes, 0.0F);
     std::vector<float> target(classes, 0.0F);
     std::size_t correct = 0;
+    std::vector<std::size_t> class_total(classes, 0U);
+    std::vector<std::size_t> class_correct(classes, 0U);
     double total_loss = 0.0;
     for (std::size_t i = 0; i < dataset.size(); ++i) {
         engine.inference(dataset.image(i), Span<float>(output.data(), output.size()));
         outputs.insert(outputs.end(), output.begin(), output.end());
-        correct += static_cast<std::size_t>(std::max_element(output.begin(), output.end()) - output.begin()) == dataset.label(i) ? 1U : 0U;
+        const bool right = static_cast<std::size_t>(std::max_element(output.begin(), output.end()) - output.begin()) == dataset.label(i);
+        correct += right ? 1U : 0U;
+        class_total[dataset.label(i)] += 1U;
+        class_correct[dataset.label(i)] += right ? 1U : 0U;
         target[dataset.label(i)] = 1.0F;
         float loss = 0.0F;
         check(edgeist::losses::value(loss_kind, ConstSpan<float>(output.data(), output.size()), ConstSpan<float>(target.data(), target.size()), loss),
@@ -283,6 +297,14 @@ void evaluate(const Engine& engine, const MnistDataset& dataset, edgeist::LossKi
     if (print && dataset.size() > 0U) {
         std::cout << "Accuracy " << label << ": " << 100.0 * static_cast<double>(correct) / static_cast<double>(dataset.size()) << "%, loss "
                   << total_loss / static_cast<double>(dataset.size()) << "\n";
+        // Per class: right / samples of that class (classes without samples are left out).
+        std::cout << "Per class " << label << ":";
+        for (std::size_t c = 0; c < classes; ++c) {
+            if (class_total[c] > 0U) {
+                std::cout << " " << c << "=" << class_correct[c] << "/" << class_total[c];
+            }
+        }
+        std::cout << "\n";
     }
 }
 
@@ -352,16 +374,25 @@ int run(const Options& options)
         throw std::runtime_error("--split needs one layer index for every node except node 0");
     }
     const auto layer_count = info.layers.size();
-    for (std::size_t node = 0; node < node_count; ++node) {
-        const auto first = node == 0U ? 0U : (options.split.empty() ? node * layer_count / node_count : options.split[node - 1U]);
-        const auto last = node + 1U == node_count ? layer_count : (options.split.empty() ? (node + 1U) * layer_count / node_count : options.split[node]);
-        partitions[node] = edgeist::PartitionConfig { static_cast<std::uint32_t>(first), static_cast<std::uint32_t>(last) };
+    if (options.split.empty()) {
+        // Layers divided evenly; in a model with skip connections the boundaries move to valid cuts.
+        check(edgeist::examples::default_partitions(info, Span<edgeist::PartitionConfig>(partitions.data(), partitions.size())), "default split");
+    } else {
+        // An explicit split is taken as given; the runtime says why if it cannot be used.
+        for (std::size_t node = 0; node < node_count; ++node) {
+            const auto first = node == 0U ? 0U : options.split[node - 1U];
+            const auto last = node + 1U == node_count ? layer_count : options.split[node];
+            partitions[node] = edgeist::PartitionConfig { static_cast<std::uint32_t>(first), static_cast<std::uint32_t>(last) };
+        }
     }
     const ConstSpan<edgeist::PartitionConfig> table(partitions.data(), partitions.size());
     check(validate_partition_table(info, table), "partition table (every node needs at least one layer)");
 
     edgeist::TrainingConfig config;
-    config.mode = (EDGEIST_ENABLE_TRAINING != 0 && !options.inference_only) ? edgeist::RuntimeMode::FullTraining : edgeist::RuntimeMode::InferenceOnly;
+    config.mode = (EDGEIST_ENABLE_TRAINING == 0 || options.inference_only) ? edgeist::RuntimeMode::InferenceOnly
+        : options.frozen_prefix > 0U                                   ? edgeist::RuntimeMode::FrozenLayerTraining
+                                                                       : edgeist::RuntimeMode::FullTraining;
+    config.frozen_prefix_layers = options.frozen_prefix;
     config.optimizer = options.optimizer;
     config.loss = options.loss;
     config.learning_rate = options.learning_rate;
@@ -409,7 +440,8 @@ int run(const Options& options)
 
     std::cout << "[node " << options.node << "] " << (self == 0U ? "coordinator" : "worker") << " of " << node_count << " nodes, layers ["
               << partitions[self].first_layer << ", " << partitions[self].last_layer << ") of " << layer_count << ", "
-              << (training ? "training" : "inference-only") << " session, planned peak SRAM " << report.total_peak_sram_bytes << " bytes\n";
+              << (training ? "training" : "inference-only") << " session, planned peak SRAM " << report.total_peak_sram_bytes
+              << " bytes, node buffers " << node_bytes << " bytes\n";
 
     PosixTcpTransport transport;
     check(transport.init(cluster), "transport init failed");
@@ -503,6 +535,30 @@ int run(const Options& options)
                   << (losses_equal ? "identical" : "DIFFERENT") << " (" << distributed.losses.size() << " samples), parameters "
                   << (weights_equal ? "identical" : "DIFFERENT") << " (" << working.size() << " bytes)\n";
         exit_code = outputs_equal && losses_equal && weights_equal ? 0 : 4;
+        if (!outputs_equal || !losses_equal) {
+            // How far apart: a few last bits (another rounding somewhere) or wrong values (corrupted data).
+            const auto describe = [](const char* what, const std::vector<float>& got, const std::vector<float>& want) {
+                std::size_t differing = 0;
+                std::size_t first = got.size();
+                double largest = 0.0;
+                for (std::size_t i = 0; i < std::min(got.size(), want.size()); ++i) {
+                    if (std::memcmp(&got[i], &want[i], sizeof(float)) != 0) {
+                        ++differing;
+                        first = std::min(first, i);
+                        largest = std::max(largest, std::fabs(static_cast<double>(got[i]) - static_cast<double>(want[i])));
+                    }
+                }
+                std::cout << "  " << what << ": " << differing << " of " << got.size() << " values differ";
+                if (differing > 0U) {
+                    std::cout << ", the first at " << first << " (" << got[first] << " instead of " << want[first] << "), largest difference "
+                              << largest;
+                }
+                std::cout << "\n";
+            };
+            describe("outputs before training", distributed.outputs_before, expected.outputs_before);
+            describe("training losses", distributed.losses, expected.losses);
+            describe("outputs after training", distributed.outputs_after, expected.outputs_after);
+        }
     }
     return exit_code;
 }

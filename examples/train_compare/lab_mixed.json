@@ -1,0 +1,121 @@
+{
+  "description": "Every board of the lab in one cluster: the five Ethernet boards and the WLAN boards (PSOC Edge E84 AI Kit, four ESP32 boards, the Heltec WiFi Kit 8, the Raspberry Pi Zero W, the Sipeed M0S Dock) in one IP network, 10.42.1.0/24 of the lab router (10.42.1.254): the Ethernet boards on its switch, the WLAN boards in the WLAN edgeist-lab of the lab bridge on that switch (boards/esp32-poe-iso), which joins the WLAN and the Ethernet at layer 2. The router's DHCP hands out the whole range: nobody answered on .238 to .252 on 2026-11-23 (on .207, one of the earlier host numbers .201 to .213, another device did), and the scripts check before a run that nobody else answers on the addresses of this file (boards/common/tools/net_addresses.py check --lab <this file>; net_addresses.py free 10.42.1 lists free ones). The Ethernet boards have the addresses of lab_5boards.json. With a WLAN router whose LAN and WLAN are one network instead, --subnet and --gateway move every address into its network; the Raspberry Pi keeps its DHCP lease, which the script asks over SSH (\"ip\": \"auto\"). The WLAN boards join the WLAN of boards/common/wlan_credentials.cmake. The first board is the coordinator (node 0) and holds the data set; it needs a console the script can read (an ST-LINK here). Boards with \"monitor\": true have a status display and are the first to be left out when a model does not need them all. Budgets (flash and RAM for a node's part of the model): the defaults of cluster_test.py for the board, or \"case_budget\" and \"ram_budget\" here. \"console\" of an ESP board: its USB serial port, for flashing (a pattern is allowed); of the Sipeed M0S Dock (\"bouffalo\"): its own USB serial port, which tools/flash.py finds by its USB ID (it cannot be the coordinator). \"usb_path\" of an ESP board: the /dev/serial/by-path name of the USB socket it is plugged into, asked first for its \"mac\" (the Thing Plus shares its /dev/serial/by-id name with the CH340 of the lab bridge, which esptool would reset). Adapt serial numbers, ports and addresses to your lab.",
+  "gateway": "10.42.1.254",
+  "netmask": "255.255.255.0",
+  "port": 47000,
+  "tools": {
+    "openocd_st": "~/.local/openocd-st/bin/openocd",
+    "openocd": "openocd",
+    "pyocd_python": "~/.local/share/pipx/venvs/pyocd/bin/python",
+    "mtb_progtools": "/opt/Tools/ModusToolboxProgtools-1.9"
+  },
+  "boards": [
+    {
+      "name": "h563",
+      "board": "nucleo-h563zi",
+      "ip": "10.42.1.240",
+      "flash": "openocd-stlink-dap",
+      "target": "target/stm32h5x.cfg",
+      "serial": "000000000000000000000563",
+      "console": "/dev/serial/by-id/usb-STMicroelectronics_STLINK-V3_000000000000000000000563-if02"
+    },
+    {
+      "name": "f767",
+      "board": "nucleo-f767zi",
+      "ip": "10.42.1.241",
+      "flash": "openocd-stlink",
+      "target": "target/stm32f7x.cfg",
+      "serial": "000000000000000000000767",
+      "console": "/dev/serial/by-id/usb-STMicroelectronics_STM32_STLink_000000000000000000000767-if02"
+    },
+    {
+      "name": "n657",
+      "board": "nucleo-n657x0-q",
+      "ip": "10.42.1.242",
+      "flash": "n6-load",
+      "serial": "000000000000000000000657",
+      "console": "/dev/serial/by-id/usb-STMicroelectronics_STLINK-V3_000000000000000000000657-if01"
+    },
+    {
+      "name": "mcxn",
+      "board": "frdm-mcxn947",
+      "ip": "10.42.1.243",
+      "flash": "mcxn",
+      "serial": "MCULINK000947",
+      "console": "/dev/serial/by-id/usb-NXP_Semiconductors_MCU-LINK_FRDM-MCXN947__r0E7__CMSIS-DAP_V3.128_MCULINK000947-if02"
+    },
+    {
+      "name": "psoc",
+      "board": "psoc-edge-e84-ai",
+      "ip": "10.42.1.245",
+      "flash": "psoc",
+      "serial": "0000000000000E84",
+      "console": "/dev/serial/by-id/usb-Cypress_Semiconductor_KitProg3_CMSIS-DAP_0000000000000E84-if02"
+    },
+    {
+      "name": "thingplus",
+      "board": "esp32-thing-plus",
+      "ip": "10.42.1.246",
+      "flash": "esp-idf",
+      "console": "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0",
+      "usb_path": "/dev/serial/by-path/pci-0000:00:14.0-usb-0:1:1.0-port0",
+      "mac": "b8:d6:1a:00:00:0c"
+    },
+    {
+      "name": "lolin32",
+      "board": "wemos-lolin32",
+      "ip": "10.42.1.247",
+      "flash": "esp-idf",
+      "console": "/dev/serial/by-id/usb-Silicon_Labs_CP2104_USB_to_UART_Bridge_Controller_00000032-if00-port0",
+      "mac": "24:0a:c4:00:00:32"
+    },
+    {
+      "name": "d1mini",
+      "board": "d1-mini-esp32",
+      "ip": "10.42.1.248",
+      "flash": "esp-idf",
+      "console": "/dev/serial/by-id/usb-Silicon_Labs_CP2104_USB_to_UART_Bridge_Controller_000000D1-if00-port0",
+      "mac": "c8:c9:a3:00:00:d1"
+    },
+    {
+      "name": "c6",
+      "board": "codecell-c6",
+      "ip": "10.42.1.249",
+      "flash": "esp-idf",
+      "console": "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_CC:BA:97:00:00:C6-if00",
+      "mac": "cc:ba:97:00:00:c6",
+      "default_build": "build/codecell-c6-sensors"
+    },
+    {
+      "name": "pi",
+      "board": "raspberry-pi-zero-w",
+      "ip": "auto",
+      "host": "edgeist-pi0w.local",
+      "flash": "pi"
+    },
+    {
+      "name": "mcb",
+      "board": "mcbstm32f200",
+      "ip": "10.42.1.244",
+      "flash": "mcb",
+      "serial": "M0000200",
+      "monitor": true
+    },
+    {
+      "name": "heltec",
+      "board": "heltec-wifi-kit-8",
+      "ip": "10.42.1.250",
+      "flash": "esp8266",
+      "console": "/dev/serial/by-id/usb-Silicon_Labs_CP2104_USB_to_UART_Bridge_Controller_00000088-if00-port0",
+      "mac": "cc:50:e3:00:00:88",
+      "monitor": true
+    },
+    {
+      "name": "m0s",
+      "board": "sipeed-m0s-dock",
+      "ip": "10.42.1.251",
+      "flash": "bouffalo",
+      "console": "/dev/serial/by-id/usb-Edgeist_Edgeist_M0S_Dock_*-if00"
+    }
+  ]
+}

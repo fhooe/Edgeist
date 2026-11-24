@@ -64,7 +64,7 @@ auto load_file(const std::string& path) -> std::vector<std::byte>
     const auto size = in.tellg();
     in.seekg(0, std::ios::beg);
     std::vector<std::byte> data(static_cast<std::size_t>(size));
-    in.read(reinterpret_cast<char*>(data.data()), size);
+    in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(size));
     if (!in) {
         throw std::runtime_error("failed to read file: " + path);
     }

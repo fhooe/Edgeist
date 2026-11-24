@@ -35,7 +35,8 @@ if(EDGEIST_BUILD_TESTS)
     add_test(NAME edgeist_desktop_rejects_truncated_dataset COMMAND edgeist-desktop ${_fixture_args} --test-images ${_fixture_dir}/model.hex)
     set_tests_properties(edgeist_desktop_rejects_truncated_dataset PROPERTIES PASS_REGULAR_EXPRESSION "truncated record")
 
-    if(EDGEIST_ENABLE_TRAINING)
+    # (Not in a cross build: the CMake script runs the program itself, on the PC.)
+    if(EDGEIST_ENABLE_TRAINING AND NOT CMAKE_CROSSCOMPILING)
         # Train on the 5-record fixture, check that the loss falls and the checkpoint round-trips.
         add_test(NAME edgeist_desktop_mnist_smoke
             COMMAND ${CMAKE_COMMAND}
