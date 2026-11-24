@@ -1,0 +1,6 @@
+# The WLAN credentials of this board, if it does not use boards/common/wlan_credentials.cmake.
+wlan_credentials.cmake
+# The SDK writes these next to the project when it runs without tools/sdk.sh.
+sdkconfig
+sdkconfig.old
+build/

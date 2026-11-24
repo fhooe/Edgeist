@@ -1,0 +1,11 @@
+# Flash layout of the Heltec WiFi Kit 8 (4 MiB). The cache of the ESP8266 maps one MiB of the flash,
+# the one with the application: the application with model, weights and samples in its read-only
+# data gets 832 KiB of it (the firmware takes about 750 KB), "edgeist" the remaining 128 KiB for
+# the checkpoint slots of the Edgeist application (two slots of 64 KiB; board_storage_region(),
+# read through the cache; a data partition of a subtype the SDK leaves to applications). The 3 MiB
+# above the first stay free.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000
+phy_init, data, phy,     0xf000,   0x1000
+factory,  app,  factory, 0x10000,  0xD0000
+edgeist,  data, 0x40,    0xE0000,  0x20000
