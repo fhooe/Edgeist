@@ -1,0 +1,17 @@
+# edgeist::platform_mcxn: flash driver (boot-ROM flash API) and cycle timer for NXP MCX N94x devices.
+# Needs the MCUXpresso SDK of the board: the firmware build (boards/common/cmake/EdgeistFirmware.cmake)
+# passes its interface target (include paths and device defines) in EDGEIST_PLATFORM_HAL_TARGET.
+if(NOT EDGEIST_PLATFORM_HAL_TARGET)
+    message(FATAL_ERROR "platform/mcxn needs EDGEIST_PLATFORM_HAL_TARGET (the board's HAL interface target)")
+endif()
+
+add_library(edgeist_platform_mcxn STATIC
+    src/cycle_timer.cpp
+    src/flash_driver.cpp
+)
+add_library(edgeist::platform_mcxn ALIAS edgeist_platform_mcxn)
+target_include_directories(edgeist_platform_mcxn PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(edgeist_platform_mcxn PUBLIC edgeist::runtime PRIVATE ${EDGEIST_PLATFORM_HAL_TARGET})
+edgeist_apply_common_options(edgeist_platform_mcxn)
+# The HAL headers are C code with their own style: keep our warning set for our code only.
+target_compile_options(edgeist_platform_mcxn PRIVATE -Wno-old-style-cast -Wno-conversion -Wno-pedantic)

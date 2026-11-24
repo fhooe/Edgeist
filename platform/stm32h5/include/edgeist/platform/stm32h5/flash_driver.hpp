@@ -42,8 +42,4 @@ private:
 
 } // namespace edgeist::platform::stm32h5
 
-extern "C" {
-// Call from NMI_Handler(). Returns 1 if the NMI was a flash double ECC error (the flag
-// is cleared and execution may continue), 0 if the NMI has another cause.
-int stm32h5_flash_nmi_handler(void);
-}
+#include "edgeist/platform/stm32h5/flash_nmi.h" // stm32h5_flash_nmi_handler(), for NMI_Handler()
