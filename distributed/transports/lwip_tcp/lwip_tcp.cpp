@@ -7,9 +7,42 @@
 #include "lwip/pbuf.h"
 #include "lwip/tcp.h"
 
+// EDGEIST_LWIP_TCP_TRACE=1 (EDGEIST_BOARD_TRANSPORT_TRACE in a firmware build) prints what the
+// transport does with its connections on the console: for finding faults between boards.
+#if defined(EDGEIST_LWIP_TCP_TRACE) && EDGEIST_LWIP_TCP_TRACE
+#include <cstdio>
+#define EDGEIST_TCP_TRACE(...) std::printf("[tcp] " __VA_ARGS__)
+#else
+#define EDGEIST_TCP_TRACE(...) ((void)0)
+#endif
+
 namespace edgeist::distributed {
 
 namespace {
+
+#if defined(EDGEIST_LWIP_TCP_TRACE) && EDGEIST_LWIP_TCP_TRACE
+    [[nodiscard]] auto local_port(const tcp_pcb* pcb) noexcept -> unsigned { return pcb != nullptr ? pcb->local_port : 0U; }
+    [[nodiscard]] auto remote_port(const tcp_pcb* pcb) noexcept -> unsigned { return pcb != nullptr ? pcb->remote_port : 0U; }
+    //: Frames traced after the connection phase (the first ones of a session are enough).
+    unsigned g_traced_frames = 0;
+#endif
+
+// See LwipTcpOptions::keepalive_idle_ms.
+void enable_keepalive(tcp_pcb* pcb, const LwipTcpOptions& options) noexcept
+{
+#if LWIP_TCP_KEEPALIVE
+    if (pcb == nullptr || options.keepalive_idle_ms == 0U) {
+        return;
+    }
+    ip_set_option(pcb, SOF_KEEPALIVE);
+    pcb->keep_idle = options.keepalive_idle_ms;
+    pcb->keep_intvl = options.keepalive_interval_ms;
+    pcb->keep_cnt = options.keepalive_count;
+#else
+    (void)pcb;
+    (void)options;
+#endif
+}
 
     using Link = LwipTcpTransport::Link;
     using Pending = LwipTcpTransport::Pending;
@@ -75,6 +108,7 @@ namespace {
             if (data != nullptr) {
                 pbuf_free(data);
             }
+            EDGEIST_TCP_TRACE("closed by the peer: ports %u/%u, error %d\r\n", local_port(pcb), remote_port(pcb), static_cast<int>(error));
             link->failed = true;
             return ERR_OK;
         }
@@ -90,6 +124,7 @@ namespace {
     {
         // lwIP has already freed the pcb.
         auto* link = static_cast<Link*>(arg);
+        EDGEIST_TCP_TRACE("link error %d (pcb %p freed by lwIP)\r\n", static_cast<int>(error), link != nullptr ? static_cast<void*>(link->pcb) : nullptr);
         if (link != nullptr) {
             link->pcb = nullptr;
             link->failed = true;
@@ -136,6 +171,7 @@ namespace {
     void on_pending_error(void* arg, err_t error)
     {
         auto* pending = static_cast<Pending*>(arg);
+        EDGEIST_TCP_TRACE("pending error %d\r\n", static_cast<int>(error));
         if (pending != nullptr) {
             pending->pcb = nullptr;
             pending->failed = true;
@@ -162,9 +198,11 @@ struct LwipTcpAccess {
                 tcp_recv(pcb, on_pending_recv);
                 tcp_err(pcb, on_pending_error);
                 tcp_nagle_disable(pcb);
+                EDGEIST_TCP_TRACE("accepted ports %u/%u\r\n", local_port(pcb), remote_port(pcb));
                 return ERR_OK;
             }
         }
+        EDGEIST_TCP_TRACE("accept refused (pending table full): ports %u/%u\r\n", local_port(pcb), remote_port(pcb));
         tcp_abort(pcb); // more unidentified connections than nodes
         return ERR_ABRT;
     }
@@ -214,6 +252,8 @@ auto LwipTcpTransport::init(const ClusterConfig& cluster, const LwipTcpHooks& ho
 auto LwipTcpTransport::drop(Link& link, bool report) noexcept -> void
 {
     if (link.pcb != nullptr) {
+        EDGEIST_TCP_TRACE("drop node %u: abort ports %u/%u (state %d)\r\n", static_cast<unsigned>(&link - links_.data()), local_port(link.pcb),
+            remote_port(link.pcb), static_cast<int>(link.state));
         detach(link.pcb);
         tcp_abort(link.pcb); // frees the pcb and tells the peer at once
         link.pcb = nullptr;
@@ -229,6 +269,7 @@ auto LwipTcpTransport::drop(Link& link, bool report) noexcept -> void
 auto LwipTcpTransport::drop_pending(Pending& pending) noexcept -> void
 {
     if (pending.pcb != nullptr) {
+        EDGEIST_TCP_TRACE("drop pending ports %u/%u (%s)\r\n", local_port(pending.pcb), remote_port(pending.pcb), pending.failed ? "failed" : "timeout or refused");
         detach(pending.pcb);
         tcp_abort(pending.pcb);
     }
@@ -316,6 +357,7 @@ auto LwipTcpTransport::start_outgoing(NodeIndex peer) noexcept -> Status
     tcp_recv(link.pcb, on_link_recv);
     tcp_err(link.pcb, on_link_error);
     tcp_nagle_disable(link.pcb);
+    enable_keepalive(link.pcb, options_);
     link.state = LinkState::Connecting;
     link.failed = false;
     link.hello_sent = false;
@@ -324,6 +366,7 @@ auto LwipTcpTransport::start_outgoing(NodeIndex peer) noexcept -> Status
         drop(link, false);
         return make_status(ErrorCode::TransportError, "tcp_connect failed (no route to the peer?)");
     }
+    EDGEIST_TCP_TRACE("connect to node %u from port %u\r\n", static_cast<unsigned>(peer), local_port(link.pcb));
     return Status::success();
 }
 
@@ -389,11 +432,17 @@ auto LwipTcpTransport::connect_step(bool& complete) noexcept -> Status
             }
             if (!link.failed) {
                 link.state = LinkState::Up;
+                EDGEIST_TCP_TRACE("node %u up (outgoing, ports %u/%u)\r\n", static_cast<unsigned>(peer), local_port(link.pcb), remote_port(link.pcb));
             }
         }
         if (link.failed) {
-            // Refused or reset: the peer is not listening yet (or went away). Try again a little later.
+            EDGEIST_TCP_TRACE("node %u: outgoing failed (state %d), again later\r\n", static_cast<unsigned>(peer), static_cast<int>(link.state));
+            // Refused or reset: the peer is not listening yet, went away, or restarted after the
+            // stream had been up for a moment. Try again a little later. The link goes back to
+            // Idle even if it was up: drop() would leave it Lost, and a Lost link was never
+            // tried again here (found with five boards: a worker waited forever).
             drop(link, false);
+            link.state = LinkState::Idle;
             link.wait_retry = true;
             link.retry_at_ms = now() + options_.retry_interval_ms;
         }
@@ -435,8 +484,12 @@ auto LwipTcpTransport::connect_step(bool& complete) noexcept -> Status
         if (status.ok()) {
             status = decode_hello(pending.hello.data(), count_, announced);
         }
-        if (status.ok() && (announced <= self_ || links_[announced].state == LinkState::Up)) {
-            status = make_status(ErrorCode::ProtocolError, "unexpected node index in hello (duplicate, or a node that should listen instead)");
+        // A node whose link is still up introduces itself again when it has restarted or lost
+        // its stream; this node may not have noticed yet (a board that is reset sends no RST).
+        // The new stream replaces the old one below. Refusing it instead kept a restarted node
+        // out for good, because the old link never went down on this side.
+        if (status.ok() && announced <= self_) {
+            status = make_status(ErrorCode::ProtocolError, "unexpected node index in hello (a node that should listen instead)");
         }
         if (!status.ok()) {
             if (status.code == ErrorCode::ProtocolError) {
@@ -447,6 +500,8 @@ auto LwipTcpTransport::connect_step(bool& complete) noexcept -> Status
             continue;
         }
         auto& link = links_[announced];
+        EDGEIST_TCP_TRACE("node %u up (incoming, ports %u/%u)%s\r\n", static_cast<unsigned>(announced), local_port(pending.pcb), remote_port(pending.pcb),
+            link.pcb != nullptr ? ", replaces the old stream" : "");
         drop(link, false);
         link.pcb = pending.pcb;
         link.state = LinkState::Up;
@@ -454,6 +509,7 @@ auto LwipTcpTransport::connect_step(bool& complete) noexcept -> Status
         tcp_arg(link.pcb, &link);
         tcp_recv(link.pcb, on_link_recv);
         tcp_err(link.pcb, on_link_error);
+        enable_keepalive(link.pcb, options_);
         pending = Pending {};
     }
 
@@ -462,6 +518,7 @@ auto LwipTcpTransport::connect_step(bool& complete) noexcept -> Status
         all_up = all_up && (peer == self_ || links_[peer].state == LinkState::Up);
     }
     if (all_up) {
+        EDGEIST_TCP_TRACE("all %u links up, listener closed\r\n", static_cast<unsigned>(count_ - 1U));
         if (listener_ != nullptr) {
             tcp_arg(listener_, nullptr);
             tcp_accept(listener_, nullptr);
@@ -506,6 +563,13 @@ auto LwipTcpTransport::send(NodeIndex peer, ConstByteSpan bytes) noexcept -> Sta
         return make_status(ErrorCode::TransportError, "no connection to this peer");
     }
     const auto status = write_all(link.pcb, bytes.data(), bytes.size(), true);
+#if defined(EDGEIST_LWIP_TCP_TRACE) && EDGEIST_LWIP_TCP_TRACE
+    if (g_traced_frames < 30U) {
+        ++g_traced_frames;
+        EDGEIST_TCP_TRACE("send %u bytes to node %u on ports %u/%u: %s%s\r\n", static_cast<unsigned>(bytes.size()), static_cast<unsigned>(peer),
+            local_port(link.pcb), remote_port(link.pcb), status.ok() ? "ok" : "failed", link.failed ? ", link failed" : "");
+    }
+#endif
     if (!status.ok() || link.failed) {
         drop(link, true);
         return status.ok() ? make_status(ErrorCode::TransportError, "connection was reset while sending") : status;
@@ -556,6 +620,13 @@ auto LwipTcpTransport::poll_any(std::uint32_t timeout_ms, NodeIndex& peer) noexc
             auto& link = links_[node];
             if (link.state == LinkState::Up && link.used > 0U) {
                 peer = node;
+#if defined(EDGEIST_LWIP_TCP_TRACE) && EDGEIST_LWIP_TCP_TRACE
+                if (g_traced_frames < 30U) {
+                    ++g_traced_frames;
+                    EDGEIST_TCP_TRACE("data from node %u: %u bytes on ports %u/%u\r\n", static_cast<unsigned>(node), static_cast<unsigned>(link.used),
+                        local_port(link.pcb), remote_port(link.pcb));
+                }
+#endif
                 return Status::success();
             }
         }

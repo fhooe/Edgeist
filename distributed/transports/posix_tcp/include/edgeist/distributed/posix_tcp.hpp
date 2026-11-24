@@ -1,6 +1,10 @@
 #pragma once
 
-// TCP transport for hosts with BSD sockets (Linux, macOS). One process per node.
+// TCP transport on BSD sockets: one process per node on Linux and macOS, and the transport
+// of the firmware on Espressif's SDKs (ESP-IDF, ESP8266 RTOS SDK), where the sockets are those
+// of their lwIP (the cluster transport of boards/common/network/espressif, see
+// edgeist_net_cluster.hpp). Wire-compatible with lwip_tcp and w5500, so nodes on WLAN and on
+// Ethernet share one cluster.
 //
 // connect() brings up one TCP connection per pair of nodes: this node listens for
 // every peer with a higher index and connects to every peer with a lower index.
@@ -26,6 +30,14 @@ namespace edgeist::distributed {
 struct PosixTcpOptions {
     // How long send() may wait for a peer that does not read before the stream is declared broken.
     std::uint32_t send_timeout_ms { 5000 };
+    // TCP keepalive on every stream, as in LwipTcpOptions: a stream that has been silent for
+    // keepalive_idle_ms is probed every keepalive_interval_ms and declared lost after
+    // keepalive_count unanswered probes (the stacks count in whole seconds; rounded up). A peer
+    // that was reset answers the first probe with RST. Without it a node that only waits, such
+    // as a worker between sessions, never notices that its peer restarted. 0 turns it off.
+    std::uint32_t keepalive_idle_ms { 5000 };
+    std::uint32_t keepalive_interval_ms { 2000 };
+    std::uint32_t keepalive_count { 4 };
 };
 
 class PosixTcpTransport final : public Transport {
@@ -35,7 +47,8 @@ public:
     PosixTcpTransport(const PosixTcpTransport&) = delete;
     auto operator=(const PosixTcpTransport&) -> PosixTcpTransport& = delete;
 
-    // Copies the peer table. InvalidArgument if validate_cluster() rejects it.
+    // Copies the peer table. InvalidArgument if validate_cluster() rejects it, the send timeout
+    // is 0 or keepalive is on without an interval and a probe count.
     [[nodiscard]] auto init(const ClusterConfig& cluster, PosixTcpOptions options = {}) noexcept -> Status;
 
     [[nodiscard]] auto self() const noexcept -> NodeIndex override { return self_; }

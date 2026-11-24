@@ -1,5 +1,7 @@
 #include "edgeist/distributed/node.hpp"
 
+#include "edgeist/runtime/partition_image.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -27,7 +29,10 @@ namespace {
         }
         std::size_t expected_first = 0;
         for (std::size_t i = 0; i < partitions.size(); ++i) {
-            EDGEIST_RETURN_IF_ERROR(resolve_partition(info, partitions[i], ranges[i]));
+            // Every node resolves the whole table, a node with a partition image as well: the
+            // ranges of the others need the layer headers only. ModelRuntime::init has resolved
+            // the node's own range with resolve_partition().
+            EDGEIST_RETURN_IF_ERROR(describe_partition(info, partitions[i], ranges[i]));
             if (ranges[i].first != expected_first) {
                 return make_status(ErrorCode::InvalidArgument, "partitions must be contiguous and start at layer 0");
             }
@@ -130,11 +135,35 @@ auto Node::init(Transport& transport, ModelRuntime& runtime, ByteSpan trainable_
     if (runtime.partition().first != ranges_[self_].first || runtime.partition().last != ranges_[self_].last) {
         return make_status(ErrorCode::InvalidArgument, "the runtime was initialised with a different partition than the table assigns to this node");
     }
-    if (trainable_image.data() == nullptr || trainable_image.size() != info.trainable_bytes) {
-        return make_status(ErrorCode::InvalidArgument, "trainable image must be the complete SRAM image of the model");
+    if ((trainable_image.data() == nullptr && !trainable_image.empty()) || trainable_image.size() != info.trainable_bytes) {
+        return make_status(ErrorCode::InvalidArgument,
+            "trainable image must be the SRAM image of the node's model image: the complete one, or the window of a partition image");
     }
-    if (config.io_timeout_ms == 0U || config.flash_timeout_ms == 0U) {
+    if (info.partition_image.partial && config.sync_full_image) {
+        return make_status(ErrorCode::InvalidArgument,
+            "a node with a partition image holds the parameters of its own layers only: set NodeConfig::sync_full_image to false");
+    }
+    if (config.io_timeout_ms == 0U || config.flash_timeout_ms == 0U || config.session_timeout_ms == 0U) {
         return make_status(ErrorCode::InvalidArgument, "node timeouts must be non-zero");
+    }
+    // Which bytes of the complete trainable image each node trains. A partition image always
+    // has windows (ModelView::validate checked its own); a complete image whose trainable blocks
+    // are not stored in the order of the layers has none, and then read_trainable() is not
+    // available, which nothing else needs.
+    windows_known_ = true;
+    for (std::size_t node = 0; node < count_ && windows_known_; ++node) {
+        windows_known_ = trainable_window(info, ranges_[node].first, ranges_[node].last, window_offsets_[node], window_bytes_[node]).ok();
+        // Every parameter block of the node's layers lies in its window (then, the windows lying
+        // one behind the other, every other block outside of it).
+        std::size_t cursor = 0;
+        ParameterBlock block;
+        while (windows_known_ && next_parameter_block(info, ranges_[node], cursor, block)) {
+            windows_known_ = block.offset >= window_offsets_[node] && block.offset - window_offsets_[node] <= window_bytes_[node]
+                && block.bytes <= window_bytes_[node] - (block.offset - window_offsets_[node]);
+        }
+    }
+    if (!windows_known_ && info.partition_image.partial) {
+        return make_status(ErrorCode::InvalidModel, "the trainable windows of the partition table cannot be determined");
     }
 
     const auto plan = plan_buffers(ranges_, count_, self_);
@@ -157,8 +186,13 @@ auto Node::init(Transport& transport, ModelRuntime& runtime, ByteSpan trainable_
     runtime_ = &runtime;
     checkpoints_ = checkpoints;
     image_ = trainable_image;
+    image_offset_ = info.partition_image.trainable_offset;
+    complete_trainable_bytes_ = info.partition_image.complete_trainable_bytes;
+    partial_image_ = info.partition_image.partial;
     config_ = config;
-    fingerprint_ = model_fingerprint(runtime.model_view().model_bytes());
+    // The identity of the complete model: nodes with complete images and nodes with partition
+    // images of the same model agree on it.
+    fingerprint_ = complete_model_fingerprint(info, runtime.model_view().model_bytes());
     config_hash_ = training_config_hash(runtime.training_config());
     stats_ = {};
     initialized_ = true;
@@ -231,6 +265,14 @@ auto Node::reload_from_checkpoint() noexcept -> Status
     return checkpoints_->load_latest(image_);
 }
 
+auto Node::image_range(std::size_t offset, std::size_t bytes) const noexcept -> ByteSpan
+{
+    if (offset < image_offset_ || offset - image_offset_ > image_.size() || bytes > image_.size() - (offset - image_offset_)) {
+        return ByteSpan();
+    }
+    return image_.subspan(offset - image_offset_, bytes);
+}
+
 auto Node::chain_timeout() const noexcept -> std::uint32_t
 {
     const std::uint32_t hops = static_cast<std::uint32_t>(count_ - 1U - self_);
@@ -290,10 +332,11 @@ auto Coordinator::request_ack(NodeIndex worker, MessageType type, std::size_t pa
     return expect(worker, MessageType::Ack, sequence_, timeout_ms, reply);
 }
 
-auto Coordinator::pull_range(NodeIndex worker, std::size_t offset, std::size_t bytes) noexcept -> Status
+auto Coordinator::pull_range(NodeIndex worker, std::size_t offset, ByteSpan destination) noexcept -> Status
 {
-    if (offset > image_.size() || bytes > image_.size() - offset) {
-        return make_status(ErrorCode::OutOfBounds, "weight range outside the trainable image");
+    const std::size_t bytes = destination.size();
+    if (offset > complete_trainable_bytes_ || bytes > complete_trainable_bytes_ - offset) {
+        return make_status(ErrorCode::OutOfBounds, "weight range outside the complete trainable image");
     }
     for (std::size_t done = 0; done < bytes;) {
         const auto count = std::min(chunk_bytes_, bytes - done);
@@ -306,26 +349,77 @@ auto Coordinator::pull_range(NodeIndex worker, std::size_t offset, std::size_t b
         if (reply.payload_bytes != kTrainableFixedBytes + count || get_u32(payload()) != offset + done || get_u32(payload() + 4) != count) {
             return make_status(ErrorCode::ProtocolError, "TrainableData does not match the requested range");
         }
-        std::memcpy(image_.data() + offset + done, payload() + kTrainableFixedBytes, count);
+        std::memcpy(destination.data() + done, payload() + kTrainableFixedBytes, count);
         done += count;
     }
     return Status::success();
 }
 
+auto Coordinator::pull_into_image(NodeIndex worker, std::size_t offset, std::size_t bytes) noexcept -> Status
+{
+    const auto target = image_range(offset, bytes);
+    if (bytes != 0U && target.data() == nullptr) {
+        return make_status(ErrorCode::OutOfBounds, "weight range outside the trainable image of this node");
+    }
+    return pull_range(worker, offset, target);
+}
+
 auto Coordinator::push_range(NodeIndex worker, std::size_t offset, std::size_t bytes) noexcept -> Status
 {
-    if (offset > image_.size() || bytes > image_.size() - offset) {
-        return make_status(ErrorCode::OutOfBounds, "weight range outside the trainable image");
+    const auto source = image_range(offset, bytes);
+    if (bytes != 0U && source.data() == nullptr) {
+        return make_status(ErrorCode::OutOfBounds, "weight range outside the trainable image of this node");
     }
     for (std::size_t done = 0; done < bytes;) {
         const auto count = std::min(chunk_bytes_, bytes - done);
         put_u32(payload(), static_cast<std::uint32_t>(offset + done));
         put_u32(payload() + 4, static_cast<std::uint32_t>(count));
-        std::memcpy(payload() + kTrainableFixedBytes, image_.data() + offset + done, count);
+        std::memcpy(payload() + kTrainableFixedBytes, source.data() + done, count);
         EDGEIST_RETURN_IF_ERROR(request_ack(worker, MessageType::WriteTrainable, kTrainableFixedBytes + count, config_.io_timeout_ms));
         done += count;
     }
     return Status::success();
+}
+
+auto Coordinator::read_trainable(std::size_t offset, ByteSpan destination) noexcept -> Status
+{
+    EDGEIST_RETURN_IF_ERROR(require_ready());
+    const std::size_t bytes = destination.size();
+    if (bytes != 0U && destination.data() == nullptr) {
+        return make_status(ErrorCode::NullPointer, "destination of read_trainable is null");
+    }
+    if (offset > complete_trainable_bytes_ || bytes > complete_trainable_bytes_ - offset) {
+        return make_status(ErrorCode::OutOfBounds, "weight range outside the complete trainable image");
+    }
+    if (bytes == 0U) {
+        return Status::success();
+    }
+    if (!windows_known_) {
+        return make_status(ErrorCode::InvalidArgument,
+            "the trainable image is not stored in the order of the layers: the nodes have no windows to read from (use sync_weights())");
+    }
+    // The node whose window holds the range trains these bytes; the windows of the table lie one
+    // behind the other (trainable_window()).
+    for (NodeIndex node = 0; node < count_; ++node) {
+        const auto first = window_offsets_[node];
+        if (offset < first || offset - first >= window_bytes_[node]) {
+            continue;
+        }
+        if (bytes > window_bytes_[node] - (offset - first)) {
+            return make_status(ErrorCode::InvalidArgument, "the range of read_trainable crosses the windows of two nodes");
+        }
+        if (node == self_) {
+            const auto source = image_range(offset, bytes);
+            if (source.data() == nullptr) {
+                return make_status(ErrorCode::OutOfBounds, "weight range outside the trainable image of this node");
+            }
+            std::memcpy(destination.data(), source.data(), bytes);
+            return Status::success();
+        }
+        const auto status = pull_range(node, offset, destination);
+        return status.ok() ? status : fail(status);
+    }
+    return make_status(ErrorCode::InvalidArgument, "the range of read_trainable lies in no window of the partition table");
 }
 
 auto Coordinator::start_session() noexcept -> Status
@@ -347,10 +441,11 @@ auto Coordinator::start_session() noexcept -> Status
         put_u32(p + 4, config_hash_);
         put_u32(p + 8, static_cast<std::uint32_t>(ranges_[worker].first));
         put_u32(p + 12, static_cast<std::uint32_t>(ranges_[worker].last));
-        put_u32(p + 16, static_cast<std::uint32_t>(count_) | ((training_session_ ? kSessionFlagTraining : 0U) << 8U));
+        const std::uint32_t flags = (training_session_ ? kSessionFlagTraining : 0U) | (config_.sync_full_image ? kSessionFlagCompleteImages : 0U);
+        put_u32(p + 16, static_cast<std::uint32_t>(count_) | (flags << 8U));
         EDGEIST_RETURN_IF_ERROR(send(worker, MessageType::StartSession, sequence_, kStartSessionBytes));
         FrameHeader reply;
-        EDGEIST_RETURN_IF_ERROR(expect(worker, MessageType::SessionAck, sequence_, config_.io_timeout_ms, reply));
+        EDGEIST_RETURN_IF_ERROR(expect(worker, MessageType::SessionAck, sequence_, config_.session_timeout_ms, reply));
         if (reply.payload_bytes != kSessionAckBytes) {
             return make_status(ErrorCode::ProtocolError, "malformed SessionAck");
         }
@@ -418,12 +513,13 @@ auto Coordinator::reconcile_generations() noexcept -> Status
     if (!config_.sync_full_image) {
         return make_status(ErrorCode::ProtocolError, "nodes are at different checkpoint generations and full-image sync is disabled");
     }
+    // sync_full_image: every node holds the complete trainable image (Node::init, StartSession).
     if (source != 0U) {
-        EDGEIST_RETURN_IF_ERROR(pull_range(source, 0U, image_.size()));
+        EDGEIST_RETURN_IF_ERROR(pull_into_image(source, image_offset_, image_.size()));
     }
     for (NodeIndex worker = 1; worker < count_; ++worker) {
         if (worker != source) {
-            EDGEIST_RETURN_IF_ERROR(push_range(worker, 0U, image_.size()));
+            EDGEIST_RETURN_IF_ERROR(push_range(worker, image_offset_, image_.size()));
         }
     }
     return two_phase_commit(highest + 1U);
@@ -495,13 +591,15 @@ auto Coordinator::train_sample(ConstSpan<float> input, ConstSpan<float> expected
     if (!status.ok()) {
         return fail(status);
     }
-    if (reply.payload_bytes != kBackwardFixedBytes + kFloatBytes * out_elements || get_u32(p + 8) != out_elements) {
+    // The node behind sends the gradient only if this partition has a backward pass.
+    const auto gradient_elements = runtime_->needs_output_gradient() ? out_elements : 0U;
+    if (reply.payload_bytes != kBackwardFixedBytes + kFloatBytes * gradient_elements || get_u32(p + 8) != gradient_elements) {
         return fail(make_status(ErrorCode::ProtocolError, "Backward does not carry the gradient of this partition's output"));
     }
     const float loss = get_f32(p);
     runtime_->set_dropout_rng_state(get_u32(p + 4));
-    get_f32_array(p + kBackwardFixedBytes, out_);
-    status = runtime_->backward_partition(as_const(out_), Span<float>());
+    get_f32_array(p + kBackwardFixedBytes, out_.subspan(0U, gradient_elements));
+    status = runtime_->backward_partition(as_const(out_).subspan(0U, gradient_elements), Span<float>());
     if (!status.ok()) {
         return fail(status);
     }
@@ -522,10 +620,32 @@ auto Coordinator::apply_updates(std::uint32_t accumulated_samples) noexcept -> S
     if (accumulated_samples == 0U) {
         return make_status(ErrorCode::InvalidArgument, "cannot apply updates for zero samples");
     }
+    // Gradient clipping: the norm is taken over the gradients of all nodes. The sum of the
+    // squares travels from node to node in the order of the layers, so that it is formed in
+    // the order in which a single device forms it.
+    float clip_factor = 1.0F;
+    const float clip_norm = runtime_->training_config().gradient_clip_norm;
+    if (clip_norm > 0.0F) {
+        float square_sum = 0.0F;
+        auto norm_status = runtime_->gradient_square_sum(accumulated_samples, square_sum);
+        for (NodeIndex worker = 1; worker < count_ && norm_status.ok(); ++worker) {
+            put_u32(payload(), accumulated_samples);
+            put_f32(payload() + 4, square_sum);
+            norm_status = request_ack(worker, MessageType::GradientNorm, kGradientNormBytes, config_.io_timeout_ms);
+            if (norm_status.ok()) {
+                square_sum = get_f32(payload() + 4); // the value of the Ack
+            }
+        }
+        if (!norm_status.ok()) {
+            return fail(norm_status); // no node has applied anything yet
+        }
+        clip_factor = ModelRuntime::gradient_clip_factor(clip_norm, square_sum);
+    }
     put_u32(payload(), accumulated_samples);
+    put_f32(payload() + 4, clip_factor);
     auto status = broadcast_and_collect(MessageType::Update, kUpdateBytes, config_.io_timeout_ms);
     if (status.ok()) {
-        status = runtime_->apply_updates(accumulated_samples);
+        status = runtime_->apply_clipped_updates(accumulated_samples, clip_factor);
     }
     if (!status.ok()) {
         // Some nodes may have applied the step and others not: only a rollback is safe now.
@@ -566,15 +686,33 @@ auto Coordinator::inference(ConstSpan<float> input, Span<float> output) noexcept
     return Status::success();
 }
 
+auto Coordinator::reset_state() noexcept -> Status
+{
+    if (!initialized_) {
+        return make_status(ErrorCode::NotInitialized, "coordinator not initialized");
+    }
+    if (!session_active_) {
+        return make_status(ErrorCode::NotInitialized, "no session: call start_session() first");
+    }
+    // Every node that answers is reset, and so is this one; the first failure is reported.
+    const auto remote = broadcast_and_collect(MessageType::ResetState, 0U, config_.io_timeout_ms);
+    const auto local = runtime_->reset_state();
+    return remote.ok() ? local : remote;
+}
+
 auto Coordinator::sync_weights() noexcept -> Status
 {
     EDGEIST_RETURN_IF_ERROR(require_ready());
+    if (partial_image_) {
+        return make_status(ErrorCode::InvalidArgument,
+            "this node holds a partition image: it has no room for the parameters of the other nodes (read them with read_trainable())");
+    }
     const auto& info = runtime_->model_view().info();
     for (NodeIndex worker = 1; worker < count_; ++worker) {
         std::size_t cursor = 0;
         ParameterBlock block;
         while (next_parameter_block(info, ranges_[worker], cursor, block)) {
-            EDGEIST_RETURN_IF_ERROR(pull_range(worker, block.offset, block.bytes));
+            EDGEIST_RETURN_IF_ERROR(pull_into_image(worker, block.offset, block.bytes));
         }
     }
     if (!config_.sync_full_image) {
@@ -633,7 +771,10 @@ auto Coordinator::commit() noexcept -> Status
     if (checkpoints_ == nullptr) {
         return make_status(ErrorCode::DisabledFeature, "coordinator has no checkpoint manager");
     }
-    EDGEIST_RETURN_IF_ERROR(sync_weights());
+    if (!partial_image_) {
+        // The coordinator's checkpoint holds the complete trained model.
+        EDGEIST_RETURN_IF_ERROR(sync_weights());
+    }
     std::uint32_t sequence = std::max(checkpoints_->next_sequence(), generation_ + 1U);
     for (NodeIndex worker = 1; worker < count_; ++worker) {
         sequence = std::max(sequence, worker_latest_[worker] + 1U);
@@ -771,6 +912,10 @@ auto Worker::dispatch(NodeIndex peer, const FrameHeader& header) noexcept -> Sta
         return on_begin_batch(header);
     case MessageType::Update:
         return on_update(header);
+    case MessageType::ResetState:
+        return on_reset_state(header);
+    case MessageType::GradientNorm:
+        return on_gradient_norm(header);
     case MessageType::ReadTrainable:
         return on_read_trainable(header);
     case MessageType::WriteTrainable:
@@ -801,8 +946,13 @@ auto Worker::on_start_session(const FrameHeader& header) noexcept -> Status
     const auto* p = payload();
     const auto packed = get_u32(p + 16);
     const bool training = ((packed >> 8U) & kSessionFlagTraining) != 0U;
+    const bool complete_images = ((packed >> 8U) & kSessionFlagCompleteImages) != 0U;
     if (get_u32(p) != fingerprint_) {
         return make_status(ErrorCode::InvalidModel, "this node holds a different model than the coordinator");
+    }
+    if (complete_images && partial_image_) {
+        return make_status(ErrorCode::InvalidArgument,
+            "this node holds a partition image, and the coordinator synchronises complete images (NodeConfig::sync_full_image)");
     }
     if (get_u32(p + 4) != config_hash_) {
         return make_status(ErrorCode::InvalidArgument, "training configuration differs from the coordinator's");
@@ -848,9 +998,13 @@ auto Worker::on_train(const FrameHeader& header) noexcept -> Status
 
     float loss = 0.0F;
     std::uint32_t rng_state = runtime_->dropout_rng_state();
+    // The gradient at this partition's input is computed and sent back only if a layer in
+    // front of this partition is trained (ModelRuntime::input_gradient_is_needed).
+    const auto returned_elements = runtime_->input_gradient_is_needed() ? in_elements : 0U;
+    const Span<float> returned = returned_elements != 0U ? in_ : Span<float>();
     if (ranges_[self_].owns_last_layer) {
         // Loss and gradient exist only here, on the node with the last layer.
-        EDGEIST_RETURN_IF_ERROR(runtime_->loss_backward_partition(as_const(target_), in_, &loss));
+        EDGEIST_RETURN_IF_ERROR(runtime_->loss_backward_partition(as_const(target_), returned, &loss));
     } else {
         const auto next = static_cast<NodeIndex>(self_ + 1U);
         put_u32(p, rng_state);
@@ -861,19 +1015,20 @@ auto Worker::on_train(const FrameHeader& header) noexcept -> Status
         EDGEIST_RETURN_IF_ERROR(send(next, MessageType::Train, header.sequence, kTrainFixedBytes + kFloatBytes * (out_elements + model_output_elements_)));
         FrameHeader reply;
         EDGEIST_RETURN_IF_ERROR(expect(next, MessageType::Backward, header.sequence, chain_timeout(), reply));
-        if (reply.payload_bytes != kBackwardFixedBytes + kFloatBytes * out_elements || get_u32(p + 8) != out_elements) {
+        const auto gradient_elements = runtime_->needs_output_gradient() ? out_elements : 0U;
+        if (reply.payload_bytes != kBackwardFixedBytes + kFloatBytes * gradient_elements || get_u32(p + 8) != gradient_elements) {
             return make_status(ErrorCode::ProtocolError, "Backward does not carry the gradient of this partition's output");
         }
         loss = get_f32(p);
         rng_state = get_u32(p + 4);
-        get_f32_array(p + kBackwardFixedBytes, out_);
-        EDGEIST_RETURN_IF_ERROR(runtime_->backward_partition(as_const(out_), in_));
+        get_f32_array(p + kBackwardFixedBytes, out_.subspan(0U, gradient_elements));
+        EDGEIST_RETURN_IF_ERROR(runtime_->backward_partition(as_const(out_).subspan(0U, gradient_elements), returned));
     }
     put_f32(p, loss);
     put_u32(p + 4, rng_state);
-    put_u32(p + 8, static_cast<std::uint32_t>(in_elements));
-    put_f32_array(p + kBackwardFixedBytes, as_const(in_));
-    return send(static_cast<NodeIndex>(self_ - 1U), MessageType::Backward, header.sequence, kBackwardFixedBytes + kFloatBytes * in_elements);
+    put_u32(p + 8, static_cast<std::uint32_t>(returned_elements));
+    put_f32_array(p + kBackwardFixedBytes, as_const(in_).subspan(0U, returned_elements));
+    return send(static_cast<NodeIndex>(self_ - 1U), MessageType::Backward, header.sequence, kBackwardFixedBytes + kFloatBytes * returned_elements);
 #endif
 }
 
@@ -922,8 +1077,36 @@ auto Worker::on_update(const FrameHeader& header) noexcept -> Status
         return make_status(ErrorCode::ProtocolError, "malformed Update");
     }
     const auto samples = get_u32(payload());
-    EDGEIST_RETURN_IF_ERROR(runtime_->apply_updates(samples));
+    // The coordinator has computed the clip factor from the gradients of all nodes (1: no clipping).
+    EDGEIST_RETURN_IF_ERROR(runtime_->apply_clipped_updates(samples, get_f32(payload() + 4)));
     return send_ack(0U, MessageType::Update, header.sequence, samples);
+#endif
+}
+
+auto Worker::on_reset_state(const FrameHeader& header) noexcept -> Status
+{
+    if (header.payload_bytes != 0U) {
+        return make_status(ErrorCode::ProtocolError, "malformed ResetState");
+    }
+    EDGEIST_RETURN_IF_ERROR(runtime_->reset_state());
+    return send_ack(0U, MessageType::ResetState, header.sequence, 0U);
+}
+
+auto Worker::on_gradient_norm(const FrameHeader& header) noexcept -> Status
+{
+#if !EDGEIST_ENABLE_TRAINING
+    (void)header;
+    return make_status(ErrorCode::DisabledFeature, "training was disabled at compile time");
+#else
+    if (header.payload_bytes != kGradientNormBytes) {
+        return make_status(ErrorCode::ProtocolError, "malformed GradientNorm");
+    }
+    // Continue the sum with the gradients of this node's layers and hand it back, bit for bit.
+    float square_sum = get_f32(payload() + 4);
+    EDGEIST_RETURN_IF_ERROR(runtime_->gradient_square_sum(get_u32(payload()), square_sum));
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &square_sum, sizeof(bits));
+    return send_ack(0U, MessageType::GradientNorm, header.sequence, bits);
 #endif
 }
 
@@ -932,12 +1115,16 @@ auto Worker::on_read_trainable(const FrameHeader& header) noexcept -> Status
     if (header.payload_bytes != kTrainableFixedBytes) {
         return make_status(ErrorCode::ProtocolError, "malformed ReadTrainable");
     }
+    // Offsets in the complete trainable image; this node answers for the bytes its image holds.
     const std::size_t offset = get_u32(payload());
     const std::size_t bytes = get_u32(payload() + 4);
-    if (bytes > chunk_bytes_ || offset > image_.size() || bytes > image_.size() - offset) {
-        return make_status(ErrorCode::OutOfBounds, "requested weight range is outside the trainable image or larger than a chunk");
+    const auto source = image_range(offset, bytes);
+    if (bytes > chunk_bytes_ || (bytes != 0U && source.data() == nullptr)) {
+        return make_status(ErrorCode::OutOfBounds, "requested weight range is outside the trainable image of this node or larger than a chunk");
     }
-    std::memcpy(payload() + kTrainableFixedBytes, image_.data() + offset, bytes);
+    if (bytes != 0U) {
+        std::memcpy(payload() + kTrainableFixedBytes, source.data(), bytes);
+    }
     return send(0U, MessageType::TrainableData, header.sequence, kTrainableFixedBytes + bytes);
 }
 
@@ -951,10 +1138,13 @@ auto Worker::on_write_trainable(const FrameHeader& header) noexcept -> Status
     if (header.payload_bytes != kTrainableFixedBytes + bytes) {
         return make_status(ErrorCode::ProtocolError, "WriteTrainable length does not match its payload");
     }
-    if (offset > image_.size() || bytes > image_.size() - offset) {
-        return make_status(ErrorCode::OutOfBounds, "weight range is outside the trainable image");
+    const auto target = image_range(offset, bytes);
+    if (bytes != 0U && target.data() == nullptr) {
+        return make_status(ErrorCode::OutOfBounds, "weight range is outside the trainable image of this node");
     }
-    std::memcpy(image_.data() + offset, payload() + kTrainableFixedBytes, bytes);
+    if (bytes != 0U) {
+        std::memcpy(target.data(), payload() + kTrainableFixedBytes, bytes);
+    }
     return send_ack(0U, MessageType::WriteTrainable, header.sequence, static_cast<std::uint32_t>(bytes));
 }
 

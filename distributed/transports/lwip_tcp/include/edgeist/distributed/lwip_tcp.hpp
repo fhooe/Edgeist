@@ -37,6 +37,14 @@ struct LwipTcpOptions {
     std::uint32_t send_timeout_ms { 5000 };
     // Pause between connection attempts to a peer that is not listening yet.
     std::uint32_t retry_interval_ms { 250 };
+    // TCP keepalive on every stream (needs LWIP_TCP_KEEPALIVE): a stream that has been silent
+    // for keepalive_idle_ms is probed every keepalive_interval_ms, and declared lost after
+    // keepalive_count unanswered probes. A peer that was reset answers the first probe with RST.
+    // Without it, a node that only waits (a worker between sessions) never notices that its
+    // peer restarted, and the cluster cannot form again (found on boards). 0 turns it off.
+    std::uint32_t keepalive_idle_ms { 5000 };
+    std::uint32_t keepalive_interval_ms { 2000 };
+    std::uint32_t keepalive_count { 4 };
 };
 
 class LwipTcpTransport final : public Transport {

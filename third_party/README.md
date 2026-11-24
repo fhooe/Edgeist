@@ -12,8 +12,8 @@ and is excluded from the project's formatting and lint configuration
 
 `lwip/` contains `src/`, `COPYING`, `README` and `CHANGELOG` of the release.
 `cmake/EdgeistLwip.cmake` builds the part used without an operating system
-(core, IPv4, Ethernet). Users: the NUCLEO-H563ZI firmware
-(`examples/stm32-h563zi`) and the host test of the `lwip_tcp` transport
+(core, IPv4, Ethernet). Users: the board firmware with network
+(`boards/common/network/lwip`) and the host test of the `lwip_tcp` transport
 (`tests/test_lwip_tcp.cpp`).
 
 `wiznet_iolibrary/` holds only the six files needed for a W5500 on SPI. The
@@ -24,6 +24,6 @@ board glue of the old firmware (`w5500_spi.c`, HAL calls) is replaced by the
 program that also uses the operating system's sockets, and nothing in this
 repository does. It is compiled in every build so that it keeps building.
 
-The ST HAL, CMSIS and board support files of the NUCLEO-H563ZI stay in the
-board project (`examples/stm32-h563zi/Drivers`), where STM32CubeMX expects and
-regenerates them.
+The vendor HAL, CMSIS and board support files of each board stay in that board's
+directory (`boards/<name>/drivers`); the LAN8742 PHY driver used by both ST boards is in
+`boards/common/drivers/lan8742`.

@@ -19,15 +19,21 @@ if(EDGEIST_HOST_BUILD)
     target_include_directories(edgeist_transport_host_loopback PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/transports/host_loopback/include)
     target_link_libraries(edgeist_transport_host_loopback PUBLIC edgeist::distributed Threads::Threads)
     edgeist_apply_common_options(edgeist_transport_host_loopback)
+endif()
 
-    if(UNIX)
-        # One process per node over BSD sockets.
-        add_library(edgeist_transport_posix_tcp STATIC transports/posix_tcp/posix_tcp.cpp)
-        add_library(edgeist::transport_posix_tcp ALIAS edgeist_transport_posix_tcp)
-        target_include_directories(edgeist_transport_posix_tcp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/transports/posix_tcp/include)
-        target_link_libraries(edgeist_transport_posix_tcp PUBLIC edgeist::distributed)
-        edgeist_apply_common_options(edgeist_transport_posix_tcp)
-    endif()
+# posix_tcp (BSD sockets): one process per node on Linux and macOS, and the transport of the
+# ESP-IDF firmware, whose lwIP has the same socket API.
+#   edgeist_add_posix_tcp_transport(<target> [<library that provides the sockets> ...])
+set(EDGEIST_POSIX_TCP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/transports/posix_tcp CACHE INTERNAL "")
+function(edgeist_add_posix_tcp_transport target)
+    add_library(${target} STATIC ${EDGEIST_POSIX_TCP_DIR}/posix_tcp.cpp)
+    target_include_directories(${target} PUBLIC ${EDGEIST_POSIX_TCP_DIR}/include)
+    target_link_libraries(${target} PUBLIC edgeist::distributed PRIVATE ${ARGN})
+    edgeist_apply_common_options(${target})
+endfunction()
+if(EDGEIST_HOST_BUILD AND UNIX)
+    edgeist_add_posix_tcp_transport(edgeist_transport_posix_tcp)
+    add_library(edgeist::transport_posix_tcp ALIAS edgeist_transport_posix_tcp)
 endif()
 
 # lwip_tcp (bare metal, lwIP raw API) is compiled against the lwIP configuration of the
@@ -46,8 +52,10 @@ endfunction()
 # Nothing in this repository links the library into a program: it is compiled in every
 # build (host and firmware) so that it cannot rot, and is used by boards with a W5500.
 # The WIZnet library defines C functions named socket(), connect(), close(), ...; do not
-# link it into a host program that also uses the operating system's sockets.
-if(CMAKE_C_COMPILER_LOADED AND NOT MSVC)
+# link it into a host program that also uses the operating system's sockets. The ESP-IDF
+# firmware leaves it out (EDGEIST_BUILD_W5500_TRANSPORT OFF): its lwIP has these names too.
+option(EDGEIST_BUILD_W5500_TRANSPORT "Compile the w5500 transport and the WIZnet ioLibrary (not linked into anything)" ON)
+if(CMAKE_C_COMPILER_LOADED AND NOT MSVC AND EDGEIST_BUILD_W5500_TRANSPORT)
     set(_wiznet ${PROJECT_SOURCE_DIR}/third_party/wiznet_iolibrary/Ethernet)
     add_library(edgeist_wiznet_iolibrary STATIC
         ${_wiznet}/src/socket.c

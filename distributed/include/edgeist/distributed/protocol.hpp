@@ -9,7 +9,7 @@
 //
 //   offset size field
 //   0      4    magic            0x50444745 ("EGDP")
-//   4      1    protocol version 1
+//   4      1    protocol version 2
 //   5      1    message type     MessageType
 //   6      1    sender           node index
 //   7      1    flags            0
@@ -28,7 +28,9 @@
 namespace edgeist::distributed {
 
 inline constexpr std::uint32_t kFrameMagic = 0x50444745U;
-inline constexpr std::uint8_t kProtocolVersion = 1;
+// Version 2 (recurrent layers): ResetState and GradientNorm are new, Update carries the clip
+// factor, and Backward carries no gradient when nothing in front of the sender is trained.
+inline constexpr std::uint8_t kProtocolVersion = 2;
 inline constexpr std::size_t kFrameHeaderBytes = 20;
 
 enum class MessageType : std::uint8_t {
@@ -39,13 +41,16 @@ enum class MessageType : std::uint8_t {
 
     // Data path along the chain 0 -> 1 -> ... -> N-1 and back (legacy Train / Backward)
     Train = 0x10, // activations + expected output
-    Backward = 0x11, // loss + gradient at the sender's input
+    Backward = 0x11, // loss + gradient at the sender's input (no gradient when no layer in front of the sender is trained)
     Inference = 0x12, // activations
     InferenceResult = 0x13, // model output, relayed back to node 0
 
     // Batch control (legacy initGradients / Update(batchsize))
     BeginBatch = 0x20,
-    Update = 0x21,
+    Update = 0x21, // accumulated samples + gradient clip factor
+    // Recurrent layers and gradient clipping (doc/recurrent_layers.md)
+    ResetState = 0x22, // coordinator -> worker: set the state of the recurrent layers to zero; answered with Ack
+    GradientNorm = 0x23, // coordinator -> worker: continue the sum of squared gradients; the Ack value carries the sum
 
     // Generic replies
     Ack = 0x30,
@@ -70,7 +75,8 @@ inline constexpr std::size_t kSessionAckBytes = 8;
 inline constexpr std::size_t kTrainFixedBytes = 12; // rng state, activation count, target count
 inline constexpr std::size_t kBackwardFixedBytes = 12; // loss, rng state, gradient count
 inline constexpr std::size_t kInferenceFixedBytes = 4; // value count
-inline constexpr std::size_t kUpdateBytes = 4;
+inline constexpr std::size_t kUpdateBytes = 8; // accumulated samples, clip factor (f32)
+inline constexpr std::size_t kGradientNormBytes = 8; // accumulated samples, sum of squares so far (f32)
 inline constexpr std::size_t kAckBytes = 8; // acknowledged type, value
 inline constexpr std::size_t kErrorBytes = 8; // error code, origin node, failed type
 inline constexpr std::size_t kTrainableFixedBytes = 8; // offset, length
@@ -78,6 +84,9 @@ inline constexpr std::size_t kSequenceBytes = 4; // Prepare / Commit
 inline constexpr std::size_t kAbortBytes = 4; // flags
 
 inline constexpr std::uint32_t kSessionFlagTraining = 1U << 0U;
+// The coordinator synchronises complete trainable images (NodeConfig::sync_full_image); a
+// worker with a partition image refuses such a session. Older nodes ignore the bit.
+inline constexpr std::uint32_t kSessionFlagCompleteImages = 1U << 1U;
 inline constexpr std::uint32_t kAbortFlagRollback = 1U << 0U; // reload weights from the last committed checkpoint
 
 struct FrameHeader {

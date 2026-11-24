@@ -9,11 +9,16 @@
 // input, the training loop and every control decision. All other nodes are
 // workers that answer requests.
 //
-// Every node holds the complete NMCF image and a complete trainable image in
-// SRAM but trains only the parameters of its own layers. Before a checkpoint
-// is committed the coordinator collects each partition's parameters and (by
-// default) distributes the complete image, so every node persists the same
-// model. The commit itself is a two-phase commit over
+// A node holds either the complete NMCF image and the complete trainable image, or
+// the *partition image* of its own layers (doc/file_format.md, section 3.3): the
+// headers of all layers, the parameter blocks of its own layers, and as trainable
+// image its window of the complete one. Every node trains only the parameters of
+// its own layers; a cluster may mix both kinds of image. With complete images the
+// coordinator collects each partition's parameters before a checkpoint is committed
+// and (by default) distributes the complete image, so every node persists the same
+// model. With partition images every node persists the parameters it holds, and
+// the coordinator reads the parameters of the others where they are
+// (Coordinator::read_trainable). The commit itself is a two-phase commit over
 // CheckpointManager::prepare()/finalize().
 //
 // Nothing here allocates after init(): the frame buffer and the float work
@@ -40,13 +45,20 @@ struct NodeConfig {
     std::uint32_t io_timeout_ms { 2000 };
     // Time to wait for answers that involve flash (Prepare, Commit, rollback).
     std::uint32_t flash_timeout_ms { 30000 };
+    // Time start_session() waits for each worker's SessionAck. A worker answers only once its
+    // streams to all other nodes are up; after a node restarted, the workers finish connecting
+    // among themselves a few seconds after the coordinator's own streams are up.
+    std::uint32_t session_timeout_ms { 30000 };
     // true: before a commit every node receives the complete trainable image, so each
     // board stores the whole model (legacy UpdateFlash behaviour) and any node can repair
-    // another one. false: workers only persist the parameters they trained.
+    // another one. Needs complete images on every node: Node::init refuses it for a node
+    // with a partition image, and such a worker refuses a session that asks for it.
+    // false: workers only persist the parameters they trained.
     bool sync_full_image { true };
 };
 
-// Contiguous, complete and inside the model? InvalidArgument otherwise.
+// Contiguous, complete and inside the model? InvalidArgument otherwise. Works with the
+// description of a complete image and of a partition image alike (describe_partition).
 [[nodiscard]] auto validate_partition_table(const ModelInfo& info, ConstSpan<PartitionConfig> partitions) noexcept -> Status;
 
 struct NodeStats {
@@ -61,14 +73,18 @@ struct NodeStats {
 class Node {
 public:
     // `runtime` must already be initialised with partitions[transport.self()], and
-    // `trainable_image` must be the SRAM image its storage backend uses. `arena` may be
-    // the runtime's arena (call this after ModelRuntime::init, which resets it).
-    // `checkpoints` is optional; without it Prepare/Commit/rollback report DisabledFeature.
+    // `trainable_image` must be the SRAM image its storage backend uses: the complete
+    // trainable image, or, with a partition image, the window of the node's partition
+    // (possibly empty). `arena` may be the runtime's arena (call this after
+    // ModelRuntime::init, which resets it). `checkpoints` is optional; without it
+    // Prepare/Commit/rollback report DisabledFeature.
     [[nodiscard]] auto init(Transport& transport, ModelRuntime& runtime, ByteSpan trainable_image, const NodeConfig& config,
         ScratchArena& arena, CheckpointManager* checkpoints = nullptr) noexcept -> Status;
 
     [[nodiscard]] auto stats() const noexcept -> const NodeStats& { return stats_; }
     [[nodiscard]] auto session_active() const noexcept -> bool { return session_active_; }
+    // True when this node holds a partition image: the parameters of its own layers only.
+    [[nodiscard]] auto holds_partition_image() const noexcept -> bool { return partial_image_; }
     // Bytes init() takes from the arena for a node with this partition table.
     [[nodiscard]] static auto arena_bytes(const ModelInfo& info, ConstSpan<PartitionConfig> partitions, NodeIndex self,
         std::size_t& bytes) noexcept -> Status;
@@ -87,6 +103,10 @@ protected:
     auto send_error(NodeIndex peer, std::uint32_t sequence, Status status, MessageType failed) noexcept -> void;
     [[nodiscard]] auto reload_from_checkpoint() noexcept -> Status;
     [[nodiscard]] auto chain_timeout() const noexcept -> std::uint32_t;
+    // The bytes [offset, offset + bytes) of the complete trainable image in this node's image
+    // (empty span when the image does not hold them). Offsets on the wire and in the layer
+    // headers are offsets in the complete trainable image.
+    [[nodiscard]] auto image_range(std::size_t offset, std::size_t bytes) const noexcept -> ByteSpan;
 
     Transport* transport_ { nullptr };
     ModelRuntime* runtime_ { nullptr };
@@ -98,6 +118,12 @@ protected:
     Span<float> out_ {};
     Span<float> target_ {};
     std::array<PartitionRange, kMaxNodes> ranges_ {};
+    // Window of every node's partition in the complete trainable image (trainable_window()):
+    // the bytes that node trains.
+    std::array<std::size_t, kMaxNodes> window_offsets_ {};
+    std::array<std::size_t, kMaxNodes> window_bytes_ {};
+    std::size_t image_offset_ { 0 }; // where image_ lies in the complete trainable image
+    std::size_t complete_trainable_bytes_ { 0 };
     std::size_t model_output_elements_ { 0 };
     std::size_t chunk_bytes_ { 0 };
     std::uint32_t fingerprint_ { 0 };
@@ -107,6 +133,8 @@ protected:
     NodeStats stats_ {};
     NodeIndex relay_origin_ { kNoNode }; // origin of a downstream error that is being passed on
     bool session_active_ { false };
+    bool partial_image_ { false };
+    bool windows_known_ { false }; // window_offsets_ and window_bytes_ hold the windows of the table
     bool initialized_ { false };
 };
 
@@ -125,12 +153,29 @@ public:
     [[nodiscard]] auto train_sample(ConstSpan<float> input, ConstSpan<float> expected_output, float* loss_out = nullptr) noexcept -> Status;
     [[nodiscard]] auto apply_updates(std::uint32_t accumulated_samples) noexcept -> Status;
     [[nodiscard]] auto inference(ConstSpan<float> input, Span<float> output) noexcept -> Status;
+    // ModelRuntime::reset_state() on every node: the hidden and cell state of all recurrent
+    // layers of the model becomes zero. The state itself never leaves the node that owns the
+    // layer. Needs a session; works for inference and training sessions and in every state mode.
+    [[nodiscard]] auto reset_state() noexcept -> Status;
 
     // Collects the parameters each worker trained into this node's trainable image and,
-    // with NodeConfig::sync_full_image, gives every worker the complete image.
+    // with NodeConfig::sync_full_image, gives every worker the complete image. Needs the
+    // complete trainable image on this node: InvalidArgument when it holds a partition
+    // image (read_trainable() reads the parameters of the others instead).
     [[nodiscard]] auto sync_weights() noexcept -> Status;
-    // sync_weights() followed by a two-phase commit: all nodes switch to the new
-    // checkpoint generation or none does.
+    // Copies the bytes [offset, offset + destination.size()) of the complete trainable image
+    // from the node that trains them: from this node's image, or from the worker whose
+    // partition's window holds them (ReadTrainable, chunk by chunk). The range must lie in
+    // the window of one node (trainable_window()); InvalidArgument otherwise. This is how a
+    // coordinator with a partition image reads the trained parameters of the other nodes,
+    // piece by piece and without a copy of the complete image. Needs a session.
+    [[nodiscard]] auto read_trainable(std::size_t offset, ByteSpan destination) noexcept -> Status;
+    // Bytes of the complete trainable image of the model.
+    [[nodiscard]] auto complete_trainable_bytes() const noexcept -> std::size_t { return complete_trainable_bytes_; }
+    // A two-phase commit: all nodes switch to the new checkpoint generation or none does.
+    // When this node holds the complete trainable image, sync_weights() runs first, so its
+    // checkpoint holds the complete trained model; otherwise every node commits the
+    // parameters it holds.
     [[nodiscard]] auto commit() noexcept -> Status;
     // Discards the current micro-batch on every node. With `rollback_weights` (forced
     // after a failed apply_updates) every node also reloads its last committed checkpoint.
@@ -144,7 +189,11 @@ private:
     [[nodiscard]] auto require_ready() const noexcept -> Status;
     [[nodiscard]] auto broadcast_and_collect(MessageType type, std::size_t payload_bytes, std::uint32_t timeout_ms) noexcept -> Status;
     [[nodiscard]] auto request_ack(NodeIndex worker, MessageType type, std::size_t payload_bytes, std::uint32_t timeout_ms) noexcept -> Status;
-    [[nodiscard]] auto pull_range(NodeIndex worker, std::size_t offset, std::size_t bytes) noexcept -> Status;
+    // ReadTrainable of the bytes [offset, offset + destination.size()) of the complete
+    // trainable image from `worker`, into `destination`.
+    [[nodiscard]] auto pull_range(NodeIndex worker, std::size_t offset, ByteSpan destination) noexcept -> Status;
+    // Pulls into / pushes from this node's own image.
+    [[nodiscard]] auto pull_into_image(NodeIndex worker, std::size_t offset, std::size_t bytes) noexcept -> Status;
     [[nodiscard]] auto push_range(NodeIndex worker, std::size_t offset, std::size_t bytes) noexcept -> Status;
     [[nodiscard]] auto reconcile_generations() noexcept -> Status;
     [[nodiscard]] auto two_phase_commit(std::uint32_t sequence) noexcept -> Status;
@@ -182,6 +231,8 @@ private:
     [[nodiscard]] auto on_inference(const FrameHeader& header) noexcept -> Status;
     [[nodiscard]] auto on_begin_batch(const FrameHeader& header) noexcept -> Status;
     [[nodiscard]] auto on_update(const FrameHeader& header) noexcept -> Status;
+    [[nodiscard]] auto on_reset_state(const FrameHeader& header) noexcept -> Status;
+    [[nodiscard]] auto on_gradient_norm(const FrameHeader& header) noexcept -> Status;
     [[nodiscard]] auto on_read_trainable(const FrameHeader& header) noexcept -> Status;
     [[nodiscard]] auto on_write_trainable(const FrameHeader& header) noexcept -> Status;
     [[nodiscard]] auto on_prepare(const FrameHeader& header) noexcept -> Status;

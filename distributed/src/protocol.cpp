@@ -1,9 +1,9 @@
 #include "edgeist/distributed/protocol.hpp"
 
 #include "edgeist/runtime/checkpoint.hpp"
+#include "edgeist/runtime/float_bits.hpp"
 
 #include <array>
-#include <bit>
 #include <cstring>
 
 namespace edgeist::distributed {
@@ -86,6 +86,10 @@ auto message_type_name(MessageType type) noexcept -> const char*
         return "BeginBatch";
     case MessageType::Update:
         return "Update";
+    case MessageType::ResetState:
+        return "ResetState";
+    case MessageType::GradientNorm:
+        return "GradientNorm";
     case MessageType::Ack:
         return "Ack";
     case MessageType::Error:
@@ -124,17 +128,17 @@ auto get_u32(const std::byte* p) noexcept -> std::uint32_t
 
 auto put_f32(std::byte* p, float value) noexcept -> void
 {
-    put_u32(p, std::bit_cast<std::uint32_t>(value));
+    put_u32(p, float_to_bits(value));
 }
 
 auto get_f32(const std::byte* p) noexcept -> float
 {
-    return std::bit_cast<float>(get_u32(p));
+    return bits_to_float(get_u32(p));
 }
 
 auto put_f32_array(std::byte* p, ConstSpan<float> values) noexcept -> void
 {
-    if constexpr (std::endian::native == std::endian::little) {
+    if constexpr (kLittleEndianTarget) {
         if (!values.empty()) {
             std::memcpy(p, values.data(), values.size() * sizeof(float));
         }
@@ -147,7 +151,7 @@ auto put_f32_array(std::byte* p, ConstSpan<float> values) noexcept -> void
 
 auto get_f32_array(const std::byte* p, Span<float> values) noexcept -> void
 {
-    if constexpr (std::endian::native == std::endian::little) {
+    if constexpr (kLittleEndianTarget) {
         if (!values.empty()) {
             std::memcpy(values.data(), p, values.size() * sizeof(float));
         }
@@ -224,13 +228,13 @@ auto recv_frame(Transport& transport, NodeIndex peer, ByteSpan buffer, std::uint
 
 auto training_config_hash(const TrainingConfig& config) noexcept -> std::uint32_t
 {
-    std::array<std::byte, 64> bytes {};
+    std::array<std::byte, 96> bytes {};
     std::size_t at = 0;
     auto add_u32 = [&](std::uint32_t value) {
         put_u32(bytes.data() + at, value);
         at += 4U;
     };
-    auto add_f32 = [&](float value) { add_u32(std::bit_cast<std::uint32_t>(value)); };
+    auto add_f32 = [&](float value) { add_u32(float_to_bits(value)); };
     add_u32(static_cast<std::uint32_t>(config.mode));
     add_u32(static_cast<std::uint32_t>(config.optimizer));
     add_u32(static_cast<std::uint32_t>(config.loss));
@@ -247,6 +251,9 @@ auto training_config_hash(const TrainingConfig& config) noexcept -> std::uint32_
     add_f32(config.quantization.weight_scale);
     add_f32(config.quantization.bias_scale);
     add_f32(config.quantization.gradient_scale);
+    add_u32(static_cast<std::uint32_t>(config.recurrent_state_mode));
+    add_u32(config.bptt_window);
+    add_f32(config.gradient_clip_norm);
     return crc32(ConstByteSpan(bytes.data(), at));
 }
 

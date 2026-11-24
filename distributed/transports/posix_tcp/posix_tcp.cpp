@@ -4,9 +4,13 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
-#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#if __has_include(<poll.h>)
+#include <poll.h>
+#else
+#include <sys/poll.h> // ESP-IDF
+#endif
 
 #include <cerrno>
 #include <climits>
@@ -64,7 +68,20 @@ namespace {
         }
     }
 
-    auto configure_stream(int fd) noexcept -> void
+    // Pause before the next connection attempt. (poll() with no sockets is no portable sleep:
+    // ESP-IDF builds poll() on select().)
+    auto sleep_ms(int milliseconds) noexcept -> void
+    {
+        (void)::usleep(static_cast<useconds_t>(milliseconds) * 1000U);
+    }
+
+    // Keepalive times of the stack are whole seconds.
+    [[nodiscard]] auto whole_seconds(std::uint32_t milliseconds) noexcept -> int
+    {
+        return static_cast<int>((milliseconds + 999U) / 1000U);
+    }
+
+    auto configure_stream(int fd, const PosixTcpOptions& options) noexcept -> void
     {
         const int flags = ::fcntl(fd, F_GETFL, 0);
         if (flags >= 0) {
@@ -76,6 +93,28 @@ namespace {
 #if defined(SO_NOSIGPIPE)
         (void)::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
+        if (options.keepalive_idle_ms == 0U) {
+            return;
+        }
+        // Keepalive (PosixTcpOptions): a stack that cannot set one of the times keeps its default.
+        (void)::setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
+        const int idle = whole_seconds(options.keepalive_idle_ms);
+        const int interval = whole_seconds(options.keepalive_interval_ms);
+        const int count = static_cast<int>(options.keepalive_count);
+#if defined(TCP_KEEPIDLE) // Linux, lwIP
+        (void)::setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
+#elif defined(TCP_KEEPALIVE) // macOS: the idle time, in seconds
+        (void)::setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE, &idle, sizeof(idle));
+#endif
+#if defined(TCP_KEEPINTVL)
+        (void)::setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
+#endif
+#if defined(TCP_KEEPCNT)
+        (void)::setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
+#endif
+        (void)idle;
+        (void)interval;
+        (void)count;
     }
 
     [[nodiscard]] auto to_sockaddr(const Endpoint& endpoint) noexcept -> sockaddr_in
@@ -108,6 +147,9 @@ auto PosixTcpTransport::init(const ClusterConfig& cluster, PosixTcpOptions optio
     EDGEIST_RETURN_IF_ERROR(validate_cluster(cluster));
     if (options.send_timeout_ms == 0U) {
         return make_status(ErrorCode::InvalidArgument, "send timeout must be non-zero");
+    }
+    if (options.keepalive_idle_ms != 0U && (options.keepalive_interval_ms == 0U || options.keepalive_count == 0U)) {
+        return make_status(ErrorCode::InvalidArgument, "keepalive needs an interval and a probe count");
     }
     for (std::size_t i = 0; i < cluster.peers.size(); ++i) {
         if (cluster.peers[i].endpoint.port == 0U) {
@@ -230,7 +272,7 @@ auto PosixTcpTransport::connect_to(NodeIndex peer, std::uint64_t deadline_ms, bo
         if (fd < 0) {
             return make_status(ErrorCode::TransportError, "cannot create a socket");
         }
-        configure_stream(fd);
+        configure_stream(fd, options_);
         bool up = ::connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0;
         if (!up && (errno == EINPROGRESS || errno == EINTR)) {
             short revents = 0;
@@ -270,7 +312,7 @@ auto PosixTcpTransport::connect_to(NodeIndex peer, std::uint64_t deadline_ms, bo
         if (remaining_ms(deadline_ms, forever) == 0) {
             return make_status(ErrorCode::Timeout, "a peer with a lower node index is not reachable");
         }
-        (void)::poll(nullptr, 0, kRetryDelayMs); // the peer is probably not listening yet
+        sleep_ms(kRetryDelayMs); // the peer is probably not listening yet
     }
 }
 
@@ -295,7 +337,7 @@ auto PosixTcpTransport::accept_peers(std::uint64_t deadline_ms, bool forever) no
         if (fd < 0) {
             continue; // the connection was reset before it was accepted
         }
-        configure_stream(fd);
+        configure_stream(fd, options_);
         std::array<std::byte, kHelloBytes> hello {};
         // A connection that does not introduce itself within a second is not one of ours.
         const auto hello_deadline = now_ms() + 1000U;
@@ -310,8 +352,15 @@ auto PosixTcpTransport::accept_peers(std::uint64_t deadline_ms, bool forever) no
         if (status.ok()) {
             status = decode_hello(hello.data(), count_, announced);
         }
-        if (status.ok() && (announced <= self_ || sockets_[announced] >= 0)) {
-            status = make_status(ErrorCode::ProtocolError, "unexpected node index in hello (duplicate, or a node that should listen instead)");
+        if (status.ok() && announced <= self_) {
+            status = make_status(ErrorCode::ProtocolError, "unexpected node index in hello (a node that should listen instead)");
+        }
+        if (status.ok() && sockets_[announced] >= 0) {
+            // The node introduces itself again although its stream is still up here: it restarted
+            // (a board that is reset sends no RST). The new stream replaces the old one, as in
+            // lwip_tcp; refusing it as a duplicate kept the node out of the cluster for good.
+            (void)::close(sockets_[announced]);
+            sockets_[announced] = -1;
         }
         if (status.ok()) {
             sockets_[announced] = fd;
