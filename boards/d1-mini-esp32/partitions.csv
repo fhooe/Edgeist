@@ -1,0 +1,9 @@
+# Flash layout of the D1 Mini ESP32 (4 MiB), the same as on the Wemos LOLIN32. The application with
+# model, weights and samples in its read-only data: 2.94 MiB. "edgeist" holds the checkpoint slots of
+# the Edgeist application (board_storage_region(); a data partition of a subtype ESP-IDF leaves to
+# applications): 1 MiB, two slots of 512 KiB.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000
+phy_init, data, phy,     0xf000,   0x1000
+factory,  app,  factory, 0x10000,  0x2F0000
+edgeist,  data, 0x40,    0x300000, 0x100000

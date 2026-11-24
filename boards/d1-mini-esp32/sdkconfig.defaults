@@ -1,0 +1,34 @@
+# D1 Mini ESP32: ESP-IDF settings on top of ESP-IDF's defaults.
+# The build writes the complete sdkconfig into its build directory.
+
+# Chip and flash: ESP32-WROOM-32 with 4 MiB flash (Zbit ZB25VQ32, ID 5e 4016), dual I/O at 80 MHz.
+# The chip is of revision v1.0; ESP-IDF's default minimum revision (v0.0) takes it, with the
+# workarounds of the early revisions.
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Both cores at 240 MHz; code optimized for speed (-O2, also for the Edgeist libraries).
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# 1 ms tick: edgeist_net_poll() yields for one tick in the wait loops of the application.
+CONFIG_FREERTOS_HZ=1000
+# The application computes on the second core for seconds without a pause (training): only the
+# idle task of the first core, where the WLAN driver, the network and the helper of the kernels
+# run, is watched. The helper waits between two kernels, so that idle task gets its turn.
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
+# app_main() starts NVS and the WLAN driver.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+
+# The application ends its lines with CR LF itself: no translation of LF on the console.
+CONFIG_LIBC_STDOUT_LINE_ENDING_LF=y
+
+# Sockets: echo (UDP, TCP listener, 2 clients), status, commands, announcement, status sender and
+# the cluster transport (one listener and one stream per peer).
+CONFIG_LWIP_MAX_SOCKETS=24
+# A TCP window and send buffer of 8 segments per stream: weight transfers of the cluster.
+CONFIG_LWIP_TCP_WND_DEFAULT=11680
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=11680
