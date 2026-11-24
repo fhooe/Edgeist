@@ -26,6 +26,19 @@ repository's history showed. Checked on that day:
 The documentation was brought up to date with the same review (`CHANGELOG.md`, "Documentation
 review").
 
+A second pass on the same day looked at structure, method and scope instead of single defects:
+how a layer, an application, a board and a tool are put together, which functions a user has to
+write himself, and how results are made visible. Its findings are the rows E5 to E8 and D5 to
+D9, sections 2.7 to 2.11 and section 3.4. They are worked out in German, as the task of a
+master's thesis with research questions, work packages and criteria, in
+[`de/edgeist_masterarbeit.pdf`](de/edgeist_masterarbeit.pdf). Checked in that pass with scripts
+(not kept): every path, every `EDGEIST_*` name, every preset and every C++ and Python identifier
+that the documentation names exists in the tree. Statements that had gone stale were corrected
+(`CHANGELOG.md`, "Second review"). On an export of the state that was then committed: the
+five host presets (99 tests each, 88 in `inference-only`, no warning), the three Python suites
+with PyTorch 2.15 (305, 111 and 58 tests), and the release firmware of the NUCLEO-H563ZI and
+of the PSOC Edge E84 AI Kit (no warning).
+
 ## 2. Open work
 
 Priority A: before the tree is shared. B: worth doing next. C: when the need arises.
@@ -106,6 +119,10 @@ Priority A: before the tree is shared. B: worth doing next. C: when the need ari
 | E2 (B) | A CI job with PyTorch | The PyTorch paths ran once, by hand, with one version (2.15). |
 | E3 (C) | Constructs the front ends refuse | Padding modes other than zeros, `ceil_mode`, a constant as the second operand of `add` and `mul`, tensor indexing (`nmcm_common/frontends/trace.py`). |
 | E4 (C) | PyTorch against a board | `train_compare` compares PyTorch with the numpy backend and the numpy backend with the board, not the two ends directly. |
+| E5 (B) | A front end for ONNX | The exporter reads PyTorch modules and torchvision's weight files. Behind the front ends it is framework neutral (`nmcm_common.ir`), so one more front end opens the models of Keras, TensorFlow and scikit-learn that are exported to ONNX. |
+| E6 (C) | Models that were quantised elsewhere | An int8 model gets its scales from the exporter's own calibration. A model from quantisation-aware training, or a TensorFlow Lite file, cannot be read. Their rescale is a fixed-point multiplier, the runtime's is float32 (U6): results would agree within one step, not bit for bit, and the comparison has to say so (G4). |
+| E7 (B) | One Python package, one command | The exporter is five packages, the lab tools are scripts that extend `sys.path`, and the UDP ports of the firmware's services are written into six of them. One package with entry points (`edgeist export`, `edgeist plan`, `edgeist lab ...`) and one module for the constants that the firmware and the tools share. |
+| E8 (C) | The memory planner at export time | `MemoryPlanner::estimate` answers "does it fit" in C++; the control dashboard builds a program around it (`plan_model.cpp`). Called from the exporter with a board description (T1), the answer comes before anything is built. |
 
 ### 2.4 Several devices
 
@@ -115,6 +132,11 @@ Priority A: before the tree is shared. B: worth doing next. C: when the need ari
 | D2 (B) | The W5500 transport on hardware | Compiled everywhere, never run ([`transports.md`](transports.md) has the manual test). The boards of the repository's first version used this chip (section 4.3). |
 | D3 (B) | Larger clusters on boards | Six boards ran together (2026-11-23); `lab_mixed.json` with all thirteen (eleven nodes at most) is only built. The Sipeed M0S Dock has not run in a cluster, nor with a static address. |
 | D4 (C) | Topology and repair | The nodes form a chain; there is no retransmission layer; with partition images no other node can repair a node that lost its checkpoints. |
+| D5 (B) | Activations on the wire in the type of the model | Activations, gradients and targets are float32 on the wire for every model ([`distributed_protocol.md`](distributed_protocol.md)). The activations of an int8 model take four bytes per element where one holds the value (fp16: two). Sent in the tensor's own encoding the bits stay the same and an inference frame shrinks to a quarter; over WLAN the transfer is the larger part of a sample's time. Gradients are float32 in the runtime and stay so. |
+| D6 (B) | More than one sample in flight | A sample passes the chain alone, so its time is the sum over all nodes and links, and more boards divide the memory of a model, not its time (`control_dashboard/timing.py`). Within a micro batch the weights do not change: its samples could follow each other through the chain, or travel in one frame. The price is memory (every node keeps what the backward pass needs for each sample in flight), and what a sample leaves for the next one (the dropout generator, kept recurrent state) limits the models. The result must stay the bits of one device. |
+| D7 (C) | A second way to distribute: the same model on every device | Edgeist splits one model by layers. The boards with sensors each see data of their own; averaging the weights of devices that train the same model (federated averaging) is the other established way. Much of it is there: the trainable image travels (`ReadTrainable`, `WriteTrainable`), a commit is a two-phase commit. New: rounds, the averaging in a fixed order so that it can be reproduced, a device that is away for a round. |
+| D8 (B) | Who may talk to a node | Frames carry a CRC and a session compares the settings of its nodes; nothing carries a key. Whoever reaches the ports can start a session, read and write the trainable image, teach a class (UDP 7012) or send status lines. That is right for a lab network and wrong for a WLAN in the field: at least a pre-shared key that authenticates every frame, better an encrypted transport (mbedTLS comes with ESP-IDF and with Bouffalo's SDK). Its cost in RAM, flash and time per frame has to be measured per board. |
+| D9 (C) | The division chosen by a tool | The division is given by hand (`EDGEIST_BOARD_SPLIT`) or even; the control dashboard has "Fit by time". A planner as a library function with tests: board descriptions in (RAM, flash, speed, link), the division with the least time per sample that fits every node out, checked against measured clusters. |
 
 ### 2.5 Boards
 
@@ -139,6 +161,82 @@ Priority A: before the tree is shared. B: worth doing next. C: when the need ari
 | T4 (B) | Runs on the boards without a person | `cluster_test.py`, the showcase and the control dashboard build, flash and compare; a nightly run on the lab PC (or a self-hosted runner, issue 14 of the repository) would report regressions on hardware. Needs the N657 without its jumper (2.5). |
 | T5 (C) | Measurements that are missing | int8 against fp32 per sample on a board; the reference models of [`memory_budget.md`](memory_budget.md) with trained weights; a provoked ECC error of the checkpoint flash. |
 | T6 (C) | Documentation | [`stm32h563zi.md`](stm32h563zi.md) is the reference of the firmware settings of every board and should be a page of that name; the German porting guide has no chapter for the Sipeed M0S Dock; the three German snapshots of 2026-11-18 have no sources and describe a state without hardware. |
+
+### 2.7 Structure of the code
+
+Found in the second pass. Each row names what repeats today and what one definition would be.
+
+| | Work | Why |
+| --- | --- | --- |
+| G1 (B) | One table of layer kinds | A layer kind is named in three `switch` statements of `model_runtime.cpp` (which kinds a training can pass, the forward pass, the backward pass), in the reader (`model_format.cpp`, two tables in `model_format.hpp`), in the plans, and in 28 Python modules outside the tests (exporter, golden model, `validate_model.py`, the backends of `train_compare`). One descriptor per kind (header, shapes, parameter blocks, what the backward pass needs, the two kernels) in a table that the runtime walks, and a Python side that reads or checks the same table, as `nmcm/tests/test_file_format_doc.py` does for the format. A new layer (U8) is then a descriptor, a kernel and a golden case, and a firmware can link the kernels of its model only. |
+| G2 (B) | One application, several sources of data | `app_default.cpp`, `app_sensors.cpp` and `app_camera.cpp` each set up the model, the checkpoints and the runtime, and the last two parse the same commands (`info`, `watch`, `label`, `save`, `forget`). `app_common.hpp` fixes a sample to 784 float32 values and a label. Wanted: a source of samples (records in flash, a window of sensor samples, a camera frame, the network), a preprocessing step, and one teachable model behind them; host tests with sources that play recordings. |
+| G3 (B) | Settings at run time instead of at build time | Peers, node index, division, model and WLAN are CMake variables compiled into the firmware (`edgeist_board_config.h.in`): every test builds and flashes one firmware per board. One node firmware per board that gets its role and the division with the session, and its model over the network into a flash region with the A/B scheme of the checkpoints. Needs D8. |
+| G4 (B) | The arithmetic as a written contract | "The bits of the PC" rests on rules that are spread over comments and pages: the order of every sum, rounding a half away from zero, the float32 rescale of int8, the runtime's own `exp`, `log` and `tanh`. As one specification with test vectors in files, a second implementation (a vectorised kernel, a vendor's kernel library, an accelerator) gets a class: the same bits, or within k steps, as NNLite is within one. This is the method that U2 needs before any kernel is made faster. |
+| G5 (C) | Drivers of a core family | The cycle timers of the six Cortex-M families are one file six times: 0 to 10 of about 38 lines differ (the header, the source of the tick, the unlock of the Cortex-M7's counter). Three families drive an external NOR flash through a port header of their own (`nor_port.h`, `psoc_edge_port.h`, `bl616_port.h`). `platform/cortex_m` for what the core defines, and one NOR driver on one port interface. |
+
+### 2.8 Libraries of functions
+
+What an application needs around the model and writes itself today.
+
+| | Work | Why |
+| --- | --- | --- |
+| F1 (B) | Signal front end (`edgeist::dsp`) | A model for sound or vibration needs features, not samples: window, FFT, mel filter bank, MFCC, filters, statistics. There is none: the sensor application gives the model raw samples at 25 Hz, the two microphones of the PSOC Edge as one level each. Written like the kernels (float32, a fixed order of operations) with a twin in numpy, the features of a recording are the same bits on the PC and on the board, which is what lets a model trained on the PC run on the device unchanged. The vendors' libraries (CMSIS-DSP, ESP-DSP) as optional backends in the classes of G4. |
+| F2 (B) | Sensor drivers with a table per board | `boards/common/drivers` holds drivers for nine parts (BMI270, BMM350, BNO085, DPS368, SHT4x, VCNL4040, BGT60TRxx, OV7675, SSD1306); the three boards with sensors each wire theirs by hand in a `sensors.c`. A table of sensor instances (bus, address, driver, channels) in the board description (T1) and one generic `sensors.c`. |
+| F3 (C) | A display interface | A board with a display shows lines of text (`board_status_line()`), implemented twice: the TFT of the MCBSTM32F200 (320 x 240) and the OLED of the Heltec WiFi Kit 8 (128 x 32). An interface with a few primitives (text, a bar, a curve) lets an application show a class with its probabilities or the loss of a training on the board itself. |
+| F4 (B) | Methods of training beyond the three optimizers | Weight decay, a schedule of the learning rate, training of chosen layers or of biases only, a small store of old samples against forgetting (the showcase loses 4 points on the digits it knew: 97.9 to 93.7 %), updated BatchNorm statistics (U7), a test on drift that starts a training. Each with a golden case, compared on the data of the showcase and of the sensor application. |
+| F5 (C) | Measures on the device | Running accuracy, a confusion matrix, statistics of loss and time in a structure of fixed size that the telemetry (V1) reports. Today every application formats its own lines. |
+| F6 (B) | Reference models with reference results | The models of real size are planned and initialised, not run with trained weights (`README.md`, "Verification status"). The four tasks of MLPerf Tiny (keyword spotting, visual wake words, image classification, anomaly detection) use layers that the runtime has. As Edgeist models with accuracy, time, RAM and flash per board they are the yardstick against other frameworks. Needs F1 for the keyword features and E5 or E6 to read the models. |
+
+### 2.9 Method and quality
+
+| | Work | Why |
+| --- | --- | --- |
+| Q1 (B) | Tooling that matches the code | `.clang-tidy` asks for camelBack functions and members with `m_`; the code has snake_case and a trailing underscore, so the file cannot be applied and no job runs it. `cmake/functions.cmake` and `cmake/config.h.in` are included by nothing. `scripts/` holds helpers of the first version, one of which prints "Hello World" ten times. `lint.yml` checks that Python compiles and CMake configures. Per file: adapt and run in CI (the format, clang-tidy with the naming the code has, spelling, commit messages), or delete. |
+| Q2 (B) | Coverage, measured | No build measures which lines and branches the 99 tests execute. A preset with coverage and a report per directory. Expected gaps: the platform drivers beyond their sector arithmetic and the firmware's network layer. |
+| Q3 (B) | Fuzzing the readers | Four readers take bytes from outside: the model image (`ModelView::validate`), the frames of the cluster protocol, the checkpoint slots, the command lines on UDP 7012. They are tested with hand-made broken inputs. A fuzz target each, with the sanitizers that are presets already and the test models as seeds. |
+| Q4 (C) | Test cases instead of test programs | A CTest entry is a whole program with macros of its own (`tests/test_support.hpp`): a failure names a line, CI names a program. A header-only test framework gives every case a name, a filter and a line in a report, without changing what is tested. |
+| Q5 (B) | A benchmark with a history | Timings are sentences in READMEs, measured by hand on different days. One program per board that runs fixed models (F6) and prints one record (model, type, ms per sample for inference and training, peak of the arena, flash); the lab run (T4) keeps the records, a page shows them over time (V8). |
+| Q6 (C) | Energy per inference and per training step | Not measured. A method with a current probe at the supply jumper of a board and a pin that marks the measured section; the numbers beside those of Q5. |
+| Q7 (B) | Every board built by a machine | CI builds the six Arm boards. The boards on Espressif's SDKs, the M0S Dock and the cross build for the Raspberry Pi need toolchains that were installed by hand on one PC. A container image per SDK and a job each. |
+| Q8 (C) | Firmware without its board | No test runs a firmware without hardware. QEMU and Renode model some of the cores (Cortex-M33, Cortex-M7, RISC-V): the default application in an emulator would test start-up code and linker scripts in CI. Which boards an emulator models well enough has to be found out first. |
+| Q9 (C) | A reference of the API from the headers | The headers carry their documentation as comments; nothing generates a reference from them. |
+
+### 2.10 Visualisation
+
+Today: the showcase dashboard (port 8090: nodes, model, who computes what, the run of
+`examples/showcase`) and the control dashboard (port 8091: configure a test, check memory,
+predict time, run). Both are servers on Python's standard library that the page asks every one
+or two seconds; what they show of a run comes from a state file and from parsed console logs.
+
+| | Work | Why |
+| --- | --- | --- |
+| V1 (B) | Telemetry from the firmware | A board tells the network its address, lines of status text and, from the camera, frames. What a view needs is on the console only: the loss of a step, the time of every layer (`set_layer_observer()` exists), the peak of the arena, the frames of a node (`NodeStats`), the layers in the accelerator (`RuntimeStats`). One format of events on the stream port (text lines first), written by a small module that every application uses. Everything below builds on it. |
+| V2 (B) | One dashboard, events instead of polling | Two servers, two pages, one of them with 1,056 lines of JavaScript, share the lab code by import. One server with views (lab, test, run, results) that pushes events to the page (server-sent events need no library). |
+| V3 (B) | Recording and replay of a run | A run exists while it runs. Its events in a file make it a recording: the dashboard plays it without a board, for teaching, for a talk, for the figures of a thesis, and as the test data of the dashboard itself. |
+| V4 (B) | The path of a sample through the cluster | Where the time of a sample goes (which node computes, which link carries, who waits) is predicted by the time model and never shown as measured. From the events of V1 with a time stamp per frame: a timeline per sample, measured beside predicted. |
+| V5 (B) | Teaching in the browser | Sensor and camera applications are taught with command line tools (`sensor_teach.py`, `camera_stream.py`). A view with the live signal or picture, the prediction, and a button per class that sends `label <k>`; `save` and `forget` beside it. |
+| V6 (C) | Memory as a picture | The planner knows every buffer of the arena and the regions of the flash (model image, trainable image, checkpoint slots A and B) and prints them as a list. A map per node shows why a division does not fit. |
+| V7 (C) | The same bits, made visible | The property that sets Edgeist apart is a line of a log ("identical"). A digest of every layer's output per node, as a row of fields that are equal or not, shows it, and shows where two runs part. |
+| V8 (C) | Results over time | The records of Q5 as a table board x model and as curves over the commits. |
+| V9 (C) | The boards' own displays | With F3: the class and its probabilities, or the curve of the loss, on the TFT and the OLED. |
+
+### 2.11 Showcases
+
+What can be shown with the boards, sensors and displays of the lab; `examples/showcase` (train
+on the PC, retrain the head on a board, bit for bit) exists. In the order of effort:
+
+| | Showcase | Boards | What is there | What is missing |
+| --- | --- | --- | --- | --- |
+| S1 | A board learns gestures, the displays show the class | CodeCell C6 (BNO085) or PSOC Edge (BMI270); MCBSTM32F200 and Heltec WiFi Kit 8 as displays | everything: the sensor application learns classes over the network and keeps them in a checkpoint; a change of the class goes into the network as a status line, which both displays show | a view for teaching (V5); without it the command line tool does |
+| S2 | The camera learns objects | Raspberry Pi Zero W (OV5647), a screen with VLC or a browser | everything: MobileNetV3-Small at 1.3 s per frame, classes learnt over the network, the frames with their predictions as a video | the same view (V5) |
+| S3 | Presence by radar | PSOC Edge (BGT60TR13C: distance and motion), a display board | the sensor application with the radar's two channels among its 16 | a model taught for it; a recording to repeat the demonstration |
+| S4 | The NPU on and off | PSOC Edge | the measurement firmware: 8.0 against 19.2 ms per sample | a switch in the shared applications (U4) and a view (V1) |
+| S5 | A machine that sounds or shakes differently | PSOC Edge (BMI270, microphones), a fan or a small motor | training with the mean squared error; `Linear` layers for an autoencoder | the features (F1), an application mode that learns "normal" without labels and reports the distance |
+| S6 | Digits on paper, classified by the cluster | Raspberry Pi Zero W (camera), the five Ethernet boards, the PC | the showcase and the camera driver | the camera as the source of the cluster's samples (G2), cutting a digit out of a frame |
+
+S1 is the proof of concept that needs nothing new and shows the three things a visitor does not
+expect of a microcontroller: it learns on the device, it keeps what it learnt across a reset,
+and a second device shows the result. S5 is the one with an application behind it.
 
 ## 3. Adding boards more easily
 
@@ -200,6 +298,32 @@ Measured on the thirteen boards:
 With 1 to 5 a new board of a known chip family is its directory and nothing else. A new chip
 family still needs its `platform/<family>` (checkpoint flash, cycle counter) with a host test
 of its sector arithmetic, and a new network stack its backend under `boards/common/network`.
+
+### 3.4 What the second pass adds
+
+1. **Less to write for a new chip family** (G5): the cycle counter of a Cortex-M core and the
+   checkpoint driver of an external NOR flash are written once; a family then adds only what
+   its internal flash needs.
+2. **Sensors and displays in the description** (F2, F3): a board with a known sensor names it
+   in `board.json` (bus, address) and writes no driver code.
+3. **A board outside the repository**: `EDGEIST_BOARD` names a directory under `boards/`.
+   `EDGEIST_BOARD_DIR=<path>` would let a product's board live in the product's repository
+   and use `boards/common` from here.
+4. **Edgeist inside another build system**: the runtime and the distributed library are plain
+   CMake targets (the runtime installs an export set). A CMake package, an ESP-IDF component
+   and the `edgeist.mk` of section 5.3 let a project that has its board support already
+   (ModusToolbox, STM32CubeIDE, ESP-IDF) use the libraries without a board directory here.
+   For inference alone that needs no port at all.
+5. **Zephyr as one more platform**, beside bare metal, the two Espressif SDKs, Bouffalo's SDK
+   and Linux: its network on the socket layer (`boards/common/network/sockets`), its flash map
+   behind a `FlashDriver`, its sensor interface behind `edgeist_sensors.h`. One port then
+   covers every board Zephyr supports. By Zephyr's documentation of 2026-11-22 these are the
+   two NUCLEO boards with internal flash, the NUCLEO-N657X0-Q, the FRDM-MCXN947, the ESP32 and
+   ESP32-C6 chips and the PSOC Edge kit (its WLAN and its radar were not listed); not the
+   MCBSTM32F200, the ESP8266 and the Raspberry Pi Zero W. A trial on one Ethernet board,
+   compared with the hand-written port in flash, RAM, speed and lines of code, would decide.
+6. **A firmware in an emulator** (Q8) as the first step of a port: start-up code and linker
+   script are tested before the board is on the desk.
 
 ## 4. Back into the repository
 
@@ -362,3 +486,8 @@ of that file, with its `edgeist_task.cpp` adapted to this runtime's calls.
 4. U2 with measurements first: the path to speed in software. (U4, the path through the NPU of
    the PSOC Edge, is done: 2.4 times as fast for the int8 MobileNetV1 of `train_compare`.)
 5. D2 and D3 on the lab's boards, with T4 so that they keep running.
+6. Of the second pass: G1, G2 and G3 change structure and come before new layers, new
+   applications and larger lab runs; G4 comes before U2; V1 before the other rows of 2.10; D8
+   before G3 leaves the lab. S1 needs nothing and can be shown at once.
+   [`de/edgeist_masterarbeit.pdf`](de/edgeist_masterarbeit.pdf) groups these rows into work
+   packages with their effort and proposes three ways to cut a thesis out of them.

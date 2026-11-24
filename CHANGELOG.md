@@ -8,8 +8,21 @@ versioned separately.
 
 ## Unreleased
 
-### Second review: corrections of the documentation (2026-11-24)
+### Second review: structure, method and scope; corrections (2026-11-24)
 
+- **The list of open work is extended** (`doc/roadmap.md`): rows E5 to E8 (ONNX, models
+  quantised elsewhere, one Python package, the planner at export time) and D5 to D9 (the
+  model's type on the wire, more than one sample in flight, the same model on every device,
+  who may talk to a node, the division chosen by a tool); new sections 2.7 "Structure of the
+  code" (one table of layer kinds, one application with several sources of data, settings at
+  run time, the arithmetic as a written contract, drivers of a core family), 2.8 "Libraries
+  of functions", 2.9 "Method and quality", 2.10 "Visualisation", 2.11 "Showcases" and 3.4
+  (more ways to add a board with less work).
+- **New, in German: `doc/de/edgeist_masterarbeit.pdf`** (source `edgeist_masterarbeit.tex`):
+  the findings as the task of a master's thesis: answers to the questions of structure,
+  boards, libraries, visualisation and showcase; four research questions; eleven work
+  packages with procedure, result, criteria and effort; three ways to cut a thesis out of
+  them; measures and a schedule.
 - **Checked with scripts** (not kept): every path, every `EDGEIST_*` name, every preset and
   every C++ and Python identifier that the documentation names exists in the tree.
 - **Corrected, because the state had moved on:**

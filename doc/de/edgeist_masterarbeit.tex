@@ -1,0 +1,1146 @@
+% Edgeist -- Aufgabenstellung und Arbeitspakete für eine Masterarbeit
+% Übersetzen (aus doc/de):  pdflatex edgeist_masterarbeit.tex  (dreimal, für Verzeichnis und Verweise)
+% Die englische Liste derselben Arbeiten: doc/roadmap.md (Abschnitte 2.7 bis 2.11 und 3.4).
+\documentclass[11pt,a4paper,oneside,parskip=half,numbers=noenddot]{scrartcl}
+
+\usepackage[ngerman, provide=*]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xltabular}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc}
+\usepackage[most]{tcolorbox}
+\usepackage{csquotes}
+\PassOptionsToPackage{obeyspaces,spaces,hyphens}{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{bookmark}
+\usepackage{needspace}
+
+\definecolor{codebg}{HTML}{F5F6F8}
+\definecolor{accent}{HTML}{1F5FA8}
+\definecolor{warn}{HTML}{B5532A}
+\definecolor{okc}{HTML}{2E7D32}
+\definecolor{boxgrey}{HTML}{E8ECF2}
+
+\addtokomafont{disposition}{\color{accent!80!black}}
+
+\lstdefinestyle{base}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{black!15},
+  breaklines=true, breakatwhitespace=false,
+  columns=fullflexible, keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt, xrightmargin=4pt,
+  literate={ä}{{\"a}}1 {ö}{{\"o}}1 {ü}{{\"u}}1 {Ä}{{\"A}}1 {Ö}{{\"O}}1 {Ü}{{\"U}}1 {ß}{{\ss}}1 {→}{{$\to$}}1 {µ}{{$\mu$}}1 {×}{{$\times$}}1
+}
+\lstset{style=base}
+
+\newtcolorbox{hinweis}[1][Hinweis]{colback=accent!5, colframe=accent, fonttitle=\bfseries, title={#1}, sharp corners, boxrule=0.6pt}
+\newtcolorbox{achtung}[1][Achtung]{colback=warn!6, colframe=warn, fonttitle=\bfseries, title={#1}, sharp corners, boxrule=0.6pt}
+\newtcolorbox{merke}[1][Auf einen Blick]{colback=okc!5, colframe=okc, fonttitle=\bfseries, title={#1}, sharp corners, boxrule=0.6pt}
+% Ein Arbeitspaket: Titel, darunter eine Beschreibungsliste.
+\newtcolorbox{paket}[1]{enhanced, breakable, colback=boxgrey!35, colframe=accent!80!black, fonttitle=\bfseries,
+  title={#1}, sharp corners, boxrule=0.6pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+
+% Code und Pfade mit url gesetzt: Zeilenumbruch nach / _ . - : = , in schmalen Tabellenspalten.
+\urlstyle{tt}
+\makeatletter
+\g@addto@macro{\UrlBreaks}{\do\_\do\-\do\.\do\:\do\=\do\,\do\(\do\)\do\<\do\>\do\|}
+\makeatother
+\newcommand{\pfad}[1]{\nolinkurl{#1}}
+\newcommand{\code}[1]{\nolinkurl{#1}}
+
+\setlist{itemsep=2pt, topsep=4pt}
+\setlist[description]{font=\normalfont\bfseries\color{accent!80!black}, leftmargin=3.0cm, style=nextline}
+\setlength{\emergencystretch}{2.5em}
+\renewcommand{\arraystretch}{1.15}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{Edgeist weiterentwickeln}
+\subtitle{Struktur, Funktionsbibliotheken, Verteilung und Sichtbarkeit\\[6pt]
+\large Befunde einer Durchsicht des gesamten Codes, Antworten auf die offenen Fragen\\
+und Arbeitspakete, formuliert als Aufgabenstellung für eine Masterarbeit}
+\date{Stand: 24.~November~2026 \quad·\quad Edgeist 2.1.0, Zweig \texttt{feat/models-boards-cluster}}
+\author{}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+\noindent Edgeist führt neuronale Netze auf Mikrocontrollern aus und trainiert sie dort weiter,
+auf einem Gerät oder verteilt auf mehrere, mit denselben Bits wie am PC. Dieses Dokument fasst
+zusammen, was eine zweite Durchsicht des gesamten Codes am 24.~November~2026 an Struktur, Methodik
+und Umfang gefunden hat. Es beantwortet fünf Fragen: ob die Struktur generischer gehalten oder
+besser instanziiert werden kann, wie neue Boards leichter hinzukommen, welche Bibliotheken für
+Funktionen fehlen, wie die Visualisierung erweitert werden kann und welcher Showcase sich mit den
+vorhandenen Boards, Sensoren und Displays einfach zeigen lässt. Die Arbeiten sind als elf
+Arbeitspakete mit Ziel, Vorgehen, Ergebnis und Abnahmekriterien ausformuliert, mit
+Forschungsfragen, Messgrößen und einem Zeitplan, sodass daraus die Aufgabenstellung einer
+Masterarbeit geschnitten werden kann. Die Liste aller offenen Arbeiten, auch der hier nicht
+ausgearbeiteten, steht auf Englisch in \pfad{doc/roadmap.md}.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =====================================================================================================
+\section{Ausgangslage}\label{sec:ausgangslage}
+
+\subsection{Was Edgeist heute ist}
+
+\begin{xltabular}{\linewidth}{@{}P{3.6cm}L@{}}
+\toprule
+Teil & Stand am 24.11.2026 \\
+\midrule
+Runtime (\pfad{runtime/}) & C++20, ohne Ausnahmen, ohne RTTI, ohne Heap in Inferenz und Training;
+  rund 13\,600 Zeilen. 20 Schichtarten (\code{Linear}, \code{Conv2d} mit Gruppen, BatchNorm, LSTM,
+  GRU, \code{Add}, \code{Mul}, Pooling, sieben Aktivierungen) in fp32, fp16 und int8; SGD, Momentum,
+  Adam; vier Verlustfunktionen; A/B-Checkpoints im Flash. \\
+Verteilung (\pfad{distributed/}) & Ein Modell wird zwischen Schichten geteilt und von einer Kette
+  von Geräten ausgeführt und trainiert; Protokoll, Koordinator, Worker, vier Transporte; rund
+  4\,300 Zeilen. \\
+Exporter (\pfad{nmcm/}) & Python: von einem PyTorch-Modell über einen neutralen Graphen zum
+  binären Modellformat, mit BatchNorm-Faltung, Aktivierungsfusion und int8-Kalibrierung; rund
+  7\,300 Zeilen ohne Tests. \\
+Boards (\pfad{boards/}, \pfad{platform/}) & Firmware für dreizehn Boards auf zehn Plattformen
+  (neun Chipfamilien und Linux): fünf über Ethernet, acht über WLAN, eines davon mit Linux;
+  eine gemeinsame Anwendung über kleine C-Schnittstellen. \\
+Werkzeuge & Zwei Dashboards (Showcase-Ansicht auf Port 8090, Steuerung auf Port 8091), ein
+  Clustertest, der alle Boards baut, flasht und mit dem PC vergleicht, Labordateien. \\
+Tests & 99 Testprogramme in fünf Presets (88 ohne Training), Vergleich mit einem zweiten
+  Rechenmodell in Python; drei Python-Suiten (305, 111 und 58 Tests). \\
+\bottomrule
+\end{xltabular}
+
+Die Eigenschaft, die Edgeist von anderen Frameworks unterscheidet, ist \textbf{Bitgleichheit}:
+Inferenz und Training liefern auf jedem Board und in jedem Cluster dieselben Bits wie ein
+Prozess am PC. Dafür legt jeder Kernel die Reihenfolge seiner Operationen fest, und die Runtime
+rechnet \code{exp}, \code{log} und \code{tanh} seit dem 23.11.2026 selbst. Die eine Ausnahme ist
+gewollt und abschaltbar: Die NPU NNLite des PSOC Edge rechnet die int8-Schichten einer Inferenz
+in 8,0 statt 19,2\,ms und weicht dabei um höchstens einen Quantisierungsschritt je Schicht ab.
+
+\subsection{Was für dieses Dokument geprüft wurde}
+
+\begin{itemize}
+  \item Der gesamte eigene Code wurde ein zweites Mal durchgesehen, diesmal auf Struktur: wie
+        eine Schicht, eine Anwendung, ein Board und ein Werkzeug zusammengesetzt sind und was
+        sich wiederholt. Die Zahlen in Abschnitt~\ref{sec:befunde} sind gezählt, nicht geschätzt.
+  \item Die Dokumentation wurde mit Skripten gegen den Code geprüft: Jeder genannte Pfad, jeder
+        \code{EDGEIST_*}-Name, jedes Preset und jeder C++- und Python-Bezeichner existiert.
+        Inhaltlich veraltete Aussagen wurden korrigiert (Abschnitt~\ref{sec:doku}).
+  \item Die Tabelle der sechs int8-Rezepte von \pfad{examples/train_compare} wurde neu gemessen.
+  \item Auf einem Export des Stands, der committet ist, liefen alle fünf Host-Presets (je 99
+        Tests, 88 ohne Training, keine Warnung) und die drei Python-Suiten mit PyTorch~2.15
+        (305, 111 und 58 Tests); die Firmware des NUCLEO-H563ZI und des PSOC Edge baut ohne
+        Warnung.
+\end{itemize}
+
+Nicht geprüft: Läufe auf den Boards. Messwerte von Boards in diesem Dokument stammen aus den
+READMEs und sind dort mit Datum belegt.
+
+% =====================================================================================================
+\section{Die Antworten in Kürze}\label{sec:antworten}
+
+\begin{merke}[Kann die Struktur generischer gehalten oder besser instanziiert werden?]
+Ja, an vier Stellen, und an zwei bewusst nicht.
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Schichten:} Heute steht jede Schichtart in mehreren \code{switch}-Anweisungen und
+        in 28 Python-Modulen. Eine Tabelle mit einem Deskriptor je Schichtart ist generischer
+        und lässt sich je Modell instanziieren: Die Firmware bindet nur die Kernel, die ihr
+        Modell braucht (AP\,1).
+  \item \textbf{Anwendungen:} Drei Anwendungen (Standard, Sensoren, Kamera) bauen Modell,
+        Checkpoints und Runtime je selbst auf. Ein Gerüst mit austauschbarer Datenquelle wird
+        je Board instanziiert (AP\,2).
+  \item \textbf{Knoten:} Rolle, Peers, Aufteilung und Modell sind zur Bauzeit festgelegt, jeder
+        Test baut und flasht je Board eine Firmware. Instanziierung zur Laufzeit: eine
+        Knoten-Firmware je Board, Rolle und Modell kommen über das Netz (AP\,3).
+  \item \textbf{Boards:} Eine Beschreibungsdatei je Board ersetzt die Tabellen in acht
+        Werkzeugen und sieben Dokumenten; gemeinsame Treiber je Kernfamilie ersetzen sechs
+        gleiche Dateien (AP\,4).
+\end{enumerate}
+Bewusst nicht generisch: die \textbf{Kernel} (ihre Spezialpfade für Pointwise und Depthwise
+bringen die Geschwindigkeit, bei fester Summationsreihenfolge) und der \textbf{Startcode eines
+Boards} (Takt, Pins, Speicherschutz bleiben handgeschrieben und lesbar; generiert wird nur das,
+was heute abgeschrieben wird).
+\end{merke}
+
+\begin{merke}[Wie kommen neue Boards leichter hinzu?]
+Ein neues Board einer bekannten Chipfamilie soll sein Verzeichnis sein und sonst nichts:
+\pfad{boards/<name>/board.json} beschreibt es für alle Werkzeuge, die Presets liegen beim Board,
+ein Skript legt das Verzeichnis aus dem ähnlichsten Board an, und eine Selbsttest-Firmware prüft
+die Inbetriebnahme in einem Lauf. Dazu kommen Treiber je Kernfamilie, Sensoren und Displays in
+der Beschreibung, Boards außerhalb des Repositorys und Zephyr als weitere Plattform
+(Abschnitt~\ref{sec:boards}, AP\,4).
+\end{merke}
+
+\begin{merke}[Welche Bibliotheken für Funktionen fehlen?]
+Rund um das Modell schreibt eine Anwendung heute alles selbst. Es fehlen: ein
+\textbf{Signal-Frontend} (Fenster, FFT, Mel, MFCC, Filter), bitgleich in C++ und Python; eine
+\textbf{Sensorbibliothek} mit Tabelle je Board; eine \textbf{Display-Schnittstelle};
+\textbf{Trainingsverfahren} über die drei Optimierer hinaus (Schichtauswahl, Wiederholungsspeicher
+gegen Vergessen, Lernratenplan); \textbf{Kenngrößen auf dem Gerät}; und \textbf{Referenzmodelle
+mit Referenzergebnissen} (AP\,6, AP\,11, Abschnitt~\ref{sec:bibliotheken}).
+\end{merke}
+
+\begin{merke}[Wie kann die Visualisierung erweitert werden?]
+Grundlage ist eine \textbf{Telemetrie aus der Firmware} (Ereignisse statt Konsolentext). Darauf:
+ein Dashboard statt zweien, Aufzeichnung und Wiedergabe eines Laufs ohne Board, der Weg eines
+Samples durch den Cluster als Zeitachse (gemessen neben vorhergesagt), Anlernen im Browser,
+Speicherkarten, die Bitgleichheit als Bild und Ergebnisse über die Zeit
+(Abschnitt~\ref{sec:visualisierung}, AP\,8).
+\end{merke}
+
+\begin{merke}[Welcher Showcase geht einfach als Proof of Concept?]
+\textbf{Ein Board lernt Gesten, zwei andere zeigen die Klasse.} Der CodeCell C6 (oder das PSOC
+Edge Kit) lernt mit seinem Bewegungssensor in Sekunden zwei bis drei Gesten, behält sie über
+einen Reset, und das TFT des MCBSTM32F200 und das OLED des Heltec WiFi Kit~8 zeigen die erkannte
+Klasse. Alles dafür ist vorhanden und auf den Boards gelaufen; es fehlt nur eine Ansicht im
+Browser, und ohne sie geht es mit dem Kommandozeilenwerkzeug (Abschnitt~\ref{sec:showcase}, AP\,9).
+\end{merke}
+
+% =====================================================================================================
+\section{Befunde der Durchsicht}\label{sec:befunde}
+
+Die Befunde betreffen die Struktur. Einzelne Fehler im Rechnen hat die Durchsicht nicht
+gefunden; die Tests vergleichen jedes Ergebnis mit einem zweiten Rechenmodell. Was sie gefunden
+hat, sind Stellen, an denen dieselbe Sache mehrfach steht oder zu früh festgelegt wird.
+
+\begin{xltabular}{\linewidth}{@{}P{3.3cm}LP{3.9cm}@{}}
+\toprule
+Befund & Beleg im Code & Folge \\
+\midrule
+\endhead
+Eine Schichtart steht an vielen Stellen &
+  Drei \code{switch} über die Schichtart in \pfad{model_runtime.cpp} (was trainiert werden kann,
+  Vorwärts- und Rückwärtslauf), dazu der Leser (\pfad{model_format.cpp}, zwei Tabellen in
+  \pfad{model_format.hpp}), die Pläne und 28 Python-Module außerhalb der Tests (Exporter,
+  Rechenmodell, \pfad{validate_model.py}, \pfad{train_compare}). &
+  Eine neue Schicht (\code{Conv1d}, \code{Embedding}) ändert ein Dutzend Dateien; jede Firmware
+  enthält alle Kernel. \\
+Drei Anwendungen, dreimal derselbe Aufbau &
+  \pfad{app_default.cpp}, \pfad{app_sensors.cpp} und \pfad{app_camera.cpp} legen je Flash-Treiber,
+  \code{CheckpointManager} und \code{ModelRuntime} an; die letzten beiden lesen dieselben
+  Kommandos (\code{info}, \code{watch}, \code{label}, \code{save}, \code{forget}).
+  \pfad{app_common.hpp} legt ein Sample auf 784 float32-Werte und ein Label fest. &
+  Eine neue Datenquelle ist eine vierte Anwendung; Cluster und Sensoren lassen sich nicht
+  verbinden. \\
+Einstellungen zur Bauzeit &
+  Peers, Knotenindex, Aufteilung, Modell und WLAN sind CMake-Variablen, übersetzt in
+  \pfad{edgeist_board_config.h}. &
+  Jeder Clustertest baut und flasht je Board eine Firmware (PSOC Edge: 90\,s für eine
+  Kamera-Firmware). \\
+Tabellen der Boards in den Werkzeugen &
+  Presets, vier Tabellen in \pfad{cluster_test.py}, die Labordateien, \pfad{resources.py} und
+  \pfad{timing.py} des Steuer-Dashboards, \pfad{run.py} des Showcase, \pfad{net_addresses.py};
+  dazu sieben Dokumente. &
+  Ein neues Board ist Schritt 8 und 9 von neun in \pfad{boards/README.md}: Tabellen pflegen. \\
+Gleiche Treiber mehrfach &
+  Der Zykluszähler der sechs Cortex-M-Familien ist sechsmal dieselbe Datei (0 bis 10 von etwa
+  38 Zeilen verschieden); drei Familien treiben ein externes NOR-Flash über je eine eigene
+  Port-Datei; \pfad{sysmem.c} liegt in fünf Boards gleich. &
+  Eine Korrektur ist sechs Korrekturen. \\
+Werkzeuge der Qualität passen nicht zum Code &
+  \pfad{.clang-tidy} verlangt \code{camelBack} und \code{m_}, der Code hat \code{snake_case} und
+  einen Unterstrich am Ende; \pfad{cmake/functions.cmake} bindet niemand ein; ein Skript in
+  \pfad{scripts/} gibt zehnmal \enquote{Hello World} aus; \pfad{lint.yml} prüft, dass Python
+  übersetzt. Keine Messung der Testabdeckung, kein Fuzzing. &
+  Statische Prüfung findet nicht statt. \\
+float32 auf der Leitung für jedes Modell &
+  \enquote{Activations, gradients and targets are always float32 on the wire}
+  (\pfad{doc/distributed_protocol.md}). &
+  Ein int8-Modell überträgt vier Bytes je Element statt einem. \\
+Ein Sample nach dem anderen &
+  Ein Sample durchläuft die Kette allein. Showcase: 4\,000 Trainingssamples in 6,2\,s mit zwei
+  Knoten, in 58,4\,s mit fünf. &
+  Mehr Boards teilen den Speicher eines Modells, nicht seine Zeit. \\
+Kein Schlüssel im Protokoll &
+  Rahmen tragen eine Prüfsumme, die Sitzung vergleicht die Einstellungen; Kommandos auf UDP 7012
+  nimmt die Firmware von jedem Absender. &
+  Für ein Labornetz richtig, für ein WLAN im Feld nicht. \\
+Zwei Dashboards, Daten aus Konsolentext &
+  Zwei Server, die die Seite alle ein bis zwei Sekunden abfragt; der Verlauf eines Laufs kommt
+  aus einer Zustandsdatei und aus gelesenen Konsolenzeilen. &
+  Was die Firmware weiß (Zeit je Schicht, Speicherspitze, Rahmen je Knoten), erreicht keine
+  Ansicht. \\
+Features fehlen für Ton und Schwingung &
+  Die Sensoranwendung gibt dem Modell rohe Samples mit 25\,Hz; die zwei Mikrofone des PSOC Edge
+  liefern je einen Pegel. &
+  Anwendungen mit Audio oder Vibration brauchen eine Merkmalsberechnung, die es nicht gibt. \\
+\bottomrule
+\end{xltabular}
+
+% =====================================================================================================
+\section{Problemstellung und Forschungsfragen}\label{sec:fragen}
+
+\subsection{Problemstellung}
+
+Frameworks für maschinelles Lernen auf Mikrocontrollern rechnen in der Regel nur Inferenz, auf
+einem Gerät, und nehmen in Kauf, dass ein Ergebnis vom Zielsystem abhängt. Edgeist trainiert auf
+dem Gerät, verteilt ein Modell auf mehrere Geräte und garantiert dabei die Bits des PCs. Diese
+Garantie ist mit Sorgfalt im Einzelnen erkauft: feste Summationsreihenfolgen, eigene
+Elementarfunktionen, je Board eine handgeschriebene Portierung. In fünf Tagen (19.~bis
+23.11.2026) ist die Zahl der Boards von einem auf dreizehn gewachsen. Dabei ist sichtbar
+geworden, was nicht mitwächst: Jede
+weitere Schicht, jede weitere Anwendung, jedes weitere Board und jeder weitere Beschleuniger
+kostet Änderungen an vielen Stellen, und die Garantie der Bitgleichheit steht in Kommentaren
+statt in einer prüfbaren Form.
+
+\subsection{Leitfrage}
+
+\begin{hinweis}[Leitfrage]
+Wie lässt sich ein Framework für Inferenz und Training auf Mikrocontrollern so strukturieren, dass
+Schichten, Anwendungen, Boards und Beschleuniger mit geringem Aufwand hinzukommen, ohne dass es
+die Reproduzierbarkeit seiner Ergebnisse auf das Bit verliert, und wie wird diese Eigenschaft
+mess- und sichtbar?
+\end{hinweis}
+
+\subsection{Forschungsfragen}
+
+\begin{description}
+  \item[FF\,1 Struktur]
+    Welche Beschreibungsformen (Tabellen von Schichtdeskriptoren, Beschreibungsdateien je Board,
+    Datenquellen als Schnittstelle) senken die Zahl der Stellen, die für eine neue Schicht, eine
+    neue Anwendung und ein neues Board zu ändern sind, und was kosten sie an Flash, RAM und
+    Laufzeit auf den Zielsystemen?
+  \item[FF\,2 Numerik und Geschwindigkeit]
+    Wie weit lassen sich die Kernel beschleunigen (Vektorbefehle, Bibliotheken der Hersteller,
+    eine NPU), wenn jede Implementierung einer Klasse zugeordnet wird: bitgleich oder höchstens
+    $k$ Quantisierungsschritte entfernt? Wie lässt sich diese Zuordnung als Vertrag schreiben und
+    automatisch prüfen?
+  \item[FF\,3 Verteilung]
+    Welche Änderungen an Protokoll und Ablauf (Kodierung der Tensoren, mehrere Samples zugleich
+    unterwegs, Wahl der Aufteilung) verkürzen die Zeit je Sample in einem Cluster aus
+    Mikrocontrollern, und unter welchen Bedingungen bleibt das Ergebnis das eines einzelnen
+    Geräts?
+  \item[FF\,4 Sichtbarkeit]
+    Welche Telemetrie braucht es, damit Training und verteilte Ausführung auf Mikrocontrollern
+    nachvollziehbar werden, was kostet sie auf dem Gerät, und wie gut sagt ein Zeitmodell die
+    gemessenen Abläufe vorher?
+\end{description}
+
+\subsection{Einordnung}
+
+Die folgenden Systeme und Arbeiten sind der Einstieg in die Literaturrecherche; die Angaben
+stammen aus dem Gedächtnis und sind vor der Verwendung zu prüfen (Abschnitt~\ref{sec:literatur}).
+
+\begin{xltabular}{\linewidth}{@{}P{4.2cm}L@{}}
+\toprule
+Gebiet & Vergleichssysteme und Ausgangsarbeiten \\
+\midrule
+Inferenz auf Mikrocontrollern & TensorFlow Lite for Microcontrollers, CMSIS-NN, ExecuTorch,
+  microTVM, die Werkzeuge der Hersteller (ST Edge AI, Infineon ModusToolbox ML) \\
+Training auf dem Gerät & \enquote{On-Device Training Under 256KB Memory} (Lin u.\,a.), TinyTL
+  (Cai u.\,a.), TinyOL (Ren u.\,a.), AIfES (Fraunhofer IMS) \\
+Verteiltes Lernen & Split Learning (Gupta und Raskar), Federated Averaging (McMahan u.\,a.),
+  SplitFed (Thapa u.\,a.) \\
+Quantisierung & ganzzahlige Inferenz mit Festkomma-Multiplikator (Jacob u.\,a.) \\
+Vergleichsmessung & MLPerf Tiny (Banbury u.\,a.): vier Aufgaben mit Referenzmodellen \\
+Reproduzierbare Gleitkommarechnung & IEEE~754, korrekt gerundete Elementarfunktionen
+  (CORE-MATH), Arbeiten zur Reproduzierbarkeit über Plattformen \\
+\bottomrule
+\end{xltabular}
+
+Keines der genannten Systeme verbindet Training auf dem Gerät, Verteilung eines Modells über
+mehrere Mikrocontroller und Bitgleichheit mit dem PC. Das ist die Lücke, in der die Arbeit
+steht; ob sie in der Literatur tatsächlich offen ist, gehört zur Recherche.
+
+% =====================================================================================================
+\section{Arbeitspakete}\label{sec:pakete}
+
+Jedes Paket nennt Ziel, Ausgangslage, Vorgehen, Ergebnis, Abnahmekriterien, Aufwand und den
+Bezug zur Liste in \pfad{doc/roadmap.md}. Der Aufwand ist eine Schätzung in Arbeitswochen einer
+Person, die Edgeist nach der Einarbeitung kennt. Für alle Pakete gilt:
+
+\begin{itemize}
+  \item \textbf{Bitgleichheit ist Abnahmebedingung.} Die 99 Testprogramme und die Vergleiche von
+        \pfad{train_compare} bleiben unverändert und bestehen. Wo ein Paket andere Bits erlaubt
+        (AP\,5), sagt es, in welcher Klasse.
+  \item \textbf{Jede Zahl wird gemessen}, auf mindestens drei Boards verschiedener Kerne: mit
+        Gleitkommaeinheit (NUCLEO-H563ZI, Cortex-M33), ohne (MCBSTM32F200, Cortex-M3) und einem
+        Kern anderer Architektur (ESP32 oder CodeCell C6, RISC-V).
+  \item \textbf{Jede Änderung hat ihren Test auf dem Host}, wie \pfad{doc/testing.md},
+        Abschnitt~6, es beschreibt.
+\end{itemize}
+
+\begin{paket}{AP\,1 \quad Eine Tabelle der Schichtarten; die Firmware bindet nur, was ihr Modell braucht}
+\begin{description}
+  \item[Ziel] Eine Schichtart wird an einer Stelle beschrieben. Eine neue Schicht ist ein
+    Deskriptor, ein Kernel und ein Referenzfall.
+  \item[Ausgangslage] Abschnitt~\ref{sec:befunde}, erste Zeile. Die Formattabellen der
+    Python-Seite (\pfad{nmcm_common/nmcf/layout.py}) sind bereits Daten, und ein Test
+    vergleicht sie mit der Dokumentation (\pfad{nmcm/tests/test_file_format_doc.py}).
+  \item[Vorgehen] (1) Deskriptor entwerfen: Kopfformat, Formregel, Parameterblöcke, was der
+    Rückwärtslauf aufbewahrt, Vorwärts- und Rückwärtskernel, Verhalten je Datentyp. (2) Tabelle
+    als \code{constexpr}-Feld von Funktionszeigern; \code{forward_impl} und \code{backward_impl}
+    laufen über sie. (3) Auswahl je Modell: Ein Werkzeug liest das Modell und erzeugt die Liste
+    der gebrauchten Arten, der Linker lässt die übrigen Kernel weg. (4) Die Python-Seite liest
+    dieselbe Tabelle oder wird gegen sie getestet. (5) Probe: \code{Conv1d} als neue Schicht,
+    einmal nach altem, einmal nach neuem Muster, mit gezählten Änderungen.
+  \item[Ergebnis] Runtime mit Schichttabelle; Werkzeug für die Auswahl; \code{Conv1d}.
+  \item[Abnahme] Alle Tests unverändert grün. Zahl der geänderten Dateien für \code{Conv1d}
+    vorher und nachher. Flash einer Firmware mit einem MLP ohne und mit Auswahl. Zeit je Sample
+    des MobileNetV1 auf drei Boards nicht mehr als 2\,\% über dem heutigen Wert.
+  \item[Aufwand] 4 bis 5 Wochen. \textbf{Risiko:} Der indirekte Aufruf kostet auf Kernen ohne
+    Sprungvorhersage mehr als erwartet; dann bleibt die Tabelle für Planung und Leser und der
+    Vorwärtslauf beim \code{switch}.
+  \item[Bezug] G1, U8, U5.
+\end{description}
+\end{paket}
+
+\begin{paket}{AP\,2 \quad Ein Anwendungsgerüst mit austauschbarer Datenquelle}
+\begin{description}
+  \item[Ziel] Die drei Anwendungen werden eine: Quelle, Vorverarbeitung, anlernbares Modell,
+    Kommandos.
+  \item[Ausgangslage] Abschnitt~\ref{sec:befunde}, zweite Zeile. Die Schnittstellen der Boards
+    (\pfad{edgeist_sensors.h}, \pfad{edgeist_camera.h}) sind bereits einheitlich.
+  \item[Vorgehen] (1) Schnittstelle \enquote{Quelle} mit vier Umsetzungen: Datensätze im Flash,
+    Fenster aus Sensorsamples, Kamerabild, Samples aus dem Netz. (2) Ein Baustein, der Modell,
+    Checkpoints und Runtime aufbaut und die Kommandos \code{info}, \code{watch}, \code{label},
+    \code{save}, \code{forget} versteht. (3) Die Quelle speist wahlweise die Runtime des Boards
+    oder den Koordinator eines Clusters. (4) Tests auf dem Host mit Quellen, die Aufzeichnungen
+    abspielen (für die Kamera gibt es das: \pfad{fake_rpicam_vid.py}).
+  \item[Ergebnis] Ein Gerüst, auf dem Standard-, Sensor- und Kameraanwendung als Konfigurationen
+    laufen; Sensoren als Datenquelle eines Clusters.
+  \item[Abnahme] Die drei Anwendungen verhalten sich auf den Boards wie zuvor (gleiche Ausgaben
+    für gleiche Eingaben). Zeilenzahl der Anwendungen vorher und nachher. Ein Cluster, dessen
+    Koordinator Sensorfenster statt Flash-Datensätze verteilt.
+  \item[Aufwand] 3 bis 4 Wochen.
+  \item[Bezug] G2, U4 (Schalter für den Beschleuniger in den gemeinsamen Anwendungen), S6.
+\end{description}
+\end{paket}
+
+\begin{paket}{AP\,3 \quad Eine Knoten-Firmware je Board; Rolle und Modell kommen über das Netz}
+\begin{description}
+  \item[Ziel] Ein Clustertest flasht nichts mehr. Ein Modell lässt sich im Betrieb tauschen.
+  \item[Ausgangslage] Abschnitt~\ref{sec:befunde}, dritte Zeile. Das Trainable-Abbild reist
+    bereits über das Protokoll (\code{ReadTrainable}, \code{WriteTrainable}), und Checkpoints
+    haben ein A/B-Schema mit Prüfsumme und Fingerabdruck des Modells.
+  \item[Vorgehen] (1) Rolle, Peers und Aufteilung in den Sitzungsaufbau legen; ein Worker
+    findet den Koordinator über dessen Meldung im Netz. (2) Ein Flash-Bereich für das Modell
+    mit dem A/B-Schema der Checkpoints; das Protokoll schreibt ihn. (3) Wer darf das: ein
+    gemeinsamer Schlüssel, der jeden Rahmen authentifiziert; Kosten je Rahmen messen.
+    (4) \pfad{cluster_test.py} und das Steuer-Dashboard auf den neuen Weg umstellen.
+  \item[Ergebnis] Knoten-Firmware, Protokollerweiterung (Version~3), umgestellter Clustertest.
+  \item[Abnahme] Ein Lauf von \pfad{cluster_test.py} mit zwei Modellen nacheinander auf fünf
+    Boards ohne Flashen dazwischen, bitgleich wie heute. Dauer eines Testlaufs vorher und
+    nachher. Ein Rahmen mit falschem Schlüssel wird abgewiesen; Aufschlag in RAM, Flash und Zeit
+    je Rahmen auf drei Boards.
+  \item[Aufwand] 5 bis 6 Wochen. \textbf{Risiko:} Auf den kleinen Boards (MCBSTM32F200 mit
+    128\,KiB RAM, Heltec mit 80\,KiB) fehlt Flash oder RAM für einen Modellbereich; sie bleiben
+    dann bei der Bauzeit-Variante.
+  \item[Bezug] G3, D8, D1, D4.
+\end{description}
+\end{paket}
+
+\begin{paket}{AP\,4 \quad Ein Board ist sein Verzeichnis: Beschreibung, gemeinsame Treiber, Selbsttest}
+\begin{description}
+  \item[Ziel] Ein neues Board einer bekannten Chipfamilie braucht keine Änderung außerhalb
+    seines Verzeichnisses.
+  \item[Ausgangslage] Abschnitt~\ref{sec:boards}; \pfad{doc/roadmap.md}, Abschnitt~3.
+  \item[Vorgehen] (1) \pfad{board.json} je Board mit Schema; \pfad{cluster_test.py}, beide
+    Dashboards, der Showcase und \pfad{net_addresses.py} lesen es, ihre Tabellen entfallen.
+    (2) Presets beim Board (\code{include} in \pfad{CMakePresets.json}). (3) Ein Test
+    vergleicht die Tabellen der Dokumentation mit den Beschreibungen. (4) \pfad{platform/cortex_m}
+    für den Zykluszähler, ein NOR-Flash-Treiber auf einer Port-Schnittstelle, gemeinsamer
+    Startcode. (5) Sensoren und Display in der Beschreibung, ein generisches \pfad{sensors.c}.
+    (6) \pfad{tools/new_board.py}. (7) Selbsttest-Firmware mit einer Zeile PASS oder FAIL je
+    Stufe. (8) Probe: ein Board, das noch nicht unterstützt ist, wird portiert, und der Aufwand
+    wird protokolliert.
+  \item[Ergebnis] Beschreibungen der dreizehn Boards; Werkzeuge ohne Board-Tabellen;
+    Selbsttest; ein vierzehntes Board.
+  \item[Abnahme] Ein Test schlägt fehl, wenn eine Tabelle der Dokumentation von einer
+    Beschreibung abweicht. Für das Probe-Board: Zahl der Dateien außerhalb seines
+    Verzeichnisses, die geändert wurden (Ziel: keine), und Stunden bis zum bestandenen
+    Selbsttest, verglichen mit den Stunden, die \pfad{boards/README.md} für frühere Boards
+    belegt.
+  \item[Aufwand] 5 bis 6 Wochen.
+  \item[Bezug] T1, T2, G5, F2, F3; Roadmap 3.3 und 3.4.
+\end{description}
+\end{paket}
+
+\begin{paket}{AP\,5 \quad Die Arithmetik als Vertrag; schnellere Kernel in Klassen}
+\begin{description}
+  \item[Ziel] Die Regeln, auf denen \enquote{die Bits des PCs} beruhen, stehen in einem
+    Dokument mit Prüfvektoren. Jede schnellere Implementierung gehört einer Klasse an.
+  \item[Ausgangslage] Die Regeln stehen verteilt in Kommentaren und Seiten: Reihenfolge jeder
+    Summe, Rundung eines Halben von null weg, float32-Umskalierung von int8, eigene
+    Elementarfunktionen. NNLite zeigt, dass eine zweite Klasse nötig ist (höchstens ein
+    Schritt je Schicht). Die Kernel nutzen keine Vektorbefehle; auf Boards ohne
+    Gleitkommaeinheit läuft die Umskalierung in Software.
+  \item[Vorgehen] (1) Spezifikation schreiben; Prüfvektoren je Schicht und Datentyp als
+    Dateien. (2) Messen, wo die Zeit bleibt: je Schichtart auf einem Cortex-M55 (Helium), einem
+    Cortex-M33, einem ESP32 und einem Kern ohne Gleitkommaeinheit. (3) Bitgleiche
+    Beschleunigung: Vektorisierung über unabhängige Ausgabeelemente, wie die Runtime es für
+    acht Nachbarn einer Zeile bereits tut. (4) Klasse \enquote{höchstens $k$ Schritte}:
+    ganzzahlige Umskalierung für int8, Kernel aus CMSIS-NN oder ESP-NN hinter der vorhandenen
+    Beschleuniger-Schnittstelle. (5) Die Vergleiche (\pfad{train_compare}, Clusterprüfung)
+    kennen die Klasse und wählen ihre Toleranz danach.
+  \item[Ergebnis] Spezifikation mit Prüfvektoren; Messreihe; mindestens ein bitgleich
+    beschleunigter Kernel und ein Backend der zweiten Klasse.
+  \item[Abnahme] Die Runtime besteht ihre eigenen Prüfvektoren auf allen Boards. Zeit je Sample
+    des MobileNetV1 (fp32 und int8) vorher und nachher auf vier Kernen. Für die zweite Klasse:
+    Verteilung der Abweichungen in Schritten und Übereinstimmung der Klassen des Modells.
+  \item[Aufwand] 6 bis 8 Wochen. \textbf{Risiko:} Helium-Code trifft einen bekannten Fehler
+    von GCC~14.2 in Schleifen mit \code{dls}/\code{le}; die Toolchain-Datei schaltet deshalb
+    \code{-fno-branch-count-reg} ein.
+  \item[Bezug] G4, U2, U6, U4, E6.
+\end{description}
+\end{paket}
+
+\begin{paket}{AP\,6 \quad Signal-Frontend und Referenzmodelle}
+\begin{description}
+  \item[Ziel] Dieselben Merkmale auf PC und Board, auf das Bit. Vier anerkannte Aufgaben als
+    Edgeist-Modelle mit Ergebnissen je Board.
+  \item[Ausgangslage] Abschnitt~\ref{sec:befunde}, letzte Zeile. Die Modelle realer Größe sind
+    geplant und initialisiert, nicht mit trainierten Gewichten gelaufen (\pfad{README.md},
+    \enquote{Verification status}).
+  \item[Vorgehen] (1) \code{edgeist::dsp}: Fensterung, FFT, Mel-Filterbank, MFCC, Biquad-Filter,
+    Kennwerte; float32 mit fester Reihenfolge; ein Zwilling in numpy; Referenzfälle. Sinus und
+    Kosinus der FFT aus einer Tabelle oder als eigene Funktionen wie \code{exp}. (2) Ein
+    ONNX-Frontend für den Exporter. (3) Die vier Aufgaben von MLPerf Tiny (Schlüsselwörter,
+    Personen im Bild, Bildklassen, Anomalien) exportieren; ihre Schichtarten hat die Runtime.
+    (4) Genauigkeit, Zeit, RAM und Flash je Board; Vergleich mit den veröffentlichten Werten
+    anderer Frameworks auf vergleichbaren Kernen.
+  \item[Ergebnis] Bibliothek mit Python-Zwilling; ONNX-Frontend; vier Modelle mit Tabelle.
+  \item[Abnahme] Merkmale einer Aufzeichnung auf PC und drei Boards mit gleichem Digest.
+    Genauigkeit der vier Modelle innerhalb der Toleranz ihrer Referenz. Tabelle Board $\times$
+    Modell.
+  \item[Aufwand] 5 bis 6 Wochen.
+  \item[Bezug] F1, F6, E5, E6, T5.
+\end{description}
+\end{paket}
+
+\begin{paket}{AP\,7 \quad Schneller im Cluster: Kodierung, mehrere Samples unterwegs, gewählte Aufteilung}
+\begin{description}
+  \item[Ziel] Die Zeit je Sample in einem Cluster sinkt, das Ergebnis bleibt das eines Geräts.
+  \item[Ausgangslage] Abschnitt~\ref{sec:befunde}, Zeilen sieben und acht. Das Zeitmodell des
+    Steuer-Dashboards sagte die Clusterläufe vom 23.11.2026 auf 3\,\% (zwei Boards) und 11\,\%
+    (fünf Boards) vorher.
+  \item[Vorgehen] (1) Aktivierungen eines int8- oder fp16-Modells in ihrer eigenen Kodierung
+    übertragen. (2) Innerhalb eines Micro-Batches ändern sich die Gewichte nicht: mehrere
+    Samples hintereinander durch die Kette schicken oder in einem Rahmen bündeln; klären, was
+    ein Sample dem nächsten hinterlässt (Zufallsgenerator des Dropout, behaltener Zustand
+    rekurrenter Schichten) und für welche Modelle das die Bits erhält; Speicher je Knoten für
+    die Samples, die unterwegs sind. (3) Ein Planer, der aus den Board-Beschreibungen die
+    Aufteilung mit der kürzesten Zeit wählt, die auf jeden Knoten passt. (4) Optional:
+    Mittelung der Gewichte gleicher Modelle auf mehreren Geräten als zweiter Verteilmodus.
+  \item[Ergebnis] Protokoll mit Kodierung und Pipeline; Planer als Bibliotheksfunktion;
+    Messreihe.
+  \item[Abnahme] Bitgleich zu einem Prozess am PC in allen Fällen von \pfad{cluster_test.py}.
+    Bytes je Rahmen und Zeit je Sample vorher und nachher, über Ethernet und über WLAN, für
+    zwei bis fünf Knoten. Vorhersage des Zeitmodells neben der Messung.
+  \item[Aufwand] 5 bis 7 Wochen. \textbf{Risiko:} Die Pipeline braucht je Knoten Speicher für
+    jedes Sample unterwegs; auf kleinen Boards bleibt Tiefe~1.
+  \item[Bezug] D5, D6, D9, D7, T3.
+\end{description}
+\end{paket}
+
+\begin{paket}{AP\,8 \quad Telemetrie und ein Dashboard, das Abläufe zeigt}
+\begin{description}
+  \item[Ziel] Was die Firmware weiß, erreicht eine Ansicht; ein Lauf lässt sich aufzeichnen und
+    ohne Board wiedergeben.
+  \item[Ausgangslage] Abschnitt~\ref{sec:visualisierung}.
+  \item[Vorgehen] (1) Ein Ereignisformat (zuerst Textzeilen) und ein kleines Modul, das jede
+    Anwendung nutzt: Schritt, Verlust, Zeit je Schicht, Speicherspitze, Rahmen je Knoten,
+    Schichten im Beschleuniger, Signalstärke. (2) Ein Server statt zweien, der Ereignisse an die
+    Seite schiebt. (3) Aufzeichnung als Datei, Wiedergabe im Dashboard. (4) Ansichten:
+    Zeitachse eines Samples durch den Cluster, gemessen neben vorhergesagt; Anlernen von
+    Sensoren und Kamera mit Knöpfen; Karte des Speichers je Knoten; Digest je Schicht und
+    Knoten als Reihe gleicher oder ungleicher Felder. (5) Kosten der Telemetrie auf dem Gerät.
+  \item[Ergebnis] Telemetriemodul; ein Dashboard mit den Ansichten; aufgezeichnete Läufe als
+    Testdaten des Dashboards.
+  \item[Abnahme] Zeit je Sample mit und ohne Telemetrie auf drei Boards (Ziel: unter 2\,\%
+    Aufschlag, abschaltbar auf null). Ein aufgezeichneter Lauf mit fünf Boards wird ohne Board
+    wiedergegeben. Das Zeitmodell wird an mindestens zehn gemessenen Läufen bewertet.
+  \item[Aufwand] 4 bis 6 Wochen.
+  \item[Bezug] V1 bis V9, G2, T3.
+\end{description}
+\end{paket}
+
+\begin{paket}{AP\,9 \quad Showcase}
+\begin{description}
+  \item[Ziel] Ein Aufbau, der in fünf Minuten zeigt, was Edgeist kann, und der sich wiederholen
+    lässt.
+  \item[Vorgehen] Zuerst S1 (Gesten lernen, Displays zeigen die Klasse): Es braucht nichts
+    Neues. Danach nach Zuschnitt der Arbeit S5 (eine Maschine, die anders klingt oder
+    schwingt) als Demonstrator mit Anwendungsbezug oder S6 (Ziffern auf Papier im Cluster).
+    Jeder Showcase bekommt eine Aufzeichnung (AP\,8), damit er auch ohne Hardware läuft.
+  \item[Abnahme] Ablaufbeschreibung mit Stückliste; fünf Durchläufe hintereinander ohne
+    Eingriff; Messwerte (Zeit bis zur ersten richtigen Erkennung, Genauigkeit nach dem
+    Anlernen, nach einem Reset).
+  \item[Aufwand] S1: wenige Tage. S5 oder S6: 2 bis 3 Wochen.
+  \item[Bezug] S1 bis S6; Abschnitt~\ref{sec:showcase}.
+\end{description}
+\end{paket}
+
+\begin{paket}{AP\,10 \quad Methodik: Vergleichsmessung mit Verlauf, Abdeckung, Fuzzing, alle Boards im CI}
+\begin{description}
+  \item[Ziel] Die Aussagen der anderen Pakete stehen auf Messungen, die sich wiederholen lassen.
+  \item[Vorgehen] (1) Ein Messprogramm je Board, das feste Modelle rechnet und einen Datensatz
+    ausgibt (Modell, Datentyp, ms je Sample für Inferenz und Training, Speicherspitze, Flash).
+    (2) Ein nächtlicher Lauf im Labor, der die Datensätze ablegt. (3) Ein Preset mit Messung
+    der Testabdeckung. (4) Fuzz-Ziele für die vier Leser von Bytes von außen. (5) Werkzeuge,
+    die zum Code passen: \pfad{.clang-tidy} mit der Benennung des Codes, Formatprüfung,
+    Rechtschreibung; was niemand nutzt, entfernen. (6) Container je SDK, damit das CI alle
+    dreizehn Boards baut. (7) Optional: Energie je Inferenz mit einem Strommessgerät am
+    Versorgungsjumper und einem Pin, der den gemessenen Abschnitt markiert.
+  \item[Abnahme] Datensätze von mindestens sechs Boards über zwei Wochen; Abdeckung je
+    Verzeichnis als Zahl; jede Fuzz-Kampagne mit Dauer und Funden; CI baut dreizehn Boards.
+  \item[Aufwand] 4 bis 5 Wochen; für eine einzelne Arbeit genügen (1) und (3), 2 Wochen.
+  \item[Bezug] Q1 bis Q8, T4, T5.
+\end{description}
+\end{paket}
+
+\begin{paket}{AP\,11 \quad Trainingsverfahren für kleine Geräte}
+\begin{description}
+  \item[Ziel] Training auf dem Gerät, das weniger Speicher braucht und weniger vergisst.
+  \item[Ausgangslage] Drei Trainingsmodi (alles, letzte Schicht, ab einer Schicht) und drei
+    Optimierer. Der Showcase verliert beim Nachlernen von vier neuen Ziffern vier Punkte bei den
+    sechs bekannten (97,9 auf 93,7\,\%). BatchNorm-Statistiken werden nicht nachgeführt; der
+    Zustand des Optimierers ist nicht Teil eines Checkpoints; der Rückwärtslauf rechnet einen
+    Eingangsgradienten, den niemand liest.
+  \item[Vorgehen] (1) Auswahl einzelner Schichten und reines Training der Bias-Werte.
+    (2) Ein kleiner Speicher alter Samples gegen das Vergessen. (3) Lernratenplan,
+    Gewichtsabnahme, Nachführen der BatchNorm-Statistiken. (4) Den ungelesenen Gradienten
+    weglassen. (5) Vergleich auf den Daten des Showcase und der Sensoranwendung: Genauigkeit
+    auf Altem und Neuem gegen RAM und Zeit je Schritt.
+  \item[Abnahme] Jedes Verfahren mit Referenzfall im Rechenmodell und bitgleich zum PC.
+    Tabelle Verfahren $\times$ (Genauigkeit alt, Genauigkeit neu, RAM, ms je Schritt) auf zwei
+    Boards.
+  \item[Aufwand] 4 bis 5 Wochen.
+  \item[Bezug] F4, F5, U3, U7.
+\end{description}
+\end{paket}
+
+% =====================================================================================================
+\section{Zuschnitt einer Masterarbeit}\label{sec:zuschnitt}
+
+Die elf Pakete zusammen sind 47 bis 61 Wochen Arbeit, also der Umfang von etwa drei Arbeiten.
+Angenommen sind sechs Monate, rund 24 Wochen, davon drei für die Einarbeitung, fünf für
+Messreihen und Schreiben am Ende; es bleiben etwa 16 Wochen für Pakete. Drei Zuschnitte, jeder
+mit einer Forschungsfrage als Kern:
+
+\begin{xltabular}{\linewidth}{@{}P{3.4cm}LP{2.2cm}@{}}
+\toprule
+Zuschnitt & Pakete (Wochen) & Frage \\
+\midrule
+\textbf{A} Struktur und Portierbarkeit &
+  AP\,1 Schichttabelle (4), AP\,2 Anwendungsgerüst (3), AP\,4 Board-Beschreibung (5),
+  AP\,10 Messprogramm und Abdeckung (2), AP\,9 Showcase S1 (1) & FF\,1 \\
+\textbf{B} Numerik und Geschwindigkeit &
+  AP\,5 Vertrag und Kernel (7), AP\,6 Referenzmodelle und ONNX, ohne Frontend für Signale (4),
+  AP\,10 Messprogramm, Energie (3), AP\,9 Showcase S4 (1) & FF\,2 \\
+\textbf{C} Verteiltes Lernen, schneller und sichtbar &
+  AP\,7 Kodierung, Pipeline, Planer (6), AP\,8 Telemetrie und Dashboard (5),
+  AP\,3 Laufzeitkonfiguration ohne Modellbereich (3), AP\,9 Showcase S1 und S6 (2) & FF\,3, FF\,4 \\
+\bottomrule
+\end{xltabular}
+
+\begin{hinweis}[Empfehlung]
+Für \textbf{eine} Arbeit: Zuschnitt~C. Er arbeitet an dem, was nur Edgeist hat (verteiltes
+Training mit den Bits eines Geräts), seine Ergebnisse sind messbar (Zeit je Sample, Bytes je
+Rahmen, Güte des Zeitmodells) und sichtbar (Dashboard, Showcase), und er berührt die Kernel
+nicht, deren Bitgleichheit das größte Risiko wäre. Für \textbf{zwei} Arbeiten nebeneinander: A
+und C; sie ändern verschiedene Teile (A die Runtime und die Boards, C die Verteilung und die
+Werkzeuge). Zuschnitt~B setzt den Vertrag aus AP\,5 voraus und profitiert vom Messprogramm aus
+AP\,10; er passt als Zweites. AP\,11 (Trainingsverfahren) ist ein eigener, kleinerer Zuschnitt,
+etwa für eine Bachelorarbeit oder ein Projekt.
+\end{hinweis}
+
+\subsection{Zeitplan für einen Zuschnitt}
+
+\begin{xltabular}{\linewidth}{@{}P{2.0cm}L@{}}
+\toprule
+Wochen & Inhalt \\
+\midrule
+1 bis 3 & Einarbeitung: alle Presets bauen und testen, ein Board in Betrieb nehmen
+  (Handbuch, Kapitel 2 und 10), den Showcase und einen Clustertest nachvollziehen, Literatur.
+  Ergebnis: Exposé mit Messplan. \\
+4 & Messprogramm und Ausgangswerte auf den Boards: der Stand, an dem alles Spätere gemessen
+  wird. \\
+5 bis 10 & Erstes Hauptpaket, mit Tests auf dem Host; Zwischenmessung. \\
+11 bis 16 & Zweites Hauptpaket; Showcase S1 als Zwischenergebnis zum Vorzeigen. \\
+17 bis 19 & Drittes, kleineres Paket; Messreihen auf allen Boards, Wiederholungen. \\
+20 bis 24 & Auswertung und Schreiben (Stand der Technik und Methodik entstehen ab Woche~3
+  mit). \\
+\bottomrule
+\end{xltabular}
+
+\needspace{10\baselineskip}
+\subsection{Messgrößen}
+
+\begin{xltabular}{\linewidth}{@{}P{4.4cm}LP{2.4cm}@{}}
+\toprule
+Messgröße & Wie gemessen & Für \\
+\midrule
+Stellen je neuer Schicht, je neuem Board & geänderte Dateien und Zeilen einer Probe-Erweiterung
+  (\code{git diff --stat}) & FF\,1 \\
+Flash und RAM & \code{arm-none-eabi-size} und die Linker-Karte; Speicherspitze der Runtime &
+  FF\,1, FF\,2 \\
+Zeit je Sample, je Schicht & Zykluszähler der Boards (\code{CycleTimer}), Schicht-Beobachter;
+  Median und Spanne aus mindestens 100 Samples & FF\,2, FF\,3 \\
+Abweichung von den Bits des PCs & Digest der Ausgaben; in Klasse zwei Histogramm der
+  Abweichung in Schritten & FF\,2 \\
+Bytes je Rahmen, Rahmen je Sample & Zähler der Knoten (\code{NodeStats}) & FF\,3 \\
+Zeit je Sample im Cluster & Koordinator; über Ethernet und WLAN, zwei bis fünf Knoten & FF\,3 \\
+Fehler des Zeitmodells & Vorhersage gegen Messung, je Lauf in Prozent & FF\,4 \\
+Aufschlag der Telemetrie & Zeit je Sample mit und ohne & FF\,4 \\
+Energie je Inferenz (optional) & Strom am Versorgungsjumper, Pin als Marke & FF\,2 \\
+\bottomrule
+\end{xltabular}
+
+WLAN-Messungen schwanken stark (in einem der Netze dieser Tage zwischen 2 und 318\,ms je Ping):
+Boards werden am selben Tag im selben Netz gegeneinander gemessen, nicht gegen ältere Zahlen.
+
+% =====================================================================================================
+\section{Neue Boards leichter einbinden}\label{sec:boards}
+
+\subsection{Heute}
+
+Die Trennung ist gut: Anwendung, \code{main()}, Netzwerkschicht und Clustertransport sind für
+alle Boards gleich (\pfad{boards/common}), ein Board füllt kleine C-Schnittstellen. Ein weiteres
+ESP32-Board ist wenig eigenes: 83 Zeilen \pfad{board.c}, 41 Zeilen \pfad{network.c}, die
+SDK-Konfiguration und zwei Skripte. Der Aufwand liegt woanders:
+
+\begin{enumerate}
+  \item \textbf{Tabellen in acht Werkzeugen.} Presets, Hilfetext von \code{EDGEIST_BOARD}, vier
+        Tabellen und die Flash-Methoden in \pfad{cluster_test.py}, die Labordateien,
+        \pfad{resources.py} und \pfad{timing.py}, \pfad{run.py}, \pfad{net_addresses.py}.
+  \item \textbf{Tabellen in sieben Dokumenten.} \pfad{README.md}, zweimal in
+        \pfad{boards/README.md}, \pfad{examples/train_compare/README.md}, Handbuch, Quick-Start,
+        Cheat-Sheet und Portierungsleitfaden.
+  \item \textbf{Messen von Hand.} Die Budgets eines Clusterknotens (RAM allein, RAM je Peer,
+        Flash) werden je Board mit einer Knoten-Firmware gemessen und eingetragen.
+  \item \textbf{Kopierter Code.} Startdateien und Zykluszähler.
+  \item \textbf{Inbetriebnahme in Stufen von Hand}: LED und Konsole, Inferenz, Vergleich mit
+        dem PC, Checkpoints über einen Reset, Netz.
+\end{enumerate}
+
+\subsection{Ziel}
+
+\begin{enumerate}
+  \item \textbf{\pfad{boards/<name>/board.json}}, gelesen von jedem Werkzeug. Skizze, noch nicht
+        umgesetzt; die Werte sind die des NUCLEO-H563ZI:
+\begin{lstlisting}
+{
+  "name": "nucleo-h563zi", "title": "NUCLEO-H563ZI",
+  "chip": "STM32H563ZI", "core": "cortex-m33", "clock_hz": 250000000,
+  "build":   { "kind": "preset", "preset": "nucleo-h563zi-release" },
+  "flash":   { "method": "openocd-stlink-dap",
+               "target": "target/stm32h5x.cfg" },
+  "console": { "kind": "uart", "baud": 115200 },
+  "link":    { "kind": "ethernet", "stack": "lwip" },
+  "memory":  { "linker_script": "startup/STM32H563xx_FLASH.ld",
+               "ram": "RAM", "flash": "FLASH", "checkpoint": "CHECKPOINT" },
+  "sensors": [], "display": null,
+  "network": { "measured": "2026-11-19",
+               "udp_round_trip_ms": 0.50, "tcp_mb_per_s": 6.8 },
+  "speed":   { "measured": "2026-11-23",
+               "mobilenet_v1_ms_per_sample": 23.0 }
+}
+\end{lstlisting}
+  \item \textbf{Die Dokumentation folgt den Beschreibungen}: Ein Test schlägt fehl, wenn eine
+        Tabelle abweicht.
+  \item \textbf{Gemessene Budgets}: Ein Modus von \pfad{cluster_test.py} baut einen Knoten, liest
+        Karte und Protokoll und trägt die Budgets in die Beschreibung ein.
+  \item \textbf{Weniger für eine neue Chipfamilie}: \pfad{platform/cortex_m} für das, was der
+        Kern festlegt; ein Treiber für externes NOR-Flash auf einer Port-Schnittstelle. Eine
+        Familie schreibt dann nur noch, was ihr internes Flash braucht, mit einem Host-Test
+        ihrer Sektorrechnung.
+  \item \textbf{Sensoren und Display in der Beschreibung}: Ein Board mit einem bekannten Sensor
+        nennt Bus und Adresse und schreibt keinen Treiber. Neun Treiber sind vorhanden (BMI270,
+        BMM350, BNO085, DPS368, SHT4x, VCNL4040, BGT60TRxx, OV7675, SSD1306).
+  \item \textbf{\pfad{tools/new_board.py <name> --like <board>}} legt das Verzeichnis an.
+  \item \textbf{Selbsttest-Firmware} (\code{EDGEIST_BOARD_APP=selftest}): LED, Konsole, Takt,
+        Geräte-ID, Löschen, Schreiben und Lesen des Checkpoint-Bereichs, Zykluszähler, Link,
+        Adresse, Echo, je eine Zeile PASS oder FAIL. Sie ist zugleich die Rauchprobe eines
+        nächtlichen Laborlaufs.
+  \item \textbf{Ein Board außerhalb des Repositorys}: \code{EDGEIST_BOARD_DIR=<pfad>}, damit
+        das Board eines Produkts im Repository des Produkts liegt.
+  \item \textbf{Edgeist in einem fremden Build-System}: als CMake-Paket, als
+        ESP-IDF-Komponente, als Datei für ModusToolbox. Ein Projekt, das seine Board-Unterstützung
+        schon hat, braucht dann für Inferenz allein gar keine Portierung.
+  \item \textbf{Zephyr als weitere Plattform} neben Bare Metal, den beiden SDKs von Espressif,
+        dem von Bouffalo und Linux: Eine Portierung deckt dann jedes Board ab, das Zephyr
+        unterstützt. Nach der Dokumentation von Zephyr (22.11.2026, vor einer Entscheidung neu
+        zu prüfen) gibt es für neun der dreizehn Boards das Board oder zumindest den Chip;
+        nicht dabei sind das MCBSTM32F200, das ESP8266 und der Raspberry Pi Zero W, das
+        Sipeed M0S Dock wurde nicht geprüft. Ein
+        Versuch auf einem Ethernet-Board, verglichen mit der handgeschriebenen Portierung in
+        Flash, RAM, Geschwindigkeit und Zeilen, entscheidet.
+\end{enumerate}
+
+\begin{achtung}[Was nicht generiert werden soll]
+Takt, Pins, Speicherschutz und Startcode eines Boards bleiben handgeschrieben in
+\pfad{boards/<name>/board/} und \pfad{startup/}. Die Fehler der Inbetriebnahme lagen in diesem
+Code (Handbuch, Kapitel~12), und gefunden wurden sie, weil er lesbar ist. Generiert wird, was
+heute von einer Tabelle in die nächste abgeschrieben wird.
+\end{achtung}
+
+% =====================================================================================================
+\section{Bibliotheken für Funktionen}\label{sec:bibliotheken}
+
+\begin{xltabular}{\linewidth}{@{}P{3.3cm}LP{3.4cm}@{}}
+\toprule
+Bibliothek & Inhalt und Begründung & Stand \\
+\midrule
+\endhead
+Signal-Frontend \code{edgeist::dsp} &
+  Fenster, FFT, Mel-Filterbank, MFCC, Filter, Kennwerte. Geschrieben wie die Kernel (float32,
+  feste Reihenfolge) mit einem Zwilling in numpy: Dann sind die Merkmale einer Aufzeichnung am
+  PC und am Board dieselben Bits, und ein am PC trainiertes Modell gilt am Gerät unverändert.
+  CMSIS-DSP und ESP-DSP als wählbare Backends in der zweiten Klasse von AP\,5. &
+  fehlt (AP\,6) \\
+Sensoren &
+  Neun Treiber liegen in \pfad{boards/common/drivers}; die drei Boards mit Sensoren verdrahten
+  sie je von Hand. Eine Tabelle je Board und ein generisches \pfad{sensors.c}. &
+  Treiber da, Tabelle fehlt (AP\,4) \\
+Anzeige &
+  Heute Textzeilen (\code{board_status_line()}), zweimal umgesetzt: TFT 320\,$\times$\,240 des
+  MCBSTM32F200, OLED 128\,$\times$\,32 des Heltec. Eine Schnittstelle mit wenigen Grundformen
+  (Text, Balken, Kurve) zeigt Klasse und Wahrscheinlichkeiten oder den Verlust auf dem Board. &
+  Text da (AP\,4, AP\,8) \\
+Trainingsverfahren &
+  Schichtauswahl, Bias-Training, Speicher alter Samples, Lernratenplan, Gewichtsabnahme,
+  BatchNorm-Statistiken, Erkennung einer Drift als Auslöser. &
+  drei Optimierer, drei Modi (AP\,11) \\
+Kenngrößen auf dem Gerät &
+  Laufende Genauigkeit, Verwechslungsmatrix, Statistik von Verlust und Zeit in einer Struktur
+  fester Größe, gemeldet über die Telemetrie. &
+  fehlt (AP\,8, AP\,11) \\
+Referenzmodelle &
+  Die vier Aufgaben von MLPerf Tiny als Edgeist-Modelle mit Genauigkeit, Zeit, RAM und Flash je
+  Board: der Maßstab gegenüber anderen Frameworks. &
+  fehlt (AP\,6) \\
+Fremde Bibliotheken als Backend &
+  CMSIS-NN, ESP-NN, die NPUs (NNLite ist angebunden, Ethos-U55 braucht einen Weg durch den
+  Exporter). Sie runden anders als die Runtime; ihr Platz ist hinter der
+  Beschleuniger-Schnittstelle, mit ausgewiesener Klasse. &
+  Schnittstelle da (AP\,5) \\
+Werkzeuge in Python &
+  Der Exporter ist fünf Pakete, die Laborwerkzeuge sind Skripte, die Ports der Firmware stehen
+  in sechs von ihnen. Ein Paket mit einem Kommando und einem Modul für die gemeinsamen
+  Konstanten. &
+  fehlt (Roadmap E7) \\
+\bottomrule
+\end{xltabular}
+
+% =====================================================================================================
+\section{Visualisierung}\label{sec:visualisierung}
+
+\subsection{Was es gibt}
+
+\begin{itemize}
+  \item \textbf{Showcase-Ansicht} (\pfad{edgeist_dashboard.py}, Port 8090): die Knoten im Netz
+        mit Medium, Adresse und Signalstärke, die Boards an USB, das Modell mit seinen
+        Schichten, wer rechnet und wer nachtrainiert, der Verlauf des Showcase, die Statuszeilen.
+  \item \textbf{Steuer-Dashboard} (\pfad{control_dashboard/}, Port 8091): Tests zusammenstellen,
+        Modelle hochladen, Schichten den Boards zuweisen, Speicher jedes Knotens prüfen, Zeit je
+        Sample vorhersagen, bauen und auf den Boards laufen lassen.
+  \item \textbf{Auf den Boards}: Statuszeilen auf dem TFT des MCBSTM32F200 und dem OLED des
+        Heltec; die Kamerabilder mit ihren Vorhersagen als Video.
+\end{itemize}
+
+Beide Dashboards sind Server auf der Standardbibliothek von Python, die die Seite alle ein bis
+zwei Sekunden abfragt. Was sie von einem Lauf zeigen, stammt aus einer Zustandsdatei und aus
+gelesenen Konsolenzeilen.
+
+\subsection{Erweiterungen}
+
+\begin{center}
+\begin{tikzpicture}[node distance=12mm and 30mm, font=\small,
+  box/.style={draw=accent!80!black, fill=accent!6, rounded corners=2pt, align=center,
+              minimum height=10mm, minimum width=30mm, inner sep=4pt},
+  arr/.style={-{Stealth[length=2.2mm]}, accent!80!black}]
+  \node[box] (fw) {Firmware:\\Ereignisse};
+  \node[box, right=of fw] (srv) {Sammler\\(ein Server)};
+  \node[box, right=of srv] (ui) {Ansichten\\im Browser};
+  \node[box, below=of srv] (rec) {Aufzeichnung\\(Datei)};
+  \node[box, below=of fw] (disp) {Displays\\der Boards};
+  \draw[arr] (fw) -- node[above, font=\scriptsize]{Stream-Port} (srv);
+  \draw[arr] (srv) -- node[above, font=\scriptsize]{schiebt Ereignisse} (ui);
+  \draw[arr] (srv) -- node[right, font=\scriptsize]{schreibt} (rec);
+  \draw[arr] (rec) -| node[below, pos=0.3, font=\scriptsize]{Wiedergabe ohne Board} (ui);
+  \draw[arr] (fw) -- node[right, font=\scriptsize]{Statuszeilen} (disp);
+\end{tikzpicture}
+\end{center}
+
+\begin{xltabular}{\linewidth}{@{}P{0.9cm}P{3.6cm}L@{}}
+\toprule
+ & Erweiterung & Was sie zeigt, und worauf sie aufbaut \\
+\midrule
+\endhead
+V1 & Telemetrie aus der Firmware &
+  Ein Ereignisformat auf dem Stream-Port: Verlust eines Schritts, Zeit jeder Schicht (der
+  Beobachter \code{set_layer_observer()} existiert), Speicherspitze, Rahmen eines Knotens
+  (\code{NodeStats}), Schichten im Beschleuniger (\code{RuntimeStats}), Signalstärke. Alles
+  Weitere baut darauf. \\
+V2 & Ein Dashboard, Ereignisse statt Abfragen &
+  Ein Server mit Ansichten (Labor, Test, Lauf, Ergebnisse), der Ereignisse an die Seite schiebt
+  (Server-Sent Events brauchen keine Bibliothek). \\
+V3 & Aufzeichnung und Wiedergabe &
+  Die Ereignisse eines Laufs in einer Datei: für die Lehre, für einen Vortrag, für die
+  Abbildungen einer Arbeit, und als Testdaten des Dashboards selbst. \\
+V4 & Der Weg eines Samples durch den Cluster &
+  Eine Zeitachse je Sample: welcher Knoten rechnet, welche Verbindung trägt, wer wartet;
+  gemessen neben der Vorhersage des Zeitmodells. Macht sichtbar, warum fünf Knoten 58\,s
+  brauchen und zwei Knoten 6\,s. \\
+V5 & Anlernen im Browser &
+  Signal oder Bild in Echtzeit, die Vorhersage, ein Knopf je Klasse (\code{label <k>}),
+  daneben \code{save} und \code{forget}. Ersetzt für eine Vorführung
+  \pfad{sensor_teach.py}. \\
+V6 & Speicher als Bild &
+  Die Puffer der Arena und die Bereiche des Flash (Modell, Trainable-Abbild, Checkpoint A und
+  B) je Knoten: zeigt, warum eine Aufteilung nicht passt. \\
+V7 & Dieselben Bits, sichtbar &
+  Ein Digest der Ausgabe jeder Schicht je Knoten als Reihe von Feldern, gleich oder ungleich:
+  zeigt die Eigenschaft, die Edgeist auszeichnet, und zeigt, wo zwei Läufe auseinandergehen. \\
+V8 & Ergebnisse über die Zeit &
+  Die Datensätze des Messprogramms (AP\,10) als Tabelle Board $\times$ Modell und als Verlauf
+  über die Commits. \\
+V9 & Die Displays der Boards &
+  Klasse und Wahrscheinlichkeiten oder die Verlustkurve auf TFT und OLED. \\
+\bottomrule
+\end{xltabular}
+
+Die Reihenfolge ist V1, dann V3 und V5 (beide klein und sofort nützlich für den Showcase), dann
+V4 als der Teil mit wissenschaftlichem Ertrag: die Bewertung des Zeitmodells an gemessenen
+Abläufen.
+
+% =====================================================================================================
+\section{Showcase}\label{sec:showcase}
+
+\subsection{Was im Labor vorhanden ist}
+
+\begin{xltabular}{\linewidth}{@{}P{4.0cm}P{3.1cm}L@{}}
+\toprule
+Board & Kern, Anbindung & Sensoren, Anzeige, Besonderes \\
+\midrule
+\endhead
+NUCLEO-H563ZI & Cortex-M33, Ethernet & -- \\
+NUCLEO-F767ZI & Cortex-M7, Ethernet & -- \\
+NUCLEO-N657X0-Q & Cortex-M55, Ethernet & schnellstes Board (MobileNetV1 in 7,4\,ms) \\
+FRDM-MCXN947 & Cortex-M33, Ethernet & Temperatur, Tastfeld; Kamera geschrieben, nicht getestet \\
+MCBSTM32F200 & Cortex-M3 ohne FPU, Ethernet & \textbf{TFT 2,4\,Zoll, 320\,$\times$\,240}, als Statusanzeige \\
+PSOC Edge E84 AI Kit & Cortex-M55, WLAN & \textbf{16 Kanäle}: Beschleunigung, Drehrate,
+  Magnetfeld, Druck, Temperatur, Feuchte, zwei Mikrofone (Pegel), 60-GHz-Radar (Abstand,
+  Bewegung); NPU NNLite; Kamera geschrieben, nicht getestet \\
+CodeCell C6 & RISC-V ohne FPU, WLAN & \textbf{8 Kanäle}: Beschleunigung, Drehrate, Licht, Nähe \\
+Heltec WiFi Kit 8 & ESP8266, WLAN & \textbf{OLED 128\,$\times$\,32}, als Statusanzeige \\
+Thing Plus, LOLIN32, D1 Mini & ESP32 (zwei Kerne), WLAN & -- \\
+Sipeed M0S Dock & RISC-V mit FPU, WLAN & -- \\
+Raspberry Pi Zero W & ARM1176, Linux, WLAN & \textbf{Kamera} (OV5647), Bilder als Video im Netz \\
+\bottomrule
+\end{xltabular}
+
+\subsection{Kandidaten}
+
+\begin{xltabular}{\linewidth}{@{}P{0.8cm}P{3.6cm}LP{3.4cm}@{}}
+\toprule
+ & Showcase & Vorhanden & Fehlt \\
+\midrule
+\endhead
+S1 & Ein Board lernt Gesten, die Displays zeigen die Klasse &
+  alles: Die Sensoranwendung lernt Klassen über das Netz und behält sie im Checkpoint; ein
+  Klassenwechsel geht als Statuszeile ins Netz, beide Displays zeigen sie &
+  nichts; schöner mit V5 \\
+S2 & Die Kamera lernt Gegenstände &
+  alles: MobileNetV3-Small in 1,3\,s je Bild auf dem Raspberry Pi, Klassen über das Netz
+  gelernt, Bilder mit Vorhersage als Video &
+  nichts; schöner mit V5 \\
+S3 & Anwesenheit per Radar &
+  die zwei Radarkanäle des PSOC Edge in der Sensoranwendung &
+  ein dafür angelerntes Modell, eine Aufzeichnung \\
+S4 & Die NPU an und aus &
+  die Mess-Firmware: 8,0 gegen 19,2\,ms &
+  Schalter in der gemeinsamen Anwendung, eine Ansicht \\
+S5 & Eine Maschine, die anders klingt oder schwingt &
+  Training mit mittlerem quadratischem Fehler, \code{Linear}-Schichten für einen Autoencoder &
+  Merkmale (AP\,6), ein Modus, der \enquote{normal} ohne Labels lernt; ein Lüfter oder
+  kleiner Motor \\
+S6 & Ziffern auf Papier, vom Cluster erkannt &
+  der bestehende Showcase und der Kameratreiber &
+  Kamera als Quelle des Clusters (AP\,2), Ausschneiden der Ziffer \\
+\bottomrule
+\end{xltabular}
+
+\subsection{Empfehlung: S1 als Proof of Concept}
+
+\begin{merke}[Ablauf in fünf Minuten]
+\begin{enumerate}[leftmargin=*]
+  \item Der CodeCell C6 liegt ruhig. Das TFT und das OLED zeigen die zuletzt erkannte Klasse.
+  \item Anlernen: Das Board wird 15 Sekunden geschüttelt, während das Werkzeug \code{label 1}
+        sendet; danach 15 Sekunden gekippt mit \code{label 2}. Das Board trainiert in dieser
+        Zeit selbst, in Micro-Batches von fünf Fenstern.
+  \item Erkennen: Schütteln, Kippen, Ruhe. Die Displays wechseln mit.
+  \item \code{save}, dann Reset oder Strom weg und wieder an: Das Board erkennt die Gesten
+        weiter. \code{forget} bringt die Werksgewichte zurück.
+\end{enumerate}
+\end{merke}
+
+Der Showcase zeigt in dieser Reihenfolge, was man von einem Mikrocontroller nicht erwartet: Er
+lernt auf dem Gerät, er behält das Gelernte über einen Reset, und ein zweites Gerät zeigt das
+Ergebnis. Die Befehle gibt es:
+
+{\parfillskip=0pt plus 1fil\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}
+boards/codecell-c6/tools/idf.sh -D EDGEIST_BOARD_APP=sensors -p /dev/ttyACM0 flash
+python3 boards/common/tools/sensor_teach.py <adresse> info
+python3 boards/common/tools/sensor_teach.py <adresse> label 1 --time 15
+python3 boards/common/tools/sensor_teach.py <adresse> watch --time 10
+python3 boards/common/tools/sensor_teach.py <adresse> save
+\end{lstlisting}
+\end{minipage}\par}
+
+Gemessen auf den Boards (READMEs): Der CodeCell C6 liest seine acht Kanäle in 1,0\,ms und
+tastet mit 25\,Hz ab; auf dem PSOC Edge geht ein Fenster in 250\,\textmu s durch das Modell, und eine
+Klasse ist in zehn Sekunden angelernt.
+
+\textbf{Zu tun vor der ersten Vorführung:} (1) Den CodeCell C6 und den Heltec neu bauen und
+flashen; beide sind seit dem Wechsel des Labor-WLANs am 23.11.2026 nicht geflasht und treten
+dem Netz \code{edgeist-lab} erst mit dem nächsten Build bei. (2) Den Ablauf einmal ganz
+durchgehen und die Zeiten notieren. (3) Für eine Vorführung ohne Tastatur die Ansicht V5.
+Aufwand ohne (3): ein Tag.
+
+Als Demonstrator einer Masterarbeit eignet sich S5: Er hat einen Anwendungsbezug
+(Zustandsüberwachung), braucht das Signal-Frontend und ein Lernen ohne Labels, und sein Ergebnis
+lässt sich messen (Erkennungsrate einer aufgeklebten Unwucht gegen Fehlalarme).
+
+% =====================================================================================================
+\section{Was an der Dokumentation korrigiert wurde}\label{sec:doku}
+
+Die Prüfung mit Skripten fand keinen Pfad, keine Option, kein Preset und keinen Bezeichner, den
+es nicht gibt. Veraltet waren Aussagen, die beim Schreiben stimmten:
+
+\begin{itemize}
+  \item \textbf{Elementarfunktionen.} \pfad{doc/architecture.md} und \pfad{doc/activations.md}
+        schrieben noch, \code{exp} und \code{tanh} kämen aus der C-Bibliothek und ihr letztes
+        Bit könne abweichen; ebenso ein Kommentar in \pfad{activations.hpp}. Seit dem 23.11.2026
+        rechnet die Runtime sie selbst.
+  \item \textbf{PyTorch.} \pfad{examples/train_compare/README.md} nannte Export und Training mit
+        PyTorch als nicht ausgeführt; beide laufen seit dem 24.11.2026 in den Tests.
+  \item \textbf{int8-Tabelle neu gemessen.} Mit Adam ist jetzt auch der Bias gleich, die
+        Erklärung mit \code{pow} gilt nicht mehr; die Zeile für MobileNetV2 hatte ältere Werte
+        (jetzt 51 von 64 richtig, Verlust 0,920).
+  \item \textbf{Treiberlisten.} \pfad{doc/checkpointing.md} führte nur den Flash-Treiber des
+        STM32H5; es sind zehn. \pfad{doc/networking.md} kannte das Backend für Bouffalos WLAN
+        nicht.
+  \item \textbf{Stand der Prüfung.} Die Zeile \enquote{Checkpoints} in \pfad{README.md}, die
+        Seite zu den rekurrenten Schichten (\enquote{nichts lief am Board}) und der Abschnitt
+        zum Cluster in \pfad{doc/stm32h563zi.md} beschrieben einen Stand ohne Hardware.
+  \item \textbf{Tests.} \pfad{doc/testing.md} führt jetzt alle Gruppen der 99 Tests, auch die
+        Flash-Tests von vier weiteren Familien, den Echo-Test und die Läufe mit ausgerichtetem
+        Gleitkommazugriff.
+  \item \textbf{Kleineres.} \pfad{scripts/} wird vom CI nicht aufgerufen; der Compiler ist
+        g++~14.2; das Vorwort des Handbuchs nannte fünf Boards und einen Stichtag; ein
+        Verzeichnis im Änderungskapitel.
+\end{itemize}
+
+Die Liste im Einzelnen steht im \pfad{CHANGELOG.md} unter \enquote{Second review}.
+
+% =====================================================================================================
+\section{Abgrenzung und Risiken}\label{sec:risiken}
+
+\begin{itemize}
+  \item \textbf{Veröffentlichung.} Der Zweig liegt lokal. Vor einem Push sind offen: die
+        Bestätigung der Lizenzlage (zwei Binärdateien von Herstellern), ob die drei deutschen
+        Momentaufnahmen vom 18.11.2026 bleiben, und der erste Lauf des CI (\pfad{doc/roadmap.md},
+        Abschnitt~2.1). Das ist nicht Teil einer Masterarbeit, aber ihre Voraussetzung, wenn sie
+        im Repository arbeiten soll.
+  \item \textbf{Hardware.} Mehrere Boards brauchen Handgriffe (das NUCLEO-N657X0-Q einen Jumper
+        und einen Reset für einen Knoten im RAM); die Brücke zwischen Ethernet und WLAN ist ein
+        Provisorium mit 10\,Mbit/s. Ein nächtlicher Lauf braucht das gelöst.
+  \item \textbf{Bitgleichheit.} Jede Änderung an Kernel, Reihenfolge oder Protokoll kann sie
+        brechen. Die Tests finden das sofort; der Preis ist, dass Optimierungen, die anderswo
+        selbstverständlich sind (Umordnen von Summen, FMA), hier eine Klasse brauchen (AP\,5).
+  \item \textbf{Schätzungen.} Die Wochenangaben sind Schätzungen aus der Kenntnis des Codes,
+        nicht aus Erfahrung mit einer Bearbeitung durch Dritte. Der Messplan am Ende der
+        Einarbeitung ist die Stelle, an der sie zu korrigieren sind.
+\end{itemize}
+
+% =====================================================================================================
+\section{Literatur und Systeme zum Einstieg}\label{sec:literatur}
+
+\begin{achtung}[Vor der Verwendung prüfen]
+Die Angaben sind aus dem Gedächtnis zusammengestellt und nicht nachgeschlagen. Titel, Autoren,
+Jahr und Ort sind in der Recherche zu prüfen; die Liste ist ein Einstieg, kein
+Literaturverzeichnis.
+\end{achtung}
+
+\begin{itemize}
+  \item R.~David u.\,a.: \emph{TensorFlow Lite Micro: Embedded Machine Learning on TinyML
+        Systems}. MLSys 2021.
+  \item L.~Lai, N.~Suda, V.~Chandra: \emph{CMSIS-NN: Efficient Neural Network Kernels for Arm
+        Cortex-M CPUs}. 2018.
+  \item J.~Lin u.\,a.: \emph{MCUNet: Tiny Deep Learning on IoT Devices}. NeurIPS 2020.
+  \item J.~Lin u.\,a.: \emph{On-Device Training Under 256KB Memory}. NeurIPS 2022.
+  \item H.~Cai u.\,a.: \emph{TinyTL: Reduce Memory, Not Parameters for Efficient On-Device
+        Learning}. NeurIPS 2020.
+  \item H.~Ren, D.~Anicic, T.~Runkler: \emph{TinyOL: TinyML with Online-Learning on
+        Microcontrollers}. IJCNN 2021.
+  \item Fraunhofer IMS: \emph{AIfES}, ein Framework für Training auf Mikrocontrollern.
+  \item O.~Gupta, R.~Raskar: \emph{Distributed Learning of Deep Neural Network over Multiple
+        Agents}. 2018 (Split Learning).
+  \item B.~McMahan u.\,a.: \emph{Communication-Efficient Learning of Deep Networks from
+        Decentralized Data}. AISTATS 2017 (Federated Averaging).
+  \item C.~Thapa u.\,a.: \emph{SplitFed: When Federated Learning Meets Split Learning}. AAAI 2022.
+  \item B.~Jacob u.\,a.: \emph{Quantization and Training of Neural Networks for Efficient
+        Integer-Arithmetic-Only Inference}. CVPR 2018.
+  \item C.~Banbury u.\,a.: \emph{MLPerf Tiny Benchmark}. NeurIPS Datasets and Benchmarks 2021.
+  \item J.~Kirkpatrick u.\,a.: \emph{Overcoming Catastrophic Forgetting in Neural Networks}.
+        PNAS 2017.
+  \item IEEE Std 754-2019; D.~Goldberg: \emph{What Every Computer Scientist Should Know About
+        Floating-Point Arithmetic}. 1991.
+  \item A.~Howard u.\,a.: \emph{MobileNets} (2017); M.~Sandler u.\,a.: \emph{MobileNetV2} (2018);
+        A.~Howard u.\,a.: \emph{Searching for MobileNetV3} (2019).
+\end{itemize}
+
+Im Repository: \pfad{doc/architecture.md} (Aufbau), \pfad{doc/testing.md} (Tests und
+Elementarfunktionen), \pfad{doc/distributed_protocol.md}, \pfad{doc/hardware_acceleration.md},
+\pfad{boards/README.md}, das Handbuch \pfad{doc/de/edgeist_handbuch.pdf} und die Liste aller
+offenen Arbeiten \pfad{doc/roadmap.md}.
+
+% =====================================================================================================
+\appendix
+\section{Arbeitspakete und die Liste der offenen Arbeiten}\label{anh:zuordnung}
+
+Die Kürzel sind die von \pfad{doc/roadmap.md}: R Repository, U Runtime, E Exporter, D mehrere
+Geräte, T Werkzeuge und Tests, G Struktur, F Funktionsbibliotheken, Q Methodik, V Visualisierung,
+S Showcases.
+
+\begin{xltabular}{\linewidth}{@{}P{1.4cm}P{5.2cm}L@{}}
+\toprule
+Paket & Inhalt & Kürzel der Roadmap \\
+\midrule
+AP\,1 & Schichttabelle, Auswahl je Modell & G1, U8, U5 \\
+AP\,2 & Anwendungsgerüst & G2, U4 \\
+AP\,3 & Laufzeitkonfiguration, Modell über das Netz, Schlüssel & G3, D8, D1, D4 \\
+AP\,4 & Board-Beschreibung, Treiber, Selbsttest & T1, T2, G5, F2, F3, Abschnitte 3.3 und 3.4 \\
+AP\,5 & Vertrag der Arithmetik, Kernel & G4, U2, U6, U4, E6 \\
+AP\,6 & Signal-Frontend, Referenzmodelle, ONNX & F1, F6, E5, T5 \\
+AP\,7 & Kodierung, Pipeline, Planer, Mittelung & D5, D6, D9, D7, T3 \\
+AP\,8 & Telemetrie, Dashboard & V1 bis V9 \\
+AP\,9 & Showcase & S1 bis S6 \\
+AP\,10 & Messprogramm, Abdeckung, Fuzzing, CI & Q1 bis Q8, T4 \\
+AP\,11 & Trainingsverfahren & F4, F5, U3, U7 \\
+\midrule
+ohne Paket & vor einer Veröffentlichung und laufende Pflege & R5 bis R7, U1, E1, E7, E8, D2, D3,
+  T6, Q9 \\
+\bottomrule
+\end{xltabular}
+
+\end{document}

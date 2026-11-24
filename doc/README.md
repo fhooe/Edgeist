@@ -11,7 +11,8 @@ on the device, compare) is [`examples/train_compare/README.md`](../examples/trai
 | [`architecture.md`](architecture.md) | the parts of the repository and how they fit together: libraries, the way from a model file to a result, where memory comes from, conventions of the code |
 | [`testing.md`](testing.md) | presets, the golden model, what each test program covers, comparison with version 2.0.0, end-to-end tests, how to add a test, what the tests do not show |
 | [`../CHANGELOG.md`](../CHANGELOG.md) | what changed since version 2.0.0, behaviour changes, compatibility |
-| [`roadmap.md`](roadmap.md) | open work (2026-11-24), how boards could be added more easily, how this tree, the other branches of the repository and the earlier PSOC Edge work come together |
+| [`roadmap.md`](roadmap.md) | open work (2026-11-24): single points, and from a second review the structure of the code, libraries of functions, method, visualisation and showcases; how boards could be added more easily; how this tree, the other branches of the repository and the earlier PSOC Edge work come together |
+| [`de/edgeist_masterarbeit.pdf`](de/edgeist_masterarbeit.pdf) | in German: the findings of the second review worked out as the task of a master's thesis: research questions, eleven work packages with criteria and effort, three ways to cut a thesis out of them, measures, a schedule |
 
 ## Models
 
@@ -77,11 +78,14 @@ on the device, compare) is [`examples/train_compare/README.md`](../examples/trai
 | How can a distributed model be larger than any one device? | [`file_format.md`](file_format.md) section 3.3 (partition images); [`distributed_protocol.md`](distributed_protocol.md), "Partition images"; [`../examples/train_compare/README.md`](../examples/train_compare/README.md) section 14.4 |
 | What has been run on hardware? | thirteen boards since 2026-11-19 ([`../boards/README.md`](../boards/README.md) and the READMEs of the boards); [`../README.md`](../README.md), "Verification status"; [`stm32h563zi.md`](stm32h563zi.md) |
 | What is still open? | [`roadmap.md`](roadmap.md) |
+| How could the structure be more generic, and a board be added with less work? | [`roadmap.md`](roadmap.md), sections 2.7 and 3; in German with work packages: [`de/edgeist_masterarbeit.pdf`](de/edgeist_masterarbeit.pdf) |
+| What could be shown with the lab's boards, sensors and displays, and how could runs be made visible? | [`roadmap.md`](roadmap.md), sections 2.10 and 2.11 |
 
 ## German documents
 
 [`de/`](de/README.md) holds the documents in German: a handbook for first-time users, a quick
 start, a two-page cheat sheet and a guide to the board firmware and to porting it (LaTeX
-sources and PDF files, kept up to date with the English pages), and three snapshots of
+sources and PDF files, kept up to date with the English pages), the open work as the task of
+a master's thesis (the counterpart of [`roadmap.md`](roadmap.md)), and three snapshots of
 2026-11-18 as PDF files (the published state before this version, `c31c625`; version 2.1.0;
 a guide that follows `examples/train_compare`). The English pages are the reference.

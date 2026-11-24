@@ -76,7 +76,8 @@ Since 2026-11-24 an inference can hand its int8 `Linear` and `Conv2d` layers to 
 NPU of the PSOC Edge: 8.0 ms per sample instead of 19.2 ms for the int8 MobileNetV1 of
 `train_compare`, with results close to the software's and no longer the bits of the PC
 ([`doc/hardware_acceleration.md`](doc/hardware_acceleration.md)).
-What is open and what comes next: [`doc/roadmap.md`](doc/roadmap.md).
+What is open and what comes next: [`doc/roadmap.md`](doc/roadmap.md); in German, worked out as
+the task of a master's thesis: [`doc/de/edgeist_masterarbeit.pdf`](doc/de/edgeist_masterarbeit.pdf).
 A guide in German for first-time users: [`doc/de/edgeist_handbuch.pdf`](doc/de/edgeist_handbuch.pdf);
 shorter, also in German: a quick start with an example for every feature
 ([`doc/de/edgeist_quickstart.pdf`](doc/de/edgeist_quickstart.pdf)) and a two-page cheat sheet
@@ -339,7 +340,8 @@ option, [`doc/file_format.md`](doc/file_format.md) the format byte by byte.
 | [`doc/testing.md`](doc/testing.md) | how everything is tested |
 | [`doc/de/edgeist_handbuch.pdf`](doc/de/edgeist_handbuch.pdf) | German guide for first-time users: setup, models, inference, retraining, distributed execution, boards, troubleshooting |
 | [`doc/de/edgeist_quickstart.pdf`](doc/de/edgeist_quickstart.pdf), [`doc/de/edgeist_cheatsheet.pdf`](doc/de/edgeist_cheatsheet.pdf) | German quick start (every feature with an example that runs, and its output) and two-page cheat sheet (commands, options, API, boards) |
-| [`doc/roadmap.md`](doc/roadmap.md) | open work, how boards could be added more easily, and how the repository's other branches and the earlier PSOC Edge work can be integrated |
+| [`doc/roadmap.md`](doc/roadmap.md) | open work (also structure, libraries of functions, method, visualisation, showcases), how boards could be added more easily, and how the repository's other branches and the earlier PSOC Edge work can be integrated |
+| [`doc/de/edgeist_masterarbeit.pdf`](doc/de/edgeist_masterarbeit.pdf) | German: the open work as the task of a master's thesis (research questions, work packages, criteria, schedule) |
 | [`doc/restore_plan.md`](doc/restore_plan.md), [`doc/next_version_plan.md`](doc/next_version_plan.md) | plans and status of the work behind this version |
 
 ## Verification status
