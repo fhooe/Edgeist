@@ -1,24 +1,49 @@
-**.venv
-**.vscode/
-**.devcontainer/
-**dist/
-**__pycache__/
-**.egg-info/
-**.idea/
-**.json
-**.hex
-**.bin
-**-ubyte
-**.gz
-**.pth
-**cmake-build-*/
-**build/
-**_version.py
-**.cache
-**model.hex
-**model_trainable.hex
-**model_enums.h
-**model_structs.h
-**model_types.h
-**.code-workspace
-dataset/
+# Build output and local environments
+/build/
+cmake-build-*/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+.cache/
+.idea/
+*.code-workspace
+
+# Generated headers belong into a build directory, never into the source root
+# (boards/common/cmake/EdgeistFirmware.cmake refuses to write them here).
+/generated/
+
+# State of local tools
+/.claude/
+
+# Local credentials: never commit them. Templates: boards/common/wlan_credentials.cmake.example,
+# boards/esp32-poe-iso/bridge_credentials.cmake.example
+wlan_credentials.cmake
+wlan_credentials.*.cmake
+bridge_credentials.cmake
+
+# Output of Espressif's SDKs inside a board directory
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock
+
+# Data sets and models that the tools download or write in place
+*-ubyte
+*.pth
+/dataset/
+nmcm/*/output/
+
+# Generated documentation of Infineon's libraries, which no build needs (HTML, 70 MB; it stays
+# on a machine that has it, and is at github.com/Infineon/<library> for everyone else)
+/boards/psoc-edge-e84-ai/drivers/**/docs/
+
+# Infineon's libraries under its end user licence agreement are not redistributed here:
+# boards/psoc-edge-e84-ai/tools/fetch_drivers.py fetches the three the firmware needs
+# (README.md of the board, "Third-party code"). se-rt-services-utils and cy_tdm.c are not used.
+/boards/psoc-edge-e84-ai/drivers/emusb-host/
+/boards/psoc-edge-e84-ai/drivers/mtb-srf/
+/boards/psoc-edge-e84-ai/drivers/wifi-resources/
+/boards/psoc-edge-e84-ai/drivers/se-rt-services-utils/
+/boards/psoc-edge-e84-ai/drivers/mtb-dsl-pse8xxgp/pdl/drivers/source/cy_tdm.c
