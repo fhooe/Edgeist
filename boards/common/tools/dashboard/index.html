@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edgeist Cluster</title>
+<style>
+  :root {
+    --bg: #0f1419; --panel: #171e26; --panel-2: #1e2731; --line: #2b3643; --text: #e6edf3; --muted: #8b98a7;
+    --ethernet: #4cc2ff; --wlan: #b48cff; --bridge: #f2c14e; --ok: #3fd18a; --warn: #f2c14e; --off: #59636f; --usb: #63a4ff;
+    --infer: #4cc2ff; --retrain: #ff9f43; --coordinator: #9aa7b5; --bad: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 20px; margin: 0; letter-spacing: .3px; }
+  header .sub { color: var(--muted); }
+  header .spacer { flex: 1; }
+  .pill { padding: 3px 12px; border-radius: 999px; font-weight: 600; font-size: 13px; background: var(--panel-2); border: 1px solid var(--line); }
+  .pill.training { background: rgba(255,159,67,.15); border-color: var(--retrain); color: var(--retrain); }
+  .pill.done { background: rgba(63,209,138,.15); border-color: var(--ok); color: var(--ok); }
+  .pill.failed { background: rgba(255,107,107,.15); border-color: var(--bad); color: var(--bad); }
+  main { display: grid; grid-template-columns: minmax(330px, 34%) 1fr; gap: 16px; padding: 16px 24px 24px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+  section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 0 0 10px; display: flex; gap: 8px; align-items: baseline; }
+  section h2 .note { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .right { display: grid; gap: 16px; align-content: start; min-width: 0; }
+  .group { margin-top: 12px; }
+  .group-title { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 8px; }
+  .group-title .bar { width: 22px; height: 3px; border-radius: 2px; }
+  .cards { display: grid; gap: 8px; }
+  .card { background: var(--panel-2); border: 1px solid var(--line); border-left: 4px solid var(--off); border-radius: 9px; padding: 8px 10px; display: grid; gap: 3px; }
+  .card.online.ethernet { border-left-color: var(--ethernet); }
+  .card.online.wlan { border-left-color: var(--wlan); }
+  .card.online.bridge { border-left-color: var(--bridge); }
+  .card.offline { opacity: .55; }
+  .card .top { display: flex; align-items: center; gap: 8px; }
+  .card .name { font-weight: 700; font-size: 16px; }
+  .card .model { color: var(--muted); font-size: 12px; }
+  .card .meta { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--off); flex: none; }
+  .dot.online { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.stale { background: var(--warn); }
+  .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+  .badge { font-size: 11px; padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
+  .badge.usb { color: var(--usb); border-color: var(--usb); }
+  .badge.role-infer { color: var(--infer); border-color: var(--infer); }
+  .badge.role-retrain { color: #111; background: var(--retrain); border-color: var(--retrain); font-weight: 700; }
+  .badge.role-coord { color: var(--text); border-color: var(--coordinator); }
+  .rssi { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; margin-left: 4px; vertical-align: -1px; }
+  .rssi i { width: 3px; background: var(--off); border-radius: 1px; }
+  .rssi i.on { background: var(--wlan); }
+  .empty { color: var(--muted); font-size: 13px; padding: 6px 2px; }
+  /* Model strip */
+  .strip { display: grid; gap: 4px 3px; overflow-x: auto; padding-bottom: 4px; }
+  .span { border-radius: 7px; padding: 5px 8px; font-size: 12.5px; font-weight: 700; display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; overflow: hidden; }
+  .span small { font-weight: 500; opacity: .85; }
+  .layer { background: var(--panel-2); border: 1px solid var(--line); border-radius: 7px; padding: 6px 6px 7px; min-width: 62px; display: grid; gap: 2px; text-align: center; }
+  .layer .lname { font-weight: 700; font-size: 13px; }
+  .layer .lkind { color: var(--muted); font-size: 11px; }
+  .layer .lparams { font-size: 11px; font-variant-numeric: tabular-nums; }
+  .layer.trainable { border-color: var(--retrain); box-shadow: inset 0 0 0 1px rgba(255,159,67,.35); }
+  .layer.trainable .lparams { color: var(--retrain); }
+  .layer.frozen .lparams { color: var(--muted); }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; margin-top: 8px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+  /* Training */
+  .phase { display: flex; gap: 10px; align-items: baseline; margin-bottom: 10px; flex-wrap: wrap; }
+  .phase .message { color: var(--muted); }
+  .numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .number { background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; }
+  .number .label { color: var(--muted); font-size: 12px; }
+  .number .value { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .number .value .arrow { color: var(--muted); font-weight: 400; font-size: 18px; padding: 0 4px; }
+  .number .value .after { color: var(--ok); }
+  .charts { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; }
+  .chart-title { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .facts { color: var(--muted); font-size: 12.5px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .facts b { color: var(--text); font-weight: 600; }
+  /* Log */
+  .log { font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 210px; overflow-y: auto; white-space: pre-wrap; color: #c9d4df; }
+  .log .from { color: var(--muted); }
+  .tabs { display: flex; gap: 6px; margin-left: auto; }
+  .tabs button { background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 2px 9px; cursor: pointer; font-size: 12px; }
+  .tabs button.active { color: var(--text); border-color: var(--muted); }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px; } .charts, .numbers { grid-template-columns: 1fr; } header { padding: 12px; flex-wrap: wrap; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Edgeist Cluster</h1>
+  <span class="sub" id="title">waiting for data…</span>
+  <span class="spacer"></span>
+  <span class="pill" id="phase">idle</span>
+  <span class="sub" id="clock"></span>
+</header>
+<main>
+  <section id="nodes">
+    <h2>Nodes <span class="note" id="nodes-note"></span></h2>
+    <div class="cards" id="pc"></div>
+    <div class="group"><div class="group-title"><span class="bar" style="background:var(--ethernet)"></span>Ethernet</div><div class="cards" id="ethernet"></div></div>
+    <div class="group"><div class="group-title"><span class="bar" style="background:var(--wlan)"></span>WLAN</div><div class="cards" id="wlan"></div></div>
+    <div class="group"><div class="group-title"><span class="bar" style="background:var(--bridge)"></span>Bridge between Ethernet and WLAN</div><div class="cards" id="bridge"></div></div>
+  </section>
+  <div class="right">
+    <section>
+      <h2>Model and who computes it <span class="note" id="model-note"></span></h2>
+      <div class="strip" id="strip"><div class="empty">No model: start examples/showcase/run.py, or the dashboard with --model and --trainable.</div></div>
+      <div class="legend">
+        <span style="--c: var(--infer)">frozen: inference only</span>
+        <span style="--c: var(--retrain)">trainable: retrained on its node</span>
+        <span style="--c: var(--coordinator)">this PC: coordinator with the data</span>
+      </div>
+    </section>
+    <section>
+      <h2>Training <span class="note" id="run-note"></span></h2>
+      <div class="phase"><span class="pill" id="phase2">no run</span><span class="message" id="message"></span></div>
+      <div class="numbers" id="numbers"></div>
+      <div class="charts">
+        <div><div class="chart-title">Accuracy per digit, before (outline) and after the retraining</div><svg id="classes" viewBox="0 0 420 170" width="100%"></svg></div>
+        <div><div class="chart-title">Training loss per epoch on the cluster</div><svg id="loss" viewBox="0 0 340 170" width="100%"></svg></div>
+      </div>
+      <div class="facts" id="facts"></div>
+    </section>
+    <section>
+      <h2>Log <span class="tabs"><button id="tab-status" class="active">status lines (UDP 7010)</button><button id="tab-run">coordinator</button></span></h2>
+      <div class="log" id="log"></div>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (text) => String(text ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const NODE_COLORS = ["#9aa7b5", "#4cc2ff", "#38d0c5", "#7aa8ff", "#5fd38d", "#c792ea", "#82aaff", "#4dd0e1", "#aed581", "#90caf9", "#80cbc4", "#b39ddb"];
+let logTab = "status";
+$("tab-status").onclick = () => { logTab = "status"; $("tab-status").classList.add("active"); $("tab-run").classList.remove("active"); };
+$("tab-run").onclick = () => { logTab = "run"; $("tab-run").classList.add("active"); $("tab-status").classList.remove("active"); };
+
+function duration(seconds) {
+  if (seconds == null || isNaN(seconds)) return "";
+  seconds = Math.round(Number(seconds));
+  if (seconds < 120) return seconds + " s";
+  if (seconds < 7200) return Math.round(seconds / 60) + " min";
+  return Math.round(seconds / 3600) + " h";
+}
+function percent(value) { return value == null ? "–" : (100 * value).toFixed(1) + "%"; }
+function nodeColor(node) {
+  if (!node) return "var(--off)";
+  if (String(node.role || "").includes("retrain")) return "var(--retrain)";
+  if (node.index === 0) return "var(--coordinator)";
+  return NODE_COLORS[node.index % NODE_COLORS.length];
+}
+function rssiBars(rssi) {
+  if (rssi == null) return "";
+  const value = Number(rssi), on = value > -55 ? 4 : value > -65 ? 3 : value > -75 ? 2 : 1;
+  return `<span class="rssi" title="${esc(rssi)} dBm">${[4, 7, 10, 12].map((h, i) => `<i style="height:${h}px" class="${i < on ? "on" : ""}"></i>`).join("")}</span>`;
+}
+function roleBadge(board, runNode) {
+  const node = runNode || board;
+  if (!node || node.role == null) return "";
+  const layers = node.layers ? ` [${node.layers[0]}, ${node.layers[1]})` : "";
+  const role = String(node.role);
+  if (role.includes("retrain")) return `<span class="badge role-retrain">retrains${layers}</span>`;
+  if (role.includes("coordinator")) return `<span class="badge role-coord">coordinator${layers}</span>`;
+  return `<span class="badge role-infer" style="color:${nodeColor(node)};border-color:${nodeColor(node)}">infers${layers}</span>`;
+}
+
+function renderNodes(state) {
+  const run = state.run;
+  const runNodes = Object.fromEntries((run?.nodes || []).map((node) => [node.name, node]));
+  const pc = state.pc || {};
+  const pcNode = runNodes["PC"];
+  $("pc").innerHTML = `<div class="card online ethernet" style="border-left-color:var(--coordinator)">
+    <div class="top"><span class="dot online"></span><span class="name">this PC</span><span class="model">${esc(pc.hostname)}</span>
+      <span class="badges">${pcNode ? roleBadge(null, pcNode) : '<span class="badge">dashboard</span>'}</span></div>
+    <div class="meta">${(pc.interfaces || []).map((i) => `${esc(i.name)} ${esc(i.ip)}/${i.prefix} (${i.link === "wlan" ? "WLAN" : "Ethernet"})`).join(" · ") || "no IPv4 address"}</div></div>`;
+  const groups = { ethernet: [], wlan: [], bridge: [] };
+  let online = 0, usb = 0;
+  for (const board of state.boards || []) {
+    const link = board.online ? board.link : board.expected_link || board.link || "ethernet";
+    const runNode = runNodes[board.name];
+    online += board.online ? 1 : 0;
+    usb += board.usb ? 1 : 0;
+    const status = board.online ? "online" : board.usb ? "on USB, not in the network" : "not seen";
+    const dot = board.online ? (board.age > 6 ? "stale" : "online") : "";
+    const stations = Number(board.stations ?? 0);
+    const bridgeMeta = link === "bridge" && board.wlan ? ` · WLAN "${esc(board.wlan)}", ${stations} station${stations === 1 ? "" : "s"}` : "";
+    const meta = board.online || board.ip
+      ? `${esc(board.ip)}${board.via ? " · " + esc(board.via) : ""}${bridgeMeta}${board.uptime ? " · up " + duration(board.uptime) : ""}${board.online ? "" : " · last seen " + duration(board.age) + " ago"}`
+      : status;
+    const card = `<div class="card ${board.online ? "online" : "offline"} ${link}">
+      <div class="top"><span class="dot ${dot}"></span><span class="name">${esc(board.name)}</span>
+        <span class="model">${esc(board.board)}${link === "wlan" && board.online ? rssiBars(board.rssi) : ""}</span>
+        <span class="badges">${board.usb ? '<span class="badge usb">USB</span>' : ""}${board.monitor ? '<span class="badge">display</span>' : ""}${board.unknown ? '<span class="badge">not in a lab file</span>' : ""}${roleBadge(board, runNode)}</span></div>
+      <div class="meta">${meta}</div></div>`;
+    (groups[link] || groups.ethernet).push({ online: board.online || !!runNode, usb: board.usb, card });
+  }
+  for (const [id, list] of Object.entries(groups)) {
+    list.sort((a, b) => (b.online - a.online) || (b.usb - a.usb));
+    $(id).innerHTML = list.map((item) => item.card).join("") || '<div class="empty">none</div>';
+  }
+  $("nodes-note").textContent = `${online} in the network, ${usb} on USB`;
+}
+
+function renderModel(state) {
+  const run = state.run, model = state.model;
+  const layers = model?.layers?.length ? model.layers : (run?.showcase?.layers || []).map((layer) => ({ index: layer.index, name: layer.name, kind: "", trainable: layer.trainable ? layer.parameters : 0, frozen: layer.trainable ? 0 : layer.parameters }));
+  if (!layers.length) return;
+  const nodes = run?.nodes || [];
+  const columns = layers.length;
+  let html = "";
+  for (const node of nodes) {
+    const [first, last] = node.layers || [0, 0];
+    if (last <= first) continue;
+    const color = nodeColor(node);
+    const dark = String(node.role || "").includes("retrain") || node.index === 0;
+    html += `<div class="span" style="grid-row:1;grid-column:${first + 1}/${last + 1};background:${color};color:${dark ? "#111" : "#0b1620"}">
+      <span>${esc(node.name)}</span><small>${String(node.role || "").includes("retrain") ? "retrains" : node.index === 0 ? "coordinator" : "infers"}</small></div>`;
+  }
+  for (const layer of layers) {
+    const trainable = (layer.trainable || 0) > 0;
+    const params = (layer.trainable || 0) + (layer.frozen || 0);
+    const node = nodes.find((n) => n.layers && layer.index >= n.layers[0] && layer.index < n.layers[1]);
+    const color = node ? nodeColor(node) : "var(--line)";
+    html += `<div class="layer ${trainable ? "trainable" : "frozen"}" style="grid-row:2;grid-column:${layer.index + 1};border-top:3px solid ${color}">
+      <span class="lname">${esc(layer.name || layer.kind)}</span><span class="lkind">${esc(layer.name ? layer.kind : "#" + layer.index)}</span>
+      <span class="lparams">${params ? params.toLocaleString("en") + (trainable ? " trained" : " frozen") : "no parameters"}</span></div>`;
+  }
+  $("strip").style.gridTemplateColumns = `repeat(${columns}, minmax(62px, 1fr))`;
+  $("strip").innerHTML = html;
+  const trainable = layers.reduce((sum, layer) => sum + (layer.trainable || 0), 0);
+  const frozen = layers.reduce((sum, layer) => sum + (layer.frozen || 0), 0);
+  $("model-note").textContent = `${layers.length} layers, ${(trainable + frozen).toLocaleString("en")} parameters: ${frozen.toLocaleString("en")} frozen, ${trainable.toLocaleString("en")} trainable${model?.source ? " · " + model.source : ""}`;
+}
+
+function classAccuracy(perClass) {
+  return Object.fromEntries(Object.entries(perClass || {}).map(([digit, [right, total]]) => [digit, total ? right / total : null]));
+}
+function groupAccuracy(perClass, known, newOnes) {
+  let right = 0, total = 0;
+  for (const [digit, [r, t]] of Object.entries(perClass || {})) {
+    if ((Number(digit) < known) === !newOnes) { right += r; total += t; }
+  }
+  return total ? right / total : null;
+}
+
+function renderTraining(state) {
+  const run = state.run;
+  const phase = run?.phase || "no run";
+  for (const id of ["phase", "phase2"]) {
+    $(id).textContent = phase;
+    $(id).className = "pill " + (["training", "before", "after", "connecting", "flashing", "building", "dry-run", "verify", "checking"].includes(phase) ? "training" : phase === "done" ? "done" : phase === "failed" ? "failed" : "");
+  }
+  $("message").textContent = run ? run.message + (run.age > 30 && !["done", "failed"].includes(phase) ? ` (no update for ${duration(run.age)})` : "") : "Start a run: python3 examples/showcase/run.py";
+  $("title").textContent = run?.showcase?.title || "";
+  if (!run) return;
+  const training = run.training || {};
+  const known = run.showcase?.known_digits ?? 10;
+  const before = training.per_class_before, after = training.per_class_after;
+  const box = (label, b, a) => `<div class="number"><div class="label">${label}</div><div class="value">${percent(b)}<span class="arrow">→</span><span class="after">${percent(a)}</span></div></div>`;
+  $("numbers").innerHTML = box("Test accuracy, all digits", training.accuracy_before, training.accuracy_after)
+    + box(`Digits 0–${known - 1} (the PC learned them)`, groupAccuracy(before, known, false), groupAccuracy(after, known, false))
+    + box(`Digits ${known}–9 (learned on the cluster)`, groupAccuracy(before, known, true), groupAccuracy(after, known, true));
+  drawClasses(classAccuracy(before), classAccuracy(after), known);
+  drawLoss(training.epoch_losses || [], training.epochs);
+  const facts = [];
+  if (training.epochs) facts.push(`<b>${training.epochs}</b> epochs, batch <b>${training.batch_size}</b>, SGD learning rate <b>${training.learning_rate}</b>`);
+  if (training.samples) facts.push(`<b>${training.samples}</b> training samples over the cluster in <b>${Number(training.seconds).toFixed(1)} s</b> (${(1000 * training.seconds / training.samples).toFixed(1)} ms per sample, ${training.frames} frames)`);
+  if (training.verify) facts.push(esc(training.verify));
+  if (run.left_out?.length) facts.push("left out: " + run.left_out.map(esc).join(", "));
+  $("facts").innerHTML = facts.join("<br>");
+  $("run-note").textContent = run.showcase?.pc_training ? `PC training: ${run.showcase.data?.pc_train} images of the digits 0–${known - 1}, ${run.showcase.pc_training.epochs} epochs` : "";
+}
+
+function drawClasses(before, after, known) {
+  const svg = $("classes"), w = 420, h = 170, left = 30, bottom = 20, top = 8;
+  const slot = (w - left - 6) / 10, bar = slot * 0.62, y = (v) => top + (1 - v) * (h - top - bottom);
+  let out = "";
+  for (const v of [0, 0.5, 1]) out += `<line x1="${left}" x2="${w}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${left - 6}" y="${y(v) + 4}" text-anchor="end">${v * 100}%</text>`;
+  for (let d = 0; d < 10; d++) {
+    const x = left + d * slot + (slot - bar) / 2, isNew = d >= known, color = isNew ? "var(--retrain)" : "var(--infer)";
+    const b = before[d], a = after[d];
+    if (a != null) out += `<rect x="${x}" y="${y(a)}" width="${bar}" height="${y(0) - y(a)}" rx="3" fill="${color}" opacity=".85"><title>digit ${d}: ${percent(a)} after</title></rect>`;
+    if (b != null) out += `<rect x="${x}" y="${y(b)}" width="${bar}" height="${Math.max(0.5, y(0) - y(b))}" rx="3" fill="none" stroke="var(--text)" stroke-dasharray="3 2" opacity=".75"><title>digit ${d}: ${percent(b)} before</title></rect>`;
+    out += `<text x="${x + bar / 2}" y="${h - 5}" text-anchor="middle" style="fill:${isNew ? "var(--retrain)" : "var(--muted)"}">${d}</text>`;
+  }
+  svg.innerHTML = out;
+}
+
+function drawLoss(losses, epochs) {
+  const svg = $("loss"), w = 340, h = 170, left = 34, bottom = 20, top = 8, right = 8;
+  const n = Math.max(epochs || 0, losses.length, 2), max = Math.max(...losses, 0.1);
+  const x = (i) => left + (i / (n - 1)) * (w - left - right), y = (v) => top + (1 - v / max) * (h - top - bottom);
+  let out = "";
+  for (const v of [0, max / 2, max]) out += `<line x1="${left}" x2="${w - right}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${left - 5}" y="${y(v) + 4}" text-anchor="end">${v.toFixed(v < 1 ? 2 : 1)}</text>`;
+  out += `<text x="${left}" y="${h - 4}">1</text><text x="${w - right}" y="${h - 4}" text-anchor="end">${n}</text>`;
+  if (losses.length) {
+    out += `<polyline fill="none" stroke="var(--retrain)" stroke-width="2.5" points="${losses.map((v, i) => `${x(i)},${y(v)}`).join(" ")}"/>`;
+    const last = losses.length - 1;
+    out += `<circle cx="${x(last)}" cy="${y(losses[last])}" r="4" fill="var(--retrain)"/><text x="${Math.min(x(last) + 6, w - 60)}" y="${y(losses[last]) - 6}" style="fill:var(--text)">${losses[last].toFixed(3)}</text>`;
+  } else {
+    out += `<text x="${w / 2}" y="${h / 2}" text-anchor="middle">no epoch yet</text>`;
+  }
+  svg.innerHTML = out;
+}
+
+function renderLog(state) {
+  const box = $("log");
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+  if (logTab === "status") {
+    box.innerHTML = (state.status_lines || []).map((line) => `<span class="from">${new Date(line.time * 1000).toLocaleTimeString()} ${esc(line.from)}</span>  ${esc(line.text)}`).join("\n") || '<span class="from">No status line yet (UDP 7010).</span>';
+  } else {
+    box.textContent = (state.run?.log || []).join("\n") || "No coordinator output yet.";
+  }
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+async function refresh() {
+  try {
+    const response = await fetch("/api/state", { cache: "no-store" });
+    const state = await response.json();
+    renderNodes(state); renderModel(state); renderTraining(state); renderLog(state);
+    $("clock").textContent = new Date(state.now * 1000).toLocaleTimeString();
+  } catch (error) {
+    $("clock").textContent = "dashboard server not reachable";
+  }
+}
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

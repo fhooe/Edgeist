@@ -1,0 +1,6 @@
+{
+    "cmake.sourceDirectory": "${workspaceFolder}/../..",
+    "cmake.useCMakePresets": "always",
+    "C_Cpp.default.compileCommands": "${workspaceFolder}/../../build/nucleo-h563zi-debug/compile_commands.json",
+    "edgeist.openocd": "/usr/local/bin/sudoopenocd"
+}

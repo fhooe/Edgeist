@@ -1,2 +1,0 @@
-# Third-party code: not checked with the project's clang-tidy configuration.
-Checks: "-*"

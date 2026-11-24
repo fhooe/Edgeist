@@ -1,0 +1,4 @@
+# The WLAN credentials of this machine (see wlan_credentials.cmake.example).
+wlan_credentials.cmake
+# Saved credentials of other WLANs, e.g. wlan_credentials.hotspot.cmake (copy one over wlan_credentials.cmake to switch back).
+wlan_credentials.*.cmake

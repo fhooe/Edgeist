@@ -1,0 +1,55 @@
+/* Generated from boards/common/app/edgeist_board_config.h.in by CMake. Do not edit: change the
+   EDGEIST_BOARD_* cache variables instead (see boards/README.md). */
+#ifndef EDGEIST_BOARD_CONFIG_H
+#define EDGEIST_BOARD_CONFIG_H
+
+/* Network: static address (also the fall-back when DHCP gets no answer). */
+#define EDGEIST_BOARD_USE_DHCP @EDGEIST_BOARD_USE_DHCP_VALUE@
+#define IP_ADDR0 @_ip_0@U
+#define IP_ADDR1 @_ip_1@U
+#define IP_ADDR2 @_ip_2@U
+#define IP_ADDR3 @_ip_3@U
+#define NETMASK_ADDR0 @_mask_0@U
+#define NETMASK_ADDR1 @_mask_1@U
+#define NETMASK_ADDR2 @_mask_2@U
+#define NETMASK_ADDR3 @_mask_3@U
+#define GW_ADDR0 @_gw_0@U
+#define GW_ADDR1 @_gw_1@U
+#define GW_ADDR2 @_gw_2@U
+#define GW_ADDR3 @_gw_3@U
+/* Echo service (UDP and TCP) of the lwIP network attachment; 0: off. */
+#define EDGEIST_BOARD_ECHO_PORT @EDGEIST_BOARD_ECHO_PORT@U
+/* Address announcement (UDP broadcast) to the laptop; 0: off. */
+#define EDGEIST_BOARD_ANNOUNCE_PORT @EDGEIST_BOARD_ANNOUNCE_PORT@U
+/* Test status lines (UDP broadcast, edgeist_net_status()); 0: off. */
+#define EDGEIST_BOARD_STATUS_PORT @EDGEIST_BOARD_STATUS_PORT@U
+/* Commands to the application (UDP, edgeist_net_command()); 0: off. */
+#define EDGEIST_BOARD_COMMAND_PORT @EDGEIST_BOARD_COMMAND_PORT@U
+/* The stream of the application to its clients (TCP, edgeist_net_stream_*()); 0: off. */
+#define EDGEIST_BOARD_STREAM_PORT @EDGEIST_BOARD_STREAM_PORT@U
+
+/* Cluster: one node per line, "<index> <a.b.c.d>:<port>". A single line means stand-alone. */
+#define EDGEIST_BOARD_NODE_INDEX @EDGEIST_BOARD_NODE_INDEX@U
+#define EDGEIST_BOARD_NODE_COUNT @_node_count@U
+#define EDGEIST_BOARD_PEER_TABLE "@_peer_table@"
+/* First layer of node 1, 2, ...; empty: layers are divided evenly. */
+#define EDGEIST_BOARD_SPLIT_COUNT @_split_count@U
+#define EDGEIST_BOARD_SPLIT_LIST @_split_list@
+
+/* Application. */
+#define EDGEIST_BOARD_TRAIN_EPOCHS @EDGEIST_BOARD_TRAIN_EPOCHS@U
+#define EDGEIST_BOARD_BATCH_SIZE @EDGEIST_BOARD_BATCH_SIZE@U
+#define EDGEIST_BOARD_LEARNING_RATE @EDGEIST_BOARD_LEARNING_RATE@F
+/* 0: every layer with a trainable block is trained; N: only the layers from N on (FrozenLayerTraining). */
+#define EDGEIST_BOARD_FROZEN_PREFIX @EDGEIST_BOARD_FROZEN_PREFIX@U
+#define EDGEIST_BOARD_ARENA_BYTES @EDGEIST_BOARD_ARENA_BYTES@U
+/* Sensor application: samples per second of every channel. */
+#define EDGEIST_BOARD_SENSOR_RATE_HZ @EDGEIST_BOARD_SENSOR_RATE_HZ@U
+/* Camera application: size and rate of the camera's frames (0 x 0 in the other applications). */
+#define EDGEIST_BOARD_CAMERA_WIDTH @_camera_width@U
+#define EDGEIST_BOARD_CAMERA_HEIGHT @_camera_height@U
+#define EDGEIST_BOARD_CAMERA_FPS @EDGEIST_BOARD_CAMERA_FPS@U
+#define EDGEIST_BOARD_TRAINABLE_BYTES @_trainable_bytes@U
+#define EDGEIST_BOARD_VERSION "@EDGEIST_FIRMWARE_VERSION@"
+
+#endif /* EDGEIST_BOARD_CONFIG_H */

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edgeist Control</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Edgeist Control</h1>
+  <span class="sub" id="test-title">new test</span><span class="dirty" id="dirty" title="changes not saved" hidden>●</span>
+  <span class="spacer"></span>
+  <button class="pill run-pill" id="run-pill" hidden title="the run that is running now"></button>
+  <span class="pill" id="verdict">no model</span>
+  <div class="menu" id="menu">
+    <button class="menu-button" id="menu-button" aria-haspopup="true" aria-expanded="false">Tests ▾</button>
+    <div class="menu-list" id="menu-list" role="menu" hidden>
+      <button role="menuitem" data-action="new">New test</button>
+      <button role="menuitem" data-action="open">Open saved test…</button>
+      <button role="menuitem" data-action="save">Save</button>
+      <button role="menuitem" data-action="save-as">Save as…</button>
+      <hr>
+      <button role="menuitem" data-action="download">Download as JSON</button>
+      <button role="menuitem" data-action="import">Load from a JSON file…</button>
+      <hr>
+      <button role="menuitem" data-action="delete">Delete saved test…</button>
+    </div>
+  </div>
+  <span class="sub" id="clock"></span>
+</header>
+<div class="banner" id="banner" hidden></div>
+<main>
+  <section id="nodes">
+    <h2>Nodes <span class="note" id="nodes-note"></span></h2>
+    <div class="cards" id="pc"></div>
+    <div class="group"><div class="group-title"><span class="bar-mark" style="background:var(--ethernet)"></span>Ethernet</div><div class="cards" id="ethernet"></div></div>
+    <div class="group"><div class="group-title"><span class="bar-mark" style="background:var(--wlan)"></span>WLAN</div><div class="cards" id="wlan"></div></div>
+    <details class="unavailable" id="unavailable">
+      <summary><span id="unavailable-title">Not available now</span></summary>
+      <div class="cards" id="offline"></div>
+    </details>
+  </section>
+  <div class="right">
+    <section id="detail-section">
+      <h2>Node <span class="note" id="detail-note">click a board on the left</span><button class="close" id="detail-close" title="close" hidden>×</button></h2>
+      <div id="detail"><div class="empty">The memory of a board (total, available, for inference, for training) shows here when you click it in the list on the left.</div></div>
+    </section>
+    <section id="test-section">
+      <h2>Test <span class="note" id="test-note"></span></h2>
+      <div class="form-row">
+        <label class="field grow">Name <input id="name" type="text" placeholder="name of the test" maxlength="80"></label>
+        <div class="field">Runs on
+          <div class="segmented" role="radiogroup" id="scope">
+            <button role="radio" data-scope="single">one controller</button>
+            <button role="radio" data-scope="network">the network</button>
+          </div>
+        </div>
+      </div>
+      <div class="form-row">
+        <label class="field">Training
+          <select id="mode">
+            <option value="inference">inference only</option>
+            <option value="full">retrain every layer</option>
+            <option value="last_layer">retrain the last layer</option>
+            <option value="frozen_prefix">retrain from a layer on</option>
+          </select>
+        </label>
+        <label class="field" id="prefix-field" hidden>from layer <input id="prefix" type="number" min="0" step="1" value="0"></label>
+        <label class="field">Optimizer
+          <select id="optimizer"><option value="sgd">SGD</option><option value="momentum">momentum</option><option value="adam">Adam</option></select>
+        </label>
+        <label class="field" id="bptt-field" hidden>BPTT window <input id="bptt" type="number" min="0" step="1" value="0"></label>
+        <label class="field grow">Notes <input id="notes" type="text" placeholder="what the test is for" maxlength="300"></label>
+      </div>
+      <div class="table-scroll"><table class="node-table" id="node-table">
+        <thead><tr><th>Node</th><th>Board</th><th>Layers</th><th>RAM for inference</th><th>RAM with retraining</th><th>Flash</th><th title="the time model: compute on this node and the frames from the node before it, per sample">Time per sample</th><th></th></tr></thead>
+        <tbody id="node-rows"></tbody>
+      </table></div>
+      <div class="form-row actions">
+        <label class="field">Add a board
+          <select id="add-board"><option value="">choose…</option></select>
+        </label>
+        <button id="divide-even" title="the layers divided evenly on valid cuts, as the device program divides them by default">Divide evenly</button>
+        <button id="divide-fit" title="memory: the division of cluster_test.py, the fullest board least full in flash and RAM; time: the least time per sample that fits every board (both may reorder the boards behind node 0)">Fit to the boards</button>
+        <select id="fit-by" title="what Fit to the boards optimizes"><option value="fit">by memory (cluster_test.py)</option><option value="time">by time per sample</option></select>
+        <span class="hint" id="divide-note"></span>
+      </div>
+    </section>
+    <section id="model-section">
+      <h2>Model <span class="note" id="model-note">none yet</span></h2>
+      <div class="form-row model-inputs">
+        <div class="drop" id="drop">
+          <div><b>Give a model to the page:</b> drop <code>model.hex</code> and <code>model_trainable.hex</code> here, or choose them:</div>
+          <div class="form-row">
+            <label class="field">Model image <input id="file-model" type="file" accept=".hex,.bin,.nmcf"></label>
+            <label class="field">Trainable image <input id="file-trainable" type="file" accept=".hex,.bin"></label>
+            <label class="field grow">Name <input id="model-name" type="text" placeholder="name (default: the file name)" maxlength="80"></label>
+            <button id="upload" class="primary">Upload</button>
+          </div>
+        </div>
+      </div>
+      <div class="form-row">
+        <label class="field grow">Models given to the page <select id="stored-models"><option value="">choose…</option></select></label>
+        <label class="field grow">Models in this repository <select id="repo-models"><option value="">choose…</option></select></label>
+      </div>
+      <div class="strip" id="strip"><div class="empty">No model yet.</div></div>
+      <div class="legend">
+        <span style="--c: var(--frozen)">frozen in this test: inference only</span>
+        <span style="--c: var(--retrain)">retrained in this test</span>
+        <span class="cut-legend">valid cut between two nodes</span>
+      </div>
+    </section>
+    <section id="checks-section">
+      <h2>Checks <span class="note" id="checks-note"></span></h2>
+      <ul class="findings" id="findings"><li class="empty">Nothing to check yet.</li></ul>
+      <div class="timeline" id="timeline" hidden></div>
+      <div class="facts" id="rule"></div>
+    </section>
+    <section id="run-section">
+      <h2>Run <span class="note" id="run-note">the saved test, with its boards and its division (run_test.py, with the steps of cluster_test.py)</span></h2>
+      <ul class="findings" id="run-ready"><li class="empty">Nothing to run yet.</li></ul>
+      <div class="form-row">
+        <label class="field">Lab file <select id="run-lab"></select></label>
+        <label class="field">Subnet <input id="run-subnet" type="text" placeholder="as in the lab file" maxlength="15" size="12"></label>
+        <label class="field">Gateway <input id="run-gateway" type="text" placeholder="as in the lab file" maxlength="15" size="12"></label>
+        <label class="field">Wait for the log (s) <input id="run-timeout" type="number" min="60" step="60" value="1200"></label>
+        <label class="field">Afterwards <span class="inline"><input id="run-keep" type="checkbox"> keep the nodes on the boards</span></label>
+      </div>
+      <div class="form-row actions">
+        <button id="run-build" class="primary" title="host runs and the firmware of every node; no board is touched">Build only</button>
+        <button id="run-boards" class="danger" title="flashes the boards of the test, runs it, compares, and gives every board its default firmware back">Run on the boards…</button>
+        <button id="run-stop" hidden>Stop</button>
+        <span class="hint" id="run-hint"></span>
+      </div>
+      <div id="run-progress" hidden>
+        <div class="phase"><span class="pill" id="run-phase"></span><span class="message" id="run-message"></span></div>
+        <div class="table-scroll"><table class="node-table run-nodes"><thead><tr><th>Node</th><th>Board</th><th>Layers</th><th>Status</th><th>Arena (measured on this PC)</th><th>Memory of the linked firmware</th></tr></thead>
+          <tbody id="run-nodes"></tbody></table></div>
+        <div class="results" id="run-results"></div>
+        <pre class="log" id="run-log"></pre>
+        <div class="facts" id="run-folder"></div>
+      </div>
+      <details class="history" id="run-history"><summary id="run-history-title">Earlier runs</summary><div class="run-list" id="run-list"></div></details>
+    </section>
+  </div>
+</main>
+<dialog id="open-dialog">
+  <h3>Saved tests <span class="note" id="open-folder"></span></h3>
+  <div class="test-list" id="test-list"></div>
+  <div class="dialog-actions"><button id="open-cancel">Close</button></div>
+</dialog>
+<dialog id="ask-dialog">
+  <form method="dialog" id="ask-form">
+    <h3 id="ask-title"></h3>
+    <p class="ask-text" id="ask-text"></p>
+    <input type="text" id="ask-input" maxlength="80" hidden>
+    <div class="dialog-actions"><button type="button" id="ask-cancel">Cancel</button><button value="ok" id="ask-ok" class="primary">OK</button></div>
+  </form>
+</dialog>
+<input type="file" id="import-file" accept=".json,application/json" hidden>
+<div class="toast" id="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
