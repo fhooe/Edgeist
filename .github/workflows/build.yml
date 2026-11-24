@@ -4,17 +4,30 @@ on:
   push:
   pull_request:
 
+# Every job runs in Debian 13 (trixie), the system of the devcontainer and of the machine these
+# sources were developed and tested on: g++ 14.2, CMake 3.31, Python 3.13, numpy 2.2 and the Arm
+# GNU toolchain 14.2.rel1 come from its packages.
+#
+# Not built here, because their toolchains are not packages of the system: the boards on
+# Espressif's SDKs (ESP-IDF, ESP8266 RTOS SDK), the Sipeed M0S Dock (Bouffalo's RISC-V GCC) and
+# the cross build for the Raspberry Pi Zero W (it needs the sysroot of the board's system).
+# Nothing here runs on a board: boards/README.md, "The lab at a glance".
 jobs:
   host:
     runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+      options: --cap-add=SYS_PTRACE # the leak check of AddressSanitizer stops its own threads
     strategy:
       fail-fast: false
       matrix:
-        preset: [host-debug, host-release, inference-only]
+        preset: [host-debug, host-release, inference-only, asan, ubsan]
     steps:
-      - uses: actions/checkout@v4
       - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake g++
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git ninja-build cmake g++ gcc python3 python3-numpy
+      - uses: actions/checkout@v4
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
       - name: Build
@@ -22,46 +35,67 @@ jobs:
       - name: Test
         run: ctest --preset ${{ matrix.preset }} --output-on-failure
 
-  sanitizers:
+  # The Python suites with PyTorch, in the versions of requirements.txt. Without PyTorch the tests
+  # that need it skip themselves, as in the job above.
+  python:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        preset: [asan, ubsan]
+    container: debian:trixie
     steps:
+      - name: Install build tools and Python
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git ninja-build cmake g++ gcc python3 python3-venv python3-pip
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake g++
-      - name: Configure
-        run: cmake --preset ${{ matrix.preset }}
-      - name: Build
-        run: cmake --build --preset ${{ matrix.preset }} --parallel
-      - name: Test
-        run: ctest --preset ${{ matrix.preset }} --output-on-failure
+      - name: Python environment with numpy and PyTorch (CPU)
+        run: |
+          python3 -m venv /venv
+          numpy=$(grep -E '^numpy' requirements.txt)
+          torch=$(grep -E '^torch~' requirements.txt)
+          /venv/bin/pip install --no-cache-dir "$numpy"
+          /venv/bin/pip install --no-cache-dir "$torch" --index-url https://download.pytorch.org/whl/cpu
+          echo /venv/bin >> "$GITHUB_PATH"
+      - name: Host programs (the tests run the device program and build the memory planner)
+        run: |
+          cmake --preset host-release
+          cmake --build --preset host-release --parallel
+      - name: Exporter tests
+        run: python3 -m unittest discover -s nmcm/tests
+      - name: train_compare tests
+        run: python3 -m unittest discover -s examples/train_compare/tests
+      - name: Control dashboard tests
+        run: python3 -m unittest discover -s boards/common/tools/control_dashboard/tests
 
-  # Cross build of the NUCLEO-H563ZI firmware with the GNU Arm toolchain. It also proves
-  # that the Edgeist libraries build for a Cortex-M33 without exceptions and RTTI.
+  # Cross builds of the firmware of the Arm boards. They also prove that the Edgeist libraries
+  # build for a microcontroller without exceptions and RTTI.
   firmware:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    container: debian:trixie
     strategy:
       fail-fast: false
       matrix:
-        preset: [stm32h563zi-debug, stm32h563zi-release]
+        board: [nucleo-h563zi, nucleo-f767zi, nucleo-n657x0-q, frdm-mcxn947, mcbstm32f200, psoc-edge-e84-ai]
     steps:
-      - uses: actions/checkout@v4
       - name: Install the Arm GNU toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build cmake gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git ninja-build cmake python3 \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
           arm-none-eabi-gcc --version
+      - uses: actions/checkout@v4
+      # Three libraries of Infineon are under its end user licence and not in the repository
+      # (boards/psoc-edge-e84-ai/README.md, "Third-party code"). The firmware built here is not
+      # published.
+      - name: Fetch Infineon's libraries that are not in the repository
+        if: matrix.board == 'psoc-edge-e84-ai'
+        run: python3 boards/psoc-edge-e84-ai/tools/fetch_drivers.py
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }}
+        run: cmake --preset ${{ matrix.board }}-release
       - name: Libraries build with -fno-exceptions -fno-rtti
         run: |
-          cmake --build --preset ${{ matrix.preset }} --target edgeist_runtime edgeist_distributed
+          cmake --build --preset ${{ matrix.board }}-release --target edgeist_runtime edgeist_distributed
           python3 - <<'PY'
           import json, sys
-          commands = json.load(open("build/${{ matrix.preset }}/compile_commands.json"))
+          commands = json.load(open("build/${{ matrix.board }}-release/compile_commands.json"))
           libraries = [c for c in commands if "/runtime/src/" in c["file"] or "/distributed/src/" in c["file"]]
           missing = [c["file"] for c in libraries if "-fno-exceptions" not in c["command"] or "-fno-rtti" not in c["command"]]
           print(f"{len(libraries)} library sources checked")
@@ -69,35 +103,23 @@ jobs:
               sys.exit("not compiled with -fno-exceptions -fno-rtti: " + ", ".join(missing))
           PY
       - name: Build firmware
-        run: cmake --build --preset ${{ matrix.preset }}
+        run: cmake --build --preset ${{ matrix.board }}-release
       - name: Size report
         run: |
-          elf=build/${{ matrix.preset }}/examples/stm32-h563zi/edgeist-stm32h563zi.elf
+          elf=build/${{ matrix.board }}-release/boards/${{ matrix.board }}/edgeist-${{ matrix.board }}.elf
           {
-            echo "### ${{ matrix.preset }}"
+            echo "### ${{ matrix.board }}"
             echo '```'
             arm-none-eabi-size "$elf"
-            arm-none-eabi-size -A -d "$elf" | grep -E '^(section|\.isr_vector|\.text|\.rodata|\.data|\.bss|\._user_heap_stack|Total)'
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Upload firmware
-        uses: actions/upload-artifact@v4
-        with:
-          name: firmware-${{ matrix.preset }}
-          if-no-files-found: error
-          path: |
-            build/${{ matrix.preset }}/examples/stm32-h563zi/edgeist-stm32h563zi.elf
-            build/${{ matrix.preset }}/examples/stm32-h563zi/edgeist-stm32h563zi.bin
-            build/${{ matrix.preset }}/examples/stm32-h563zi/edgeist-stm32h563zi.hex
-            build/${{ matrix.preset }}/examples/stm32-h563zi/edgeist-stm32h563zi.map
       # The same firmware as the worker of a two-board cluster and without training support:
-      # the configurations that the two presets do not compile.
+      # the configurations that the preset does not compile.
       - name: Build cluster and inference-only variants
-        if: matrix.preset == 'stm32h563zi-release'
+        if: matrix.board == 'nucleo-h563zi'
         run: |
-          cmake --preset stm32h563zi-release -B build/stm32h563zi-cluster \
+          cmake --preset nucleo-h563zi-release -B build/nucleo-h563zi-cluster \
             "-DEDGEIST_BOARD_PEERS=192.168.31.250:47000;192.168.31.251:47000" -DEDGEIST_BOARD_NODE_INDEX=1
-          cmake --build build/stm32h563zi-cluster
-          cmake --preset stm32h563zi-release -B build/stm32h563zi-inference -DEDGEIST_ENABLE_TRAINING=OFF
-          cmake --build build/stm32h563zi-inference
-
+          cmake --build build/nucleo-h563zi-cluster
+          cmake --preset nucleo-h563zi-release -B build/nucleo-h563zi-inference -DEDGEIST_ENABLE_TRAINING=OFF
+          cmake --build build/nucleo-h563zi-inference
