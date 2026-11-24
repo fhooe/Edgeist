@@ -271,7 +271,7 @@ checkpoints.restore_factory(sram_image); // the original weights are always avai
 
 Two A/B slots keep the previous checkpoint intact until the new one has been verified, so a power cut during a commit leaves either the old or the new weights. A header with CRC32, sequence number and model fingerprint prevents loading damaged data or weights that belong to another model. The container layout, recovery rules and wear considerations are in [`checkpointing.md`](checkpointing.md).
 
-Embedded targets implement the four-function `FlashDriver` interface for their flash (`platform/stm32h5` for the STM32H5 family); hosts and tests use `SimulatedFlashDriver`, which can inject a power loss at any byte.
+Embedded targets implement the four-function `FlashDriver` interface for their flash (`platform/<family>`: ten families, listed in [`checkpointing.md`](checkpointing.md), "Drivers"); hosts and tests use `SimulatedFlashDriver`, which can inject a power loss at any byte.
 
 ## Runtime allocation policy
 

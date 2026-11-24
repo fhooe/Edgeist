@@ -140,7 +140,9 @@ assertion macros, the model builder and the shared helpers):
 | `edgeist_end_to_end_tests`, `edgeist_golden_end_to_end_check` | whole networks, section 5 |
 | `edgeist_board_budget_tests` | [`memory_budget.md`](memory_budget.md): every row of its tables against the memory planner, the constants against the linker script of the firmware |
 | `edgeist_legacy_parity_models`, `edgeist_legacy_parity` | comparison with version 2.0.0, section 4 |
-| `edgeist_stm32h5_flash_layout_tests` | sector arithmetic of the STM32H5 flash driver |
+| `edgeist_stm32h5_flash_layout_tests`, `edgeist_stm32f7_`, `edgeist_stm32f2_`, `edgeist_mcxn_`, `edgeist_bl616_flash_layout_tests` | sector arithmetic of the flash drivers of the STM32H5, STM32F7, STM32F2, MCX N94x and BL616: which sectors a region covers, what a region must look like to hold the two slots |
+| `edgeist_net_echo_tests` | the echo service of the firmware on lwIP (`boards/common/network/lwip/edgeist_net_echo.c`) against the lwIP sources of the host test, over a loopback interface |
+| `*_aligned_floats` | the matrix kernel, convolution, fused activation and runtime tests once more against a second build of the runtime with `EDGEIST_ALIGNED_FLOAT_ACCESS=1`: the codecs load and store an aligned float32 with one word access instead of a copy, as they do on the Xtensa targets (ESP32, ESP8266); the values must be the same |
 | `edgeist_psoc_nnlite_tests` | the half of the NNLite backend of the PSOC Edge that knows no hardware (`platform/psoc_edge`, `nnlite_plan`): random int8 layers planned, staged and run through a model of the NPU's arithmetic, every element within one quantisation step of the software kernel; the layouts, the order of the buffers in the workspace, what the plan refuses |
 | `edgeist_python_golden_model` | the golden model runs and its self-checks pass |
 
@@ -157,7 +159,7 @@ Examples:
 | --- | --- |
 | `edgeist_desktop_*`, `edgeist_mnist_training_smoke` | `edgeist-desktop`: version, validation, evaluation, a short MNIST training on the fixture, a truncated data set |
 | `edgeist_default_partitions_tests`, `edgeist_distributed_host_*` | the default split on valid cuts; one model in three processes over TCP, also a model with skip connections |
-| `edgeist_train_compare_device_tests`, `edgeist_train_compare_python_tests`, `edgeist_train_compare_flow_*` | `examples/train_compare`: the device program, the Python package, and the whole flow (export, PC training with the numpy backend, device program on the host, comparison) for MobileNetV1/V2, LSTM and GRU recipes |
+| `edgeist_train_compare_device_tests`, `edgeist_train_compare_python_tests`, `edgeist_train_compare_flow_*` | `examples/train_compare`: the device program, the Python package, and the whole flow (export, PC training with the numpy backend, device program on the host, comparison) for MobileNetV1, V2 and V3-Small, LSTM and GRU recipes, fp32 and int8, on one device and on an in-process cluster of five nodes |
 
 ## 4. Comparison with version 2.0.0
 

@@ -108,7 +108,7 @@ an ESP-IDF project with the components `board/` (hardware) and `main/` (calls
 `edgeist_espidf_firmware()`), the flash layout is `partitions.csv` instead of a linker script, and
 ESP-IDF's start-up code replaces `startup/` and `drivers/`. What is the same on every ESP-IDF board
 is shared: `common/drivers/espidf_board` (clock, device ID, storage partition, status lines),
-`common/drivers/ws2812_rmt` (the addressable RGB LED of both boards), `common/tools/esp_idf.sh` and
+`common/drivers/ws2812_rmt` (the addressable RGB LED of the Thing Plus and the CodeCell C6), `common/tools/esp_idf.sh` and
 `esp_console.py` (each board's `tools/` has two wrappers with its name and port), and the local WLAN
 settings `common/wlan_credentials.cmake` ([`esp32-thing-plus/README.md`](esp32-thing-plus/README.md),
 [`codecell-c6/README.md`](codecell-c6/README.md)).

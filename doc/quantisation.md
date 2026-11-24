@@ -413,11 +413,13 @@ The test checks that both arrangements train the head to the same bits.
 - **Float rescale.** The conversion of an accumulator to an output value is two float32
   multiplications, an addition, the activation, a division and a rounding per output
   element (`doc/convolution.md`, section 4). There is no integer-only requantisation
-  (multiplier and shift); the target has an FPU.
+  (multiplier and shift). The first target had an FPU; on the boards without one (the
+  MCBSTM32F200, the CodeCell C6, the Heltec WiFi Kit 8) the rescale runs in software
+  ([`roadmap.md`](roadmap.md), U6).
 - **The conversion was not made faster.** `quantize_int8()` remains the one definition of
   the rounding. A conversion that multiplies by a reciprocal instead of dividing is not
   bit-identical on its own; it would need an exact fallback near every rounding boundary
-  and a proof for all inputs, and its gain could not be measured without the board.
+  and a proof for all inputs, and its gain has not been measured on a board.
 - **Recurrent layers are not quantised.** A model with `LSTM` or `GRU` layers must not
   carry scales. Their blocks can be frozen (section 5).
 - **`BatchNorm` has no weight scales**; a standalone BatchNorm in an int8 model keeps the

@@ -48,9 +48,11 @@ never change.
 
 All arithmetic is float32 and is compiled into the runtime library, so it follows the
 floating-point options of the library (`EDGEIST_DETERMINISTIC_MATH`: no contraction, no
-fast-math) and not those of the caller. `Sigmoid` and `Tanh` call `exp` and `tanh` of the C
-library; their last bit can differ between C libraries, as for `Softmax` and the losses.
-Everything else is exact arithmetic on float32 values and gives the same bits everywhere.
+fast-math) and not those of the caller. `Sigmoid` and `Tanh` call the runtime's own `exp` and
+`tanh` (`math.hpp`, since 2026-11-23), as `Softmax` and the losses do: they give the same bits
+on every platform, which the functions of the C libraries did not
+([`testing.md`](testing.md), section 7). Everything else is exact arithmetic on float32
+values and gives the same bits everywhere.
 
 ## 2. Interface
 

@@ -443,7 +443,11 @@ PyTorch. The trained weights are persisted like all others (`doc/checkpointing.m
   behind the first trained layer still needs a window, because the gradient passes it.
 - A recurrent layer in front of the first trained layer passes no gradient, even with a
   window: a gradient at the input of a partition cannot be asked for through it.
-- Nothing ran on the board: the code was built and tested on the host only.
+- When this page was written nothing had run on a board. Since then (2026-11-19 to
+  2026-11-23): `train_compare` with a GRU on the MCBSTM32F200 (PASS), the stacked LSTM and
+  GRU cases distributed over the five Ethernet boards, and an LSTM over six boards on
+  Ethernet and WLAN ([`../examples/train_compare/README.md`](../examples/train_compare/README.md),
+  section 14).
 
 ## 10. Reference model and tests
 

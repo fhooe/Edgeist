@@ -46,16 +46,16 @@ Everything is in this directory:
 ## 1. What has been executed, and what has not
 
 The workflow was developed in a sandbox without PyTorch, without `arm-none-eabi-gcc` and
-without a board; the firmware rows were run later on the five boards of the lab. This table
-says for every step what that means.
+without a board; the firmware rows were run later on the five boards of the lab, and the
+PyTorch rows on 2026-11-24 with PyTorch 2.15. This table says for every step what that means.
 
 | Step | Command | Executed in the development environment |
 | --- | --- | --- |
 | Export, numpy backend | `export_case.py --backend numpy` | **yes**, all three architectures in fp32, MobileNetV1 and V2 in int8 |
-| Export, PyTorch backend | `export_case.py --backend torch`, `--init torch` | **no** (no PyTorch). The exporter graph that the `torch.nn` modules are meant to give is tested from hand-written `torch.fx` traces (`tests/test_torch.py`, `TraceEquivalenceTest`); the tests with real PyTorch skip themselves |
+| Export, PyTorch backend | `export_case.py --backend torch`, `--init torch` | **yes, since 2026-11-24** (PyTorch 2.15, `tests/test_torch.py`, `TorchTest`): the `torch.nn` modules have the parameters of the plan, their export through `torch.fx` equals the numpy export, and weights come from PyTorch's initialisation. Without PyTorch these tests skip themselves, and the exporter graph that the modules are meant to give is tested from hand-written `torch.fx` traces (`TraceEquivalenceTest`) |
 | PC training, numpy backend | `train_pc.py --backend numpy` | **yes**, all three architectures; gradients checked against finite differences |
 | PC training, int8 backend | `train_pc.py --backend int8` | **yes**: the numpy simulation of the device's int8 training, checked against the exporter's simulation of the forward pass and against an implementation in plain loops |
-| PC training, PyTorch backend | `train_pc.py --backend torch` | **no**; `tests/test_torch.py` compares it with the numpy backend once PyTorch is there. It trains in fp32 only (section 7) |
+| PC training, PyTorch backend | `train_pc.py --backend torch` | **yes, since 2026-11-24** (PyTorch 2.15): `tests/test_torch.py` compares it with the numpy backend, with and without gradient clipping. Other PyTorch versions were not run. It trains in fp32 only (section 7) |
 | Device program on the host, fp32 | `edgeist-train-compare` | **yes**, MobileNetV1 and V2 (head training, feature extractor read in place from the model image), LSTM and GRU (back-propagation through the whole sequence and through a window of it, head training, gradient clipping), in all five host presets (with AddressSanitizer and UndefinedBehaviorSanitizer; without training support it evaluates only) |
 | Device program on the host, int8 | `edgeist-train-compare` | **yes**, MobileNetV1 and V2 with `inference_u8` and `train_sample_u8` on the 8-bit samples, with SGD, momentum and Adam, all three losses and gradient clipping, in the same five presets |
 | Comparison | `compare.py` | **yes**, fp32: numpy backend against the host device program, every architecture with SGD, momentum and Adam, the MobileNets with all three losses. int8: the simulation against the host device program, identical int8 weights in every case that was run |
@@ -816,15 +816,17 @@ the device against the fp32 training:
 | Options beside `--data-type int8` | Loss per step | Outputs | int8 weights | Bias | Correct after, int8 / fp32 (of 64) | Loss after, int8 / fp32 |
 | --- | --- | --- | --- | --- | --- | --- |
 | none (V1, `sgd`) | 2.4e-07 | identical | identical | identical | 50 / 49 | 0.899 / 0.885 |
-| `--variant v2` | 2.4e-07 | identical | identical | identical | 50 / 52 | 0.925 / 0.923 |
+| `--variant v2` | 2.4e-07 | identical | identical | identical | 51 / 52 | 0.920 / 0.923 |
 | `--optimizer momentum --learning-rate 0.1` | 2.4e-07 | identical | identical | identical | 51 / 54 | 0.718 / 0.639 |
-| `--optimizer adam --learning-rate 0.03` | 2.4e-07 | identical | identical | 4.5e-08 | 53 / 53 | 0.760 / 0.750 |
+| `--optimizer adam --learning-rate 0.03` | 6.0e-08 | identical | identical | identical | 53 / 53 | 0.760 / 0.750 |
 | `--loss mse --learning-rate 0.2` | 0 | identical | identical | identical | 41 / 44 | 0.0643 / 0.0634 |
 | `--gradient-clip-norm 0.5` | 2.4e-07 | identical | identical | identical | 45 / 48 | 1.208 / 1.188 |
 
-With Adam the bias differs in its last bit because of `pow` in the bias correction. In
-these six cases the int8 training ends within 3 correct samples of 64 of the fp32
-training, sometimes above and sometimes below it.
+The table was measured again on 2026-11-24. With Adam the bias is identical too since the
+simulation forms the bias correction as the runtime does (`one_minus_power`); before, it
+differed in its last bit (4.5e-08) because of `pow`. In these six cases the int8 training
+ends within 3 correct samples of 64 of the fp32 training, sometimes above and sometimes
+below it.
 
 ### 6.5 What PyTorch can and cannot reproduce
 
@@ -1323,9 +1325,10 @@ Semantics that both sides follow:
   `weight_decay=0`) and of `torch.optim.Adam` (`amsgrad=False`, `weight_decay=0`) as the
   PyTorch documentation states them. **Verified by:** reading the runtime source against
   those documented algorithms; hand-written reference updates in
-  `tests/test_numpy_backend.py`; and the numpy backend against the host device program for
-  all three optimizers (the flow tests of section 12 and the table in section 10). **Not
-  verified:** against PyTorch itself, which was not available.
+  `tests/test_numpy_backend.py`; the numpy backend against the host device program for
+  all three optimizers (the flow tests of section 12 and the table in section 10); and,
+  since 2026-11-24, the numpy backend against the PyTorch backend (`tests/test_torch.py`,
+  PyTorch 2.15). **Not verified:** PyTorch directly against a board.
 - **Gradient clipping**, with `g` the mean gradient of the step over all trained
   parameters together:
 
@@ -1575,8 +1578,9 @@ run with seed 4, and 2.9e-06 and 8.3e-06 over the six GRU runs.
 The int8 cases are not in this table because their PC side is not an fp32 training but the
 simulation of the device: section 6.4 lists them (identical int8 weights and outputs in
 all six recipes, at most 2.4e-07 in the loss of a step). Of the effects above only one is
-left there, the last bit of `exp`, `log` and `pow` in the loss and in Adam; everything
-else is integer arithmetic or single float32 operations in the order of the runtime.
+left there, the last bit of `exp` and `log` in the loss, where numpy's functions and the
+runtime's own differ; everything else is integer arithmetic or single float32 operations
+in the order of the runtime, Adam's bias correction included.
 
 Not measured: PyTorch against the device. The board runs the same code as the host program,
 built without contraction of floating-point expressions, and since 2026-11-23 the runtime

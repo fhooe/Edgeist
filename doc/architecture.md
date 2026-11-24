@@ -61,10 +61,13 @@ and no library code uses either.
 - **Deterministic arithmetic.** `EDGEIST_DETERMINISTIC_MATH` (on in all presets) compiles
   the library with `-ffp-contract=off -fno-fast-math`. Every kernel fixes its order of
   operations, so results do not depend on the optimisation level or on the compiler; the
-  tests compare bits. The functions `exp`, `log`, `log1p`, `tanh` and `pow` (Sigmoid,
-  Tanh, Softmax, the losses, the bias correction of Adam) come from the C library, and
-  their last bit can differ between C libraries; that is the one way in which the result
-  of the board can differ from the result of the host.
+  tests compare bits. The functions `exp`, `log`, `log1p` and `tanh` (Sigmoid, Tanh,
+  Softmax, the gates of LSTM and GRU, the losses) and the bias correction of Adam are the
+  runtime's own since 2026-11-23 (`math.hpp`): computed with single float32 operations of
+  IEEE 754, they give the same bits on every platform. The C library's did not: newlib's
+  `expf` on a Cortex-M33 and glibc's round differently in about one case in ten
+  ([`testing.md`](testing.md), section 7). An accelerator is the one way in which a board
+  computes other bits than the host, and it is off by default (section 3.3).
 - A setting that changes results is a field of `TrainingConfig` with a documented default.
   A model or configuration that asks for something the runtime does not do fails at `init`
   with a `Status` that says why.
@@ -146,8 +149,9 @@ copy that is trained, `FlashStorage` for an image that is used in place for infe
 `CheckpointManager` (`checkpoint.hpp`) persists the trainable image in two A/B flash slots
 through the four functions of `FlashDriver` and restores the newest valid one at start-up
 ([`checkpointing.md`](checkpointing.md)). `SimulatedFlashDriver` is the driver of hosts
-and tests; `platform/stm32h5` has the one for the STM32H5 flash. The optimizer state is
-not part of a checkpoint.
+and tests; every `platform/<family>` has the one of its flash, or of a file on a Linux
+board (the table of drivers in `checkpointing.md`). The optimizer state is not part of a
+checkpoint.
 
 ## 4. One model on several devices
 

@@ -339,7 +339,8 @@ How to read them:
 Code size. The three source files were compiled for the Cortex-M33 with
 clang 18 (`--target=arm-none-eabi -mcpu=cortex-m33 -mfpu=fpv5-sp-d16
 -mfloat-abi=hard`, with the host's C++ headers; objects only, not linked, not
-run), because the sandbox has no `arm-none-eabi-gcc`:
+run), because no `arm-none-eabi-gcc` was at hand when this was measured (the
+sizes of whole firmware images built with it since: [`stm32h563zi.md`](stm32h563zi.md)):
 
 | Object, `.text` bytes | Before, `-Os` | After, `-Os` | Before, `-Oz` | After, `-Oz` |
 | --- | ---: | ---: | ---: | ---: |

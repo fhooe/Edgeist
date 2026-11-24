@@ -12,7 +12,7 @@
 //   ReLU         f(x) = max(0, x)
 //   ReLU6        f(x) = min(max(0, x), 6)
 //   Sigmoid      f(x) = 1 / (1 + exp(-x)), evaluated without overflow for large |x|
-//   Tanh         f(x) = tanh(x)                       (float std::tanh)
+//   Tanh         f(x) = tanh(x)                       (edgeist::math::tanh)
 //   HardSigmoid  f(x) = ReLU6(x + 3) / 6
 //   HardSwish    f(x) = x * ReLU6(x + 3) / 6
 //

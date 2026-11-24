@@ -343,7 +343,9 @@ The transport is `edgeist::distributed::LwipTcpTransport`; the host program
 `edgeist-distributed-host` speaks the same protocol, so a PC can take the
 place of a board during bring-up.
 
-This set-up has been compiled but not run on two boards.
+This set-up of two NUCLEO-H563ZI boards has been compiled and not run: the lab has one such
+board. Clusters of four to six different boards have run, with this board as coordinator and
+as worker ([`../boards/README.md`](../boards/README.md), "Cluster over Ethernet").
 
 ## Board files
 

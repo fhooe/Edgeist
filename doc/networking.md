@@ -31,6 +31,9 @@ board: the kernel's IP stack).
                  ├── network/esp8266/  ESP8266 RTOS SDK (FreeRTOS, lwIP,  ─┤ network/espressif/: WLAN station
                  │                     tcpip_adapter)                      │
                  │        └ edgeist_netif_wlan.h ───► boards/<name>/network/  WLAN station
+                 ├── network/bouffalo/ Bouffalo's SDK (FreeRTOS, lwIP with ─┤
+                 │                     sockets, its WLAN manager)          │
+                 │        └ edgeist_netif_wlan.h ───► boards/<name>/network/  WLAN station
                  ├── network/linux/    Linux (the kernel's stack;          ─┤ network/sockets/: services,
                  │                     NetworkManager owns the interfaces) ─┘ posix_tcp on the sockets
                  │        └ edgeist_netif_linux.h ──► boards/<name>/network/  which interfaces (wlan0, ...)
@@ -53,7 +56,15 @@ radio computes no checksums (`LWIP_DEFINITIONS` of `edgeist_firmware()`). The op
 `board_netif_link()` and `board_netif_rssi()` of `edgeist_netif.h` put `link=wlan rssi=-23` into the
 announcement, as on the WLAN boards of the socket stacks.
 
-A board selects the implementation in its build: `edgeist_firmware_options(NETWORK lwip|none)`
+**Bouffalo's WLAN (Sipeed M0S Dock).** `network/bouffalo/` is a fourth backend of the socket
+stacks: the WLAN station of a BL616 on Bouffalo's SDK, whose lwIP runs in a thread of its own
+with the socket API. The services, the stream and the `posix_tcp` transport are those of
+`network/sockets/`; `network/bouffalo/posix/` holds the POSIX networking headers that the
+board's C library (Picolibc) lacks. Run on the board: DHCP, the announcement, ping and the
+echo services; a static address and a cluster have not run on it yet
+([`roadmap.md`](roadmap.md), D3).
+
+A board selects the implementation in its build: `edgeist_firmware_options(NETWORK lwip|bouffalo|none)`
 for the bare-metal boards (`EdgeistFirmware.cmake`); `edgeist_espidf_firmware()`
 (`EdgeistEspIdf.cmake`) takes `NETWORK espidf` on ESP-IDF and `NETWORK esp8266` on the ESP8266
 RTOS SDK, whichever SDK builds the board; a Linux board takes `NETWORK linux`
@@ -100,6 +111,7 @@ it. Further interfaces ask DHCP.
 | `lwip` | `eth0` | DHCP with link-local fall-back, or static | `edgeist_net_poll()`, called by the application whenever it waits |
 | `espidf` | `wlan0` and/or `eth0`, the primary one chosen by the board (`board_net_primary()`) | DHCP or static (no link-local) | a service task on the first core (the only one of an ESP32-C6); `edgeist_net_poll()` only yields one tick |
 | `esp8266` | `wlan0` | DHCP or static (no link-local) | the same service task (the ESP8266 has one core) |
+| `bouffalo` | `wlan0` | DHCP, or static (no link-local; the static address has not run on a board) | the same service task on FreeRTOS |
 | `linux` | those of `board_linux_interfaces()` that the kernel has (`wlan0`) | the operating system's (NetworkManager) | the same services in a thread of their own; `edgeist_net_poll()` sleeps a millisecond |
 | `none` | none | none | nothing |
 

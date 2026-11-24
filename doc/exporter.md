@@ -3,8 +3,8 @@
 The exporter turns a PyTorch model into the two binary images the Edgeist
 runtime loads: the *model image* (`model.hex`) and the *trainable image*
 (`model_trainable.hex`). This document describes the pipeline, every option
-with its default, what is and is not supported, and what could not be executed
-in the development sandbox.
+with its default, what is and is not supported, and what has not been executed
+(section 9).
 
 ```
 PyTorch model ──front end──▶ model graph ──passes──▶ binary writer ──▶ model.hex, model_trainable.hex

@@ -8,6 +8,35 @@ versioned separately.
 
 ## Unreleased
 
+### Second review: corrections of the documentation (2026-11-24)
+
+- **Checked with scripts** (not kept): every path, every `EDGEIST_*` name, every preset and
+  every C++ and Python identifier that the documentation names exists in the tree.
+- **Corrected, because the state had moved on:**
+  - `doc/architecture.md`, `doc/activations.md` and a comment in `activations.hpp` still said
+    that `exp` and `tanh` come from the C library and can differ in their last bit; they are
+    the runtime's own since 2026-11-23.
+  - `examples/train_compare/README.md`: the export and the training with PyTorch were listed
+    as not executed (they run in `tests/test_torch.py` since 2026-11-24). Its table of the six
+    int8 recipes was measured again: with Adam the bias is identical too, and the loss of a
+    step differs by 6.0e-08 (the explanation with `pow` no longer holds: the simulation forms
+    the bias correction as the runtime does); the row of MobileNetV2 had older values (now 51
+    of 64 correct, loss 0.920).
+  - `README.md`, "Verification status": the row "Checkpoints" named the flash driver of the
+    STM32H5 as not verified beyond its sector arithmetic; checkpoints have run across resets
+    on the boards. `scripts/` is not what the workflows call. The compiler is g++ 14.2.
+  - `doc/checkpointing.md` listed one platform driver of ten; `doc/networking.md` and
+    `doc/transports.md` did not know the backend for Bouffalo's WLAN; `doc/on_device_training.md`
+    and `doc/architecture.md` named `platform/stm32h5` alone.
+  - `doc/recurrent_layers.md` ("nothing ran on the board"), `doc/stm32h563zi.md` (the cluster
+    "not run on two boards"), `doc/quantisation.md` ("the target has an FPU"),
+    `doc/convolution.md` and `doc/exporter.md` described the state before there was hardware.
+  - `doc/testing.md` names every group of the 99 tests: the flash layout tests of four more
+    families, the echo test, the runs with aligned float access, the flows with
+    MobileNetV3-Small and on five nodes.
+  - German handbook: the foreword named five boards and one day of measurements; a directory
+    in the chapter of changes; the PDF is rebuilt.
+
 ### Hardware acceleration of inference: NNLite on the PSOC Edge (2026-11-24)
 
 - **An accelerator interface in the runtime**

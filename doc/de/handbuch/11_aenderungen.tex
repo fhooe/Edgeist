@@ -366,7 +366,7 @@ Symbolen des Linker-Skripts. Ein Board mit anderem IP-Stack oder mit WLAN hatte 
         ihres Stacks (\code{edgeist::net::cluster_transport()}); die Anwendung kennt nur noch
         \code{Transport}. Für lwIP liegt er in \pfad{network/lwip/edgeist_net_cluster.cpp}
         (\code{lwip_tcp}), für ESP-IDF in \pfad{network/espidf/edgeist_net_cluster.cpp}
-        (\code{posix_tcp}; heute in \pfad{network/espressif/}, Abschnitt~\ref{sec:esp8266}).
+        (\code{posix_tcp}; heute in \pfad{network/sockets/}, Abschnitt~\ref{sec:esp8266}).
   \item[ESP-IDF als zweiter Stack] \pfad{boards/common/network/espidf/} setzt die Schicht auf
         ESP-IDFs lwIP und \code{esp_netif} um: WLAN-Station und/oder Ethernet, wie das Board es
         in \pfad{edgeist_netif_espidf.h} angibt, auch beides zugleich; Adresse, Meldung, Echo und

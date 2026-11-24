@@ -174,7 +174,8 @@ examples/mnist_tiny/         a small MNIST model (2 KB of parameters) for boards
 examples/common/             code shared by examples (default partition table)
 third_party/                 lwIP 2.1.2, WIZnet ioLibrary (see third_party/README.md)
 cmake/                       compiler options, lwIP build helper, cross toolchain files
-scripts/                     lint, format and pipeline scripts of the repository's CI
+scripts/                     helper scripts of the repository's first version (spelling, formatting,
+                             commit messages); the workflows in .github/ do not call them
 doc/                         documentation, index in doc/README.md
 ```
 
@@ -192,7 +193,7 @@ doc/                         documentation, index in doc/README.md
 
 ## Quick start
 
-Requirements for the host: a C++20 compiler (developed with g++ 13), CMake 3.21 or newer,
+Requirements for the host: a C++20 compiler (developed with g++ 13.3 and 14.2), CMake 3.21 or newer,
 Ninja, Python 3 (the tests run the golden model), numpy for the exporter tests and the
 `train_compare` flows. PyTorch is only needed to export models of your own.
 
@@ -355,7 +356,7 @@ part and what has not; [`doc/roadmap.md`](doc/roadmap.md) lists the open work.
 | Runtime: inference and training of all layer types in fp32, fp16 and int8, partitions, memory planner | host tests against the Python golden model, in five presets (debug, release, AddressSanitizer, UndefinedBehaviorSanitizer, without training): 99 tests, 88 without training; zero warnings (last run on 2026-11-24) | the test programs themselves on a microcontroller: there the runtime is exercised by the applications of the rows below (a board's C library no longer changes a result: the elementary functions are the runtime's own, `doc/testing.md`, section 7) |
 | Whole networks (MobileNetV1/V2-style in fp32 and int8, LSTM, GRU) | end-to-end tests: golden model, every valid partitioning, cluster, restart from a checkpoint | the reference models of real size (MobileNetV1 0.25 at 96 x 96, recurrent classifiers with 64 hidden units and 128 steps) are planned and initialised (`doc/memory_budget.md`), not run with trained weights or real data; the only real data in the tests is MNIST with a two-layer MLP |
 | Compatibility with 2.0.0 | layout-2 models against a recording of the runtime of `c31c625`: 658 results equal, 761 differ and are listed with their reason (`doc/testing.md`, section 4) | models other than those of the test |
-| Checkpoints | host tests on a simulated flash with a power loss at every byte | the STM32H5 flash driver beyond its sector arithmetic: HAL calls, ECC and NMI handling |
+| Checkpoints | host tests on a simulated flash with a power loss at every byte; the sector arithmetic of the flash drivers with a layout of their own (`tests/test_*_flash_layout.cpp`); *boards*: A/B checkpoints across resets on every microcontroller board (the Raspberry Pi: across restarts of the program, in a file), and across resets during a commit where the table of `boards/README.md` says so (NUCLEO-F767ZI, NUCLEO-N657X0-Q, FRDM-MCXN947, MCBSTM32F200, PSOC Edge E84 AI Kit) | an ECC error of the checkpoint flash was never provoked, so the handling of one in the drivers ran only in the resets during a commit; a loss of power (not a reset) during a commit |
 | Distributed protocol, coordinator, worker | host tests: threads over the loopback transport with injected faults, TCP on 127.0.0.1, three processes; *boards*: a five-node cluster of H563, F767, N657, MCXN947 and MCBSTM32F200 over Ethernet (before: four nodes), same losses as one board, two-phase commit, coordinator and worker restarts; six nodes, three on Ethernet and three on WLAN (2026-11-23) | more than six boards in one cluster |
 | Transports | `posix_tcp` and `lwip_tcp` (lwIP 2.1.2 on a loopback interface) in host tests, both with a node restart during `connect()`; *boards*: `lwip_tcp` on the Ethernet of all five boards, `posix_tcp` on the WLAN of the ESP32 and the ESP32-C6 with PC nodes; `lwip_tcp` and `posix_tcp` nodes in one cluster, Ethernet and WLAN joined by the lab bridge (2026-11-23) | `w5500` has only ever been compiled |
 | Exporter: graph, passes, int8 calibration, writer, reader | numpy tests; every exported test model is read and executed by the C++ runtime and compared layer by layer with the exporter's executor; with PyTorch 2.15 (2026-11-24): the two front ends on real modules (`nmcm/tests/test_frontend_torch.py`) and the whole exporter suite, 305 tests | PyTorch versions other than 2.15; `nmcm_generator` and `nmcm_packer` were not run |

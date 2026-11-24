@@ -190,6 +190,16 @@ working copy; add `trainable_sram_bytes` for the complete SRAM budget.
 | --- | --- | --- |
 | `SimulatedFlashDriver` | `runtime/` | RAM-backed, enforces sector erase, program granularity and program-once semantics; injects power loss with `arm_power_loss(bytes)` / `power_cycle()`; counts erases per sector |
 | `Stm32H5FlashDriver` | `platform/stm32h5/` | STM32H5 internal flash through the ST HAL: 8 KiB sectors, 16-byte program unit, memory mapped (`mapped()` works). See below and `doc/stm32h563zi.md` |
+| `Stm32F7FlashDriver`, `Stm32F2FlashDriver` | `platform/stm32f7/`, `platform/stm32f2/` | internal flash of the STM32F76x/F77x and the STM32F2 through the ST HAL: the sector map is read from the chip, the region must consist of sectors of one size (in one bank on the F7); 4-byte program unit; no ECC |
+| `McxnFlashDriver` | `platform/mcxn/` | internal flash of the NXP MCX N94x: 8 KiB sectors erased through the boot ROM, 16-byte phrases programmed through the FMU; a multi-bit ECC error on a read is a bus fault there, which the driver turns into a failed `read()`; `mapped()` returns `nullptr` |
+| `XspiNorFlashDriver` | `platform/stm32n6/` | external octal NOR flash of the NUCLEO-N657X0-Q: 4 KiB sectors, 16-byte program unit, read through the board in indirect mode (`mapped()` returns `nullptr`) |
+| `QspiNorFlashDriver` | `platform/psoc_edge/` | external QSPI NOR flash of the PSOC Edge E84 AI Kit: 256 KiB sectors, 16-byte program unit, memory mapped |
+| `Esp32FlashDriver`, `Esp8266FlashDriver` | `platform/esp32/`, `platform/esp8266/` | a data partition of the SPI flash through the SDK's flash API: 4 KiB sectors, 4-byte program unit; on the ESP32 read in place through the cache mapping, on the ESP8266 read with `spi_flash_read()` |
+| `Bl616FlashDriver` | `platform/bl616/` | SPI NOR flash of the Bouffalo BL616: 4 KiB sectors, 4-byte program unit, read in place in the XIP window; erase and program run from RAM with the interrupts off |
+| `LinuxFlashDriver` | `platform/linux/` | a file that behaves like NOR flash (4 KiB sectors, programming only clears bits), mapped read-only for reading in place; every erase and program is on the storage device before it returns |
+
+The headers of the drivers say what was found on each chip. The flashes without ECC (all
+but the STM32H5 and the MCX N94x) recognise a commit that was cut off by its CRC alone.
 
 A new board needs a `FlashDriver` with four functions: `geometry()`, `erase()`,
 `program()` and `read()`; `mapped()` is optional. Program granularity must be a
