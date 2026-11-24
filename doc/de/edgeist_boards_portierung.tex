@@ -51,7 +51,7 @@
 
 \title{\textbf{Edgeist 2.1.0 auf Mikrocontroller-Boards und Linux}\\[4pt]
 \large Projektstruktur, Initialisierung des NUCLEO-H563ZI\\und Portierung auf NUCLEO-F767ZI, NUCLEO-N657X0-Q, FRDM-MCXN947,\\Keil MCBSTM32F200, SparkFun Thing Plus ESP32, Microbots CodeCell C6,\\Wemos LOLIN32, D1 Mini ESP32, Heltec WiFi Kit~8, Raspberry Pi Zero W\\und PSOC Edge E84 AI Kit}
-\date{Stand: 22.~November~2026}
+\date{Stand: 24.~November~2026}
 \author{}
 
 \begin{document}
@@ -1111,7 +1111,7 @@ schnelleren \textbf{Cortex-M55}. Deshalb hat das Board zwei Programme, jedes mit
         QSPI und SoCMEM, alle PPC-Regionen außer den sicherheitsrelevanten nicht-sicher, SAU, die
         DMA-Busmaster des Cortex-M55 mit dessen Schutzkontext~6), Strom für den Bereich des Cortex-M55
         und den SoCMEM, dann \code{Cy_SysEnableCM55()} und ein Übergabe-Datensatz (Version, Takt,
-        Chip-ID) am Ende des SoCMEM. \pfad{image.sh} setzt den MCUboot-Kopf mit edgeprotecttools.
+        Chip-ID, ob HyperRAM und NNLite übergeben sind) am Ende des SoCMEM. \pfad{image.sh} setzt den MCUboot-Kopf mit edgeprotecttools.
   \item[Firmware] nicht-sicher, Cortex-M55: Der Reset-Handler wartet auf den Übergabe-Datensatz,
         kopiert Code und Daten aus dem QSPI-Flash in den SoCMEM (so legt es das Linker-Skript in
         \pfad{startup/} fest), schaltet Caches, FPU und Helium ein; \code{main()} läuft als FreeRTOS-Task (64~KiB Stack im
@@ -1146,6 +1146,19 @@ Cortex-M55 (auch das NUCLEO-N657X0-Q).
 Board liefert die Busse (\pfad{board/board_i2c.c}: SCB0 und ein Software-Master auf den I3C-Pins für
 den BMM350), die PDM-Mikrofone (\pfad{board/sound.c}) und den SPI-Bus des Radars
 (\pfad{board/radar.c}). Die Registerliste des Radars rechnet das Board aus den Chirp-Parametern aus.
+
+\textbf{NNLite, die kleine NPU (24.11.2026).} \pfad{platform/psoc_edge} hat einen Beschleuniger für
+die int8-Schichten \code{Linear} und \code{Conv2d} einer Inferenz (\code{NnliteAccelerator}, auf
+\pfad{cy_nnlite.c} der PDL; die Schnittstelle der Runtime ist
+\pfad{edgeist/runtime/inference_accelerator.hpp}). Was die Portierung lehrt: Die NPU liest und
+schreibt als Busmaster auf der Seite des Cortex-M33 und erreicht den DTCM nicht; ihr Arbeitsbereich
+liegt im SoCMEM. Die Steuerregister ihrer beiden Busmaster lassen nur Schutzkontext~0 zu: Der
+Starter kann sie nicht ändern und muss es nicht, er prüft nur, dass sie in einem Kontext stehen,
+für den das SoCMEM offen ist. Bias und Skalierung müssen im Speicher vor den Gewichten liegen, sonst
+rechnet die NPU einzelne Ausgangskanäle falsch. Ihre Ergebnisse sind nicht bitgleich zur Software
+(höchstens ein Quantisierungsschritt je Schicht); die gemeinsamen Anwendungen benutzen sie deshalb
+nicht. Gemessen mit dem int8-MobileNetV1 aus \pfad{examples/train_compare}: 8,0 statt 19,2\,ms je
+Sample (\pfad{doc/hardware_acceleration.md}).
 
 \section{Heltec WiFi Kit 8 (ESP8266, WLAN, OLED)}
 %=====================================================================================

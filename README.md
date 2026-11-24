@@ -72,6 +72,10 @@ Since 2026-11-23 on the Sipeed M0S Dock ([`boards/sipeed-m0s-dock/README.md`](bo
 the runtime computes `exp`, `log` and `tanh` itself, so every board gives the bits of the PC
 ([`doc/testing.md`](doc/testing.md), section 7); and Ethernet and WLAN boards ran in one cluster,
 through the lab's bridge ([`boards/esp32-poe-iso/README.md`](boards/esp32-poe-iso/README.md)).
+Since 2026-11-24 an inference can hand its int8 `Linear` and `Conv2d` layers to NNLite, the small
+NPU of the PSOC Edge: 8.0 ms per sample instead of 19.2 ms for the int8 MobileNetV1 of
+`train_compare`, with results close to the software's and no longer the bits of the PC
+([`doc/hardware_acceleration.md`](doc/hardware_acceleration.md)).
 What is open and what comes next: [`doc/roadmap.md`](doc/roadmap.md).
 A guide in German for first-time users: [`doc/de/edgeist_handbuch.pdf`](doc/de/edgeist_handbuch.pdf);
 shorter, also in German: a quick start with an example for every feature
@@ -110,11 +114,16 @@ shorter, also in German: a quick start with an example for every feature
   of a single device ([`doc/distributed_protocol.md`](doc/distributed_protocol.md)). With
   partition images every device stores the parameters of its own layers only, so the model
   can be larger than any one device ([`doc/file_format.md`](doc/file_format.md), section 3.3).
+- **Hardware acceleration** (off by default): an inference can hand its `Linear` and `Conv2d`
+  layers to an accelerator of the chip. The one backend so far is NNLite, the small NPU of the
+  PSOC Edge E84, for int8 layers. Its result of a layer is at most one quantisation step away
+  from the software's, so results with it are not the bits of the PC; training always runs in
+  software ([`doc/hardware_acceleration.md`](doc/hardware_acceleration.md)).
 
 Not supported: `Conv1d`, `Embedding`, bidirectional or projected recurrent layers,
 asymmetric padding, integer-only arithmetic for int8 (the rescale after the integer
 accumulation is float32, in software on the boards without an FPU), and hardware
-accelerators (the NPUs of the PSOC Edge are not used).
+accelerators other than NNLite (the Ethos-U55 of the PSOC Edge is not used).
 [Limits](#limits) has the complete list.
 
 ## Repository layout
@@ -131,7 +140,8 @@ distributed/                 one model across several devices (edgeist::distribu
   transports/lwip_tcp/       TCP on the lwIP raw API, bare metal without an RTOS
   transports/w5500/          TCP on a WIZnet W5500 over SPI
 platform/<family>/           Edgeist drivers of a chip family or system: checkpoint flash, cycle timer
-                             (stm32h5, stm32f7, stm32n6, stm32f2, mcxn, psoc_edge, esp32, esp8266, bl616, linux)
+                             (stm32h5, stm32f7, stm32n6, stm32f2, mcxn, psoc_edge, esp32, esp8266, bl616, linux);
+                             psoc_edge also: NNLite, the NPU, as accelerator of inference
 nmcm/                        Python exporter and model tools (common, parser, checker, packer, generator)
 tools/                       Python golden model, model validation, MNIST packing, test scripts
 tests/                       C++ tests; numerical tests compare against the golden model
@@ -155,7 +165,7 @@ boards/                      board firmware, separated from the Edgeist implemen
   d1-mini-esp32/             D1 Mini ESP32 (ESP32 rev. v1.0, 4 MiB flash): as the LOLIN32, D1 Mini size
   heltec-wifi-kit-8/         Heltec WiFi Kit 8 (ESP8266): ESP8266 RTOS SDK, 80 KiB of data RAM, OLED as status display
   raspberry-pi-zero-w/       Raspberry Pi Zero W (Linux, ARM1176): a program of the system, cross-compiled; camera; tests on the board
-  psoc-edge-e84-ai/          PSOC Edge E84 AI Kit (Cortex-M55): secure Cortex-M33 starter, FreeRTOS, WLAN (WHD), sensors, USB host
+  psoc-edge-e84-ai/          PSOC Edge E84 AI Kit (Cortex-M55): secure Cortex-M33 starter, FreeRTOS, WLAN (WHD), sensors, USB host, NNLite
   sipeed-m0s-dock/           Sipeed M0S Dock (Bouffalo BL616, RISC-V with FPU): FreeRTOS, Bouffalo's WLAN stack, flash and console over USB
   esp32-poe-iso/             Olimex ESP32-POE-ISO: not a node, the lab's bridge between the Ethernet and a WLAN access point
 examples/embedded/           fixed-buffer integration example (runs on the host)
@@ -320,6 +330,7 @@ option, [`doc/file_format.md`](doc/file_format.md) the format byte by byte.
 | [`doc/file_format.md`](doc/file_format.md), [`doc/exporter.md`](doc/exporter.md) | the model format and the exporter |
 | [`doc/on_device_training.md`](doc/on_device_training.md) | training modes, losses, optimizers, memory of partial training |
 | [`doc/activations.md`](doc/activations.md), [`doc/convolution.md`](doc/convolution.md), [`doc/graph_execution.md`](doc/graph_execution.md), [`doc/recurrent_layers.md`](doc/recurrent_layers.md), [`doc/quantisation.md`](doc/quantisation.md) | the runtime, topic by topic |
+| [`doc/hardware_acceleration.md`](doc/hardware_acceleration.md) | an accelerator for the `Linear` and `Conv2d` layers of an inference: the interface, NNLite on the PSOC Edge, how far its results are from the software's |
 | [`doc/memory_budget.md`](doc/memory_budget.md) | flash and RAM of the reference models on the board |
 | [`doc/checkpointing.md`](doc/checkpointing.md), [`doc/distributed_protocol.md`](doc/distributed_protocol.md), [`doc/transports.md`](doc/transports.md) | persistence and several devices |
 | [`doc/networking.md`](doc/networking.md) | the abstract network layer of the firmware: Ethernet and WLAN, mixed clusters |
@@ -341,7 +352,7 @@ part and what has not; [`doc/roadmap.md`](doc/roadmap.md) lists the open work.
 
 | Part | Verified by | Not verified |
 | --- | --- | --- |
-| Runtime: inference and training of all layer types in fp32, fp16 and int8, partitions, memory planner | host tests against the Python golden model, in five presets (debug, release, AddressSanitizer, UndefinedBehaviorSanitizer, without training): 95 tests, 84 without training; zero warnings (last run on 2026-11-24) | the test programs themselves on a microcontroller: there the runtime is exercised by the applications of the rows below (a board's C library no longer changes a result: the elementary functions are the runtime's own, `doc/testing.md`, section 7) |
+| Runtime: inference and training of all layer types in fp32, fp16 and int8, partitions, memory planner | host tests against the Python golden model, in five presets (debug, release, AddressSanitizer, UndefinedBehaviorSanitizer, without training): 99 tests, 88 without training; zero warnings (last run on 2026-11-24) | the test programs themselves on a microcontroller: there the runtime is exercised by the applications of the rows below (a board's C library no longer changes a result: the elementary functions are the runtime's own, `doc/testing.md`, section 7) |
 | Whole networks (MobileNetV1/V2-style in fp32 and int8, LSTM, GRU) | end-to-end tests: golden model, every valid partitioning, cluster, restart from a checkpoint | the reference models of real size (MobileNetV1 0.25 at 96 x 96, recurrent classifiers with 64 hidden units and 128 steps) are planned and initialised (`doc/memory_budget.md`), not run with trained weights or real data; the only real data in the tests is MNIST with a two-layer MLP |
 | Compatibility with 2.0.0 | layout-2 models against a recording of the runtime of `c31c625`: 658 results equal, 761 differ and are listed with their reason (`doc/testing.md`, section 4) | models other than those of the test |
 | Checkpoints | host tests on a simulated flash with a power loss at every byte | the STM32H5 flash driver beyond its sector arithmetic: HAL calls, ECC and NMI handling |
@@ -350,7 +361,8 @@ part and what has not; [`doc/roadmap.md`](doc/roadmap.md) lists the open work.
 | Exporter: graph, passes, int8 calibration, writer, reader | numpy tests; every exported test model is read and executed by the C++ runtime and compared layer by layer with the exporter's executor; with PyTorch 2.15 (2026-11-24): the two front ends on real modules (`nmcm/tests/test_frontend_torch.py`) and the whole exporter suite, 305 tests | PyTorch versions other than 2.15; `nmcm_generator` and `nmcm_packer` were not run |
 | `examples/train_compare` | numpy backend against the device program on the host, MobileNetV1/V2/V3-Small in fp32 (V1/V2 also int8), single and stacked LSTM and GRU, on one device and on an in-process cluster of five nodes, in all presets; *boards*: `cluster_test.py` with every scenario distributed over the five boards (section 14 of its README), and `lab_mixed.json` with six boards on Ethernet and WLAN (MobileNetV1, LSTM; 2026-11-23); the PyTorch backend against the numpy backend (`tests/test_torch.py`, PyTorch 2.15, 2026-11-24) | PyTorch against a board; `lab_mixed.json` with every board of the lab (thirteen boards, eleven nodes at most): only built (section 14.5) |
 | Firmware | *boards*: built with `arm-none-eabi-gcc` 14.2 and run on NUCLEO-H563ZI, NUCLEO-F767ZI, NUCLEO-N657X0-Q, FRDM-MCXN947 and MCBSTM32F200: console, timing, flash checkpoints (also resets during a commit), Ethernet (DHCP, echo, address announcement; a PHY that loses its configuration during a TCP transfer on F767, H563 and MCBSTM32F200), `train_compare` PASS on F767, N657, MCXN947 and MCBSTM32F200 (GRU), distributed over all five boards (MobileNetV1, V2, V3-Small, stacked LSTM and GRU), the largest MobileNetV3-Small on four boards; test status on the display of the MCBSTM32F200; *ESP32* (ESP-IDF v6.1.1, `xtensa-esp32-elf-gcc` 15.2) and *ESP32-C6* (`riscv32-esp-elf-gcc` 15.2): inference, retraining, checkpoints in a flash partition, WLAN (DHCP, echo, announcement, status lines), clusters with PCs over WLAN bit-identical to the PC alone, also with the PC on Ethernet and the board on WLAN; *ESP32-C6* sensors (BNO085, VCNL4040) as data source: inference on live windows, classes taught over the network and kept in a checkpoint; the *ESP8266* (Heltec WiFi Kit 8), the *PSOC Edge E84 AI Kit* and the *Sipeed M0S Dock* (BL616): their READMEs and `boards/README.md`; two ESP32 boards as `train_compare` nodes of a cluster with Ethernet boards (2026-11-23) | the CI job `firmware` has not run on these sources; `w5500` boards; an ESP32 node on Ethernet; `train_compare` on a single ESP-IDF board; the cameras of the PSOC Edge and the FRDM-MCXN947; the Sipeed M0S Dock in a cluster |
-| Linux board | *Raspberry Pi Zero W* (Raspberry Pi OS 32-bit, ARM1176): the test programs of the cross build (clang 19, the board's libraries) run on the board through CTest's emulator, all 62 without a failure (the comparison with 2.0.0 skipped for the 32-bit data model, its floating-point results the same bits); the default application (inference, retraining, checkpoints in a file), WLAN (DHCP, echo, announcement, status lines); the camera (OV5647) with MobileNetV2 and MobileNetV3-Small from torchvision's weights, the outputs bit-identical to the PC for 15 photos and a camera frame in float32, float16 and int8; classes learnt from the camera and kept across a restart; the classified frames over TCP to several receivers at once, also as a video for VLC; a cluster with the PC and the D1 Mini ESP32 (`boards/common/tools/distribute_model.py`), identical to one process | Bluetooth; other Raspberry Pi models |
+| Linux board | *Raspberry Pi Zero W* (Raspberry Pi OS 32-bit, ARM1176): the test programs of the cross build (clang 19, the board's libraries) run on the board through CTest's emulator, all 62 of 2026-11-21 without a failure (the comparison with 2.0.0 skipped for the 32-bit data model, its floating-point results the same bits); the default application (inference, retraining, checkpoints in a file), WLAN (DHCP, echo, announcement, status lines); the camera (OV5647) with MobileNetV2 and MobileNetV3-Small from torchvision's weights, the outputs bit-identical to the PC for 15 photos and a camera frame in float32, float16 and int8; classes learnt from the camera and kept across a restart; the classified frames over TCP to several receivers at once, also as a video for VLC; a cluster with the PC and the D1 Mini ESP32 (`boards/common/tools/distribute_model.py`), identical to one process | the six tests added since that run (the cross build has 68 today); Bluetooth; other Raspberry Pi models |
+| Hardware acceleration | host tests: the three policies, the fallback and the counters with an accelerator that calls the software kernel; the half of the NNLite backend that knows no hardware against the software kernel (every element within one quantisation step); *boards*: on a PSOC Edge E84 AI Kit (2026-11-24) the int8 MobileNetV1 of `train_compare` with all 12 `Linear` and `Conv2d` layers in the NPU: 8.0 ms per sample, 19.2 ms in software; per layer on the same input 0.11 % of the output elements differ, each by one step; the same class for 64 of 64 samples; 6000 random layers equal to a model of the NPU's arithmetic; with the accelerator off, `train_compare` and a cluster with the kit still give the bits of the PC (`doc/hardware_acceleration.md`, section 4) | other models, fp32 and fp16 (the NPU takes int8 only), a second kit; an application of `boards/common` with the accelerator (only the comparison firmware of the kit uses it); the rule for the order of the NPU's buffers is inferred from measurements, not documented by the vendor; the Ethos-U55 |
 | Memory numbers | `MemoryPlanner::estimate` on the host, pinned by tests, equal to what `init` takes from the arena up to alignment padding | the reference models of real size on a board (`doc/memory_budget.md`); what a board has left for a node is measured per board (`examples/train_compare/README.md`, section 14.5) |
 | Speed | host timings in `doc/convolution.md`; *boards*: per-sample timings in `boards/README.md` and the board READMEs | larger models on the boards |
 | CI workflows | their commands on a clean export of the branch (2026-11-24): the `host-release` preset with its tests, the three Python suites with the PyTorch of `requirements.txt`, the release firmware of the six Arm boards (`doc/roadmap.md`, section 2.1) | the workflows on GitHub: they were rewritten on 2026-11-24 and run only after a push. The boards on Espressif's SDKs, the Sipeed M0S Dock and the cross build for the Raspberry Pi are not in them |
@@ -389,6 +401,11 @@ part and what has not; [`doc/roadmap.md`](doc/roadmap.md) lists the open work.
   be larger than any one node (`examples/train_compare/README.md`, section 14.4); such a
   cluster cannot repair a node whose checkpoints were lost, because no other node holds its
   parameters.
+- **Hardware acceleration.** One backend: NNLite of the PSOC Edge, for the int8 `Linear` and
+  `Conv2d` layers of an inference. Every call copies the tensors of its layer into the NPU's
+  workspace and back. Results are not the bits of the software kernels, so comparisons that
+  need identical bits run without it. The firmware applications of `boards/common` have no
+  switch for it ([`doc/hardware_acceleration.md`](doc/hardware_acceleration.md), section 6).
 - **Hardware.** See [Verification status](#verification-status).
 
 ## Devcontainer

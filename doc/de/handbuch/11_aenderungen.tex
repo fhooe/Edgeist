@@ -3,7 +3,7 @@
 Dieses Kapitel beschreibt, was gegenüber dem Ausgangsstand geändert wurde, wo es im Code liegt
 und warum. Es richtet sich an alle, die an Edgeist weiterarbeiten.
 
-\section{Überblick: neun Etappen}
+\section{Überblick: zehn Etappen}
 
 \begin{xltabular}{\linewidth}{@{}P{3.3cm}P{2.6cm}L@{}}
 \toprule
@@ -38,6 +38,9 @@ PSOC Edge und Sensoren & 22.11.2026 (\enquote{Unreleased}) & PSOC Edge E84 AI Ki
 Alle Boards in einem Cluster & 23.11.2026 (\enquote{Unreleased}) & \code{cluster_test.py} baut und
   flasht jede Board-Art, \pfad{lab_mixed.json} mit allen Boards (inzwischen dreizehn) über Ethernet und WLAN, Boards je
   Szenario ausgewählt, Reihenfolge ab neun Knoten gesucht (Abschnitt~\ref{sec:alle-boards}) \\
+Schichten in der NPU & 24.11.2026 (\enquote{Unreleased}) & Schnittstelle für Beschleuniger in der
+  Runtime; NNLite, die kleine NPU des PSOC Edge, rechnet die int8-Schichten \code{Linear} und
+  \code{Conv2d} einer Inferenz: 2,4-mal so schnell, nicht bitgleich (Abschnitt~\ref{sec:nnlite}) \\
 \bottomrule
 \end{xltabular}
 
@@ -179,7 +182,7 @@ int8 & ein globaler Maßstab & Maßstab und Nullpunkt je Tensor, Gewichtsmaßsta
 Gewichte & alle als Kopie im RAM & eingefrorene Blöcke direkt aus dem Flash \\
 Modellformat & Layout 2 & Layout 3 (Layout 2 wird weiter gelesen) \\
 Exporter & Forward-Hooks, Kette & Graph mit Pässen, \code{torch.fx}, mit der Runtime abgeglichen \\
-Tests in CTest & 2 & 59 (heute 62) \\
+Tests in CTest & 2 & 59 (heute 99) \\
 \bottomrule
 \end{xltabular}
 
@@ -790,4 +793,53 @@ trainierte Kopf.
         Ergebnissen, den jede Plattform treffen muss); \code{edgeist_math_exhaustive} prüft jedes
         Argument. Der Vergleich mit 2.0.0 listet 166 Ergebnisse mehr als geändert und vergleicht die
         Zahlen jetzt auf jeder Plattform.
+\end{description}
+
+\section{Schichten in der NPU: NNLite auf dem PSOC Edge (24.11.2026)}\label{sec:nnlite}
+
+\subsection*{Vorher}
+Jede Schicht rechnete in Software, auf jedem Board mit den Bits des PC. Die beiden NPUs des PSOC
+Edge blieben ungenutzt. Eine frühere Arbeit auf dem Stand vor Version~2.1 (ein
+ModusToolbox-Projekt außerhalb dieses Repositorys) steuerte NNLite schon an, mit den globalen
+Maßstäben von 2.0.0 und einer eigenen Verteilung.
+
+\subsection*{Nachher}
+\begin{description}
+  \item[Schnittstelle in der Runtime] \pfad{edgeist/runtime/inference_accelerator.hpp}: Der
+        Vorwärtslauf einer Inferenz bietet \code{Linear} und \code{Conv2d} zuerst einem
+        \code{InferenceAccelerator} an. \code{TrainingConfig::acceleration_policy} wählt
+        \code{SoftwareOnly} (Standard: niemand wird gefragt), \code{PreferHardware} (was der
+        Beschleuniger nicht kann oder nicht schafft, rechnet die Software) oder
+        \code{RequireHardware} (das ist dann ein Fehler). Training läuft immer in Software.
+        \code{RuntimeStats} zählt, wie viele Schichten wo liefen.
+  \item[Backend für NNLite] \pfad{platform/psoc_edge}: \pfad{nnlite_plan.cpp} rechnet die
+        Quantisierung des Modells in die Register der NPU um (ein Multiplikator je Ausgangskanal
+        aus den Maßstäben, der Bias in 32-Bit-Akkumulatoreinheiten, die Nullpunkte, die
+        verschmolzene Aktivierung als Begrenzung) und kennt keine Hardware.
+        \pfad{nnlite_accelerator.cpp} steuert die NPU über den PDL-Treiber \pfad{cy_nnlite.c},
+        eine Schicht nach der anderen, mit einem Arbeitsbereich im SoCMEM.
+  \item[Starter] öffnet die Register der NPU, prüft ihre beiden Busmaster und vermerkt das im
+        Übergabesatz (\code{BOARD_FEATURE_NNLITE}). An den Busmastern selbst ändert er nichts: Die
+        Boot-Firmware des Chips besitzt deren Register und lässt die Master in einem
+        Schutzkontext, für den das SoCMEM offen ist.
+  \item[Gemessen] int8-MobileNetV1 aus \pfad{examples/train_compare} auf dem Kit: 8,0\,ms statt
+        19,2\,ms je Sample, alle 12 Schichten in der NPU; je Schicht bei gleichem Eingang
+        0,11\,\% der Werte um einen Quantisierungsschritt anders, dieselbe Klasse bei 64 von 64
+        Samples (Abschnitt~\ref{sec:board-psoc}).
+  \item[Am Board gefunden] Mit den Bias-Werten hinter den Gewichten rechnete die NPU bei 95 von
+        6\,000 Zufallsschichten einzelne Ausgangskanäle falsch, mit Bias und Skalierung vor den
+        Gewichten bei keiner. Die Ursache ist aus den Messungen erschlossen, nicht dokumentiert.
+        Eine exakte Hälfte rundet die NPU nach oben, die Software von null weg.
+  \item[Nicht bitgleich] Ergebnisse mit Beschleuniger sind nicht die Bits des PC
+        (Abschnitt~\ref{sec:beschleuniger}). \code{train_compare} und die Prüfung eines Clusters
+        gegen einen Prozess laufen weiter ohne ihn; beide liefen auf dem Kit mit dieser Runtime
+        mit gleichen Bits.
+  \item[Tests] \pfad{tests/test_accelerator.cpp} (die drei Einstellungen, der Rückfall auf
+        Software, die Zähler, Training unberührt; mit einem Beschleuniger, der den
+        Software-Kernel ruft) und \pfad{tests/test_psoc_nnlite.cpp} (die Umrechnung für NNLite
+        gegen ein Rechenmodell der NPU: jeder Wert höchstens einen Schritt neben dem
+        Software-Kernel). Die Host-Suite hat damit 99 Tests, 88 ohne Training.
+  \item[Offen] Die gemeinsamen Anwendungen haben keinen Schalter für den Beschleuniger; bisher
+        nutzt ihn nur die Mess-Firmware. Jeder Aufruf kopiert die Gewichte seiner Schicht. Der
+        Ethos-U55 braucht einen eigenen Weg im Exporter.
 \end{description}

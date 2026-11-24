@@ -56,7 +56,7 @@
 
 \begin{document}
 \noindent{\color{accent}\bfseries\LARGE Edgeist -- Cheat-Sheet}\hfill
-{\small Edgeist 2.1.0 \quad·\quad Stand 22.11.2026 \quad·\quad Einstieg: \code{edgeist_quickstart.pdf}
+{\small Edgeist 2.1.0 \quad·\quad Stand 24.11.2026 \quad·\quad Einstieg: \code{edgeist_quickstart.pdf}
 \quad·\quad Einzelheiten: \code{edgeist_handbuch.pdf}}\par
 \vspace{1pt}{\small Neuronale Netze auf Mikrocontrollern ausführen und nachtrainieren, auf einem Gerät oder
 schichtweise verteilt. Alle Befehle im Wurzelverzeichnis des Repositorys; Abkürzungen:
@@ -175,6 +175,8 @@ rt.apply_updates(n);            // Schritt, Mittel über n Proben
 \opt{recurrent_state_mode}{\code{ResetPerCall}, \code{KeepAcrossCalls}}
 \opt{inference_data_type, training_data_type}{\code{Float32}, \code{Float16}, \code{Int8}:
   wie die Gewichte gespeichert sind}
+\opt{acceleration_policy}{\code{SoftwareOnly}, \code{PreferHardware}, \code{RequireHardware}: NPU in
+  \code{inference_accelerator} (NNLite am PSOC: int8, nicht bitgleich)}
 (Erster Wert jeweils der Standard.)
 
 \blk{Checkpoints (A/B im Flash)}
@@ -262,7 +264,7 @@ Variablen \code{EDGEIST_BOARD_*}:
 \term{MCBSTM32F200}{M3 ohne FPU, 120\,MHz, 1\,MiB, 128\,KiB; ULINK, Konsole über RTT}
 \term{ESP32-THING-PLUS}{2 LX6, 240\,MHz, 16\,MiB, 520\,KiB; WLAN; ESP-IDF 6.1, USB (CH340C)}
 \term{CODECELL-C6}{RISC-V ohne FPU, 160\,MHz, 8\,MiB, 512\,KiB; WLAN 6; USB-JTAG \code{/dev/ttyACM0}}
-\term{PSOC-EDGE-E84-AI}{M55 400\,MHz + M33-Starter, 64\,MiB QSPI, 5\,MiB SoCMEM; WLAN (WHD); KitProg3, 16 Sensorkanäle}
+\term{PSOC-EDGE-E84-AI}{M55 400\,MHz + M33-Starter, 64\,MiB QSPI, 5\,MiB SoCMEM; WLAN (WHD); KitProg3, 16 Sensorkanäle, NPU NNLite}
 \term{SIPEED-M0S-DOCK}{BL616: RISC-V mit FPU, 320\,MHz, 4\,MiB, 480\,KiB; WLAN 6; USB des Chips, Flashen ohne Taste}
 \begin{lstlisting}[style=sh]
 openocd -f interface/stlink-dap.cfg \

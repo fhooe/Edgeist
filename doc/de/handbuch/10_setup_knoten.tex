@@ -1261,6 +1261,8 @@ wird nicht benutzt) und einem \textbf{Cortex-M33} (200\,MHz, TrustZone), 5~MiB S
 HyperRAM, 64~MiB QSPI-NOR-Flash, WLAN-Modul Murata~2FY (CYW55513), KitProg3 mit USB-UART und die
 Sensoren des Kits:
 Bewegung, Magnetfeld, Luftdruck, Feuchte, zwei digitale und zwei analoge Mikrofone, 60-GHz-Radar.
+Die kleine NPU \textbf{NNLite} rechnet auf Wunsch die int8-Schichten \code{Linear} und
+\code{Conv2d} einer Inferenz.
 Verzeichnis \pfad{boards/psoc-edge-e84-ai/}. Edgeist läuft \textbf{nicht-sicher auf dem Cortex-M55},
 aus dem SoCMEM und auf FreeRTOS; ein eigener \textbf{Starter} (\pfad{starter/}, sicher, auf dem
 Cortex-M33) stellt Takte und Schutz ein und startet den Cortex-M55. Alles von Hand, ohne
@@ -1350,6 +1352,57 @@ mit 4,1~MB in 34\,s, nach einem Reset wieder geladen. Dafür ruft die Kamera-Anw
 Durchlauf \code{edgeist_net_poll()} auf; ohne das bekam ein Board mit lwIP keine Adresse.
 Wahrscheinlichkeiten und Verluste schreibt sie mit ganzen Zahlen: newlib-nano, die C-Bibliothek der
 Boards ohne Betriebssystem, druckt keine Gleitkommazahlen.
+
+\textbf{NNLite, die kleine NPU (24.11.2026).} Neben dem Ethos-U55 hat der Chip auf der Seite des
+Cortex-M33 eine zweite NPU: NNLite multipliziert und summiert 8-Bit-Tensoren, die es sich als
+Busmaster selbst aus dem Speicher holt. \pfad{platform/psoc_edge} hat dafür ein Backend
+(\code{NnliteAccelerator}, auf dem PDL-Treiber \pfad{cy_nnlite.c}). Eine Inferenz benutzt es für
+ihre int8-Schichten \code{Linear} und \code{Conv2d}, wenn die Anwendung es einträgt
+(Abschnitt~\ref{sec:beschleuniger}). Keine der gemeinsamen Anwendungen tut das: Standard-Firmware,
+\code{train_compare} und Cluster rechnen wie bisher in Software und bitgleich zum PC. Die
+Mess-Firmware tritt an die Stelle der Anwendung \code{train_compare}:
+
+\begin{lstlisting}[style=sh]
+python3 examples/train_compare/export_case.py --arch mobilenet --data-type int8 \
+    --out build/nnlite/mobilenet_int8 \
+    --planner build/host-release/examples/train_compare/edgeist-train-compare
+cmake --preset psoc-edge-e84-ai-release -B build/psoc-edge-e84-ai-nnlite \
+    -DEDGEIST_BOARD_APP=train_compare -DEDGEIST_BOARD_NNLITE_COMPARE=ON \
+    -DEDGEIST_BOARD_CASE_DIR=build/nnlite/mobilenet_int8
+cmake --build build/psoc-edge-e84-ai-nnlite
+\end{lstlisting}
+
+Sie rechnet die Auswertungs-Samples des Falls in Software und mit NNLite, dann jede Schicht mit der
+NPU und mit dem Software-Kernel aus demselben Eingang, zuletzt 6\,000 zufällige Schichten. Ihre
+Ergebniszeilen beginnen mit \code{@nnlite} (hier ohne die Zeilen je Schicht):
+
+\begin{lstlisting}
+@nnlite software samples=64 us_per_sample=19237 correct=9
+@nnlite hardware samples=64 us_per_sample=7999 correct=9 layers_in_npu_per_sample=12 fallbacks_per_sample=0 errors=0 scaling_saturations=0 last_causes=0x001
+@nnlite outputs elements=640 different=45 largest_steps=1 same_class=64 of=64
+@nnlite layers compared=12 elements=1213056 different=1331 largest_steps=1
+@nnlite random linear=1534 conv2d=3026 depthwise=1440 refused=0 failed=0 elements=796734 different=463 largest_steps=1 differ_from_model=0 ms=13284
+@nnlite result PASS
+\end{lstlisting}
+
+Das int8-MobileNetV1 aus \pfad{examples/train_compare} (14 Schichten, 12 davon \code{Linear} oder
+\code{Conv2d}; die Gewichte vor dem Training, daher nur 9 von 64 richtig) braucht mit NNLite
+\textbf{8,0\,ms je Sample statt 19,2\,ms}, alle 12 Schichten laufen in der NPU. Je Schicht weichen
+bei gleichem Eingang 1\,331 von 1\,213\,056 Ausgabewerten ab (0,11\,\%), jeder um einen
+Quantisierungsschritt; am Ausgang des Modells 45 von 640 Werten, die vorhergesagte Klasse ist bei
+allen 64 Samples dieselbe. Die 6\,000 Zufallsschichten rechnet die NPU genau so wie ein Rechenmodell
+ihrer Arithmetik am PC. Am meisten gewinnen die Depthwise-Faltungen (zwei- bis fünfmal so schnell).
+Die \code{Linear}-Schicht am Ende ist in Software schneller: Jeder Aufruf kopiert die Tensoren
+seiner Schicht in den Arbeitsbereich der NPU und zurück.
+
+Am Board gefunden: Die NPU erreicht den DTCM des Cortex-M55 nicht, ihr Arbeitsbereich liegt deshalb
+im SoCMEM. Liegen die Bias-Werte im Speicher hinter den Gewichten, rechnet sie einzelne
+Ausgangskanäle falsch (95 von 6\,000 Zufallsschichten); das Backend legt Bias und Skalierung vor
+die Gewichte, damit ist keine falsch. Die Ursache ist aus den Messungen erschlossen, nicht
+dokumentiert. Eine exakte Hälfte rundet die NPU nach oben ($-1{,}5$ wird $-1$), die Software von
+null weg. An den beiden Busmastern der NPU muss der Starter nichts ändern: Die Boot-Firmware des
+Chips lässt sie in einem Schutzkontext, für den das SoCMEM offen ist. Er prüft das und vermerkt es
+im Übergabesatz; eine Firmware, die NNLite benutzt, braucht deshalb den Starter dieses Stands.
 
 %===========================================================================================
 \section{Sipeed M0S Dock (BL616, RISC-V mit FPU, WLAN)}\label{sec:board-m0s}

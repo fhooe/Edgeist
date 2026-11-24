@@ -16,7 +16,7 @@ repository's history showed. Checked on that day:
 
 | Check | Result |
 | --- | --- |
-| The five host presets (`tools/run_host_presets.sh`, g++ 14.2) | 95 tests each, 84 in `inference-only`; no warning |
+| The five host presets (`tools/run_host_presets.sh`, g++ 14.2) | 95 tests each, 84 in `inference-only`; no warning (99 and 88 with the accelerator tests of section 5.3) |
 | `nmcm/tests` with PyTorch 2.15 (Python 3.13, numpy 2.5) | 305 tests pass; the nine of `test_frontend_torch.py` ran with PyTorch for the first time |
 | `examples/train_compare/tests` with PyTorch 2.15 | 111 tests pass, none skipped; the seven of `test_torch.py` for the first time |
 | `boards/common/tools/control_dashboard/tests` | 58 tests pass |
@@ -78,7 +78,7 @@ Priority A: before the tree is shared. B: worth doing next. C: when the need ari
   the PyTorch of `requirements.txt`, and the release firmware of the six Arm boards (with the
   fetch for the PSOC Edge); `lint.yml` compiles all Python of the repository. *Open:* they run
   on GitHub only after a push. Their commands were run on a clean export of the branch: the
-  `host-release` preset (95 tests, no warning); the Python suites with numpy 2.3 and PyTorch 2.8
+  `host-release` preset (95 tests at that time, no warning); the Python suites with numpy 2.3 and PyTorch 2.8
   (305, 111 and 58 tests; 15 of the control dashboard's need exported cases in `build/` and
   skip themselves); the six firmware builds, without a warning and with the check that the
   libraries are compiled with `-fno-exceptions -fno-rtti`; the cluster-node and inference-only
@@ -92,7 +92,7 @@ Priority A: before the tree is shared. B: worth doing next. C: when the need ari
 | U1 (B) | `MemoryPlanner::estimate` refuses what `init` refuses | Training the weights of a `Conv2d` layer with weight scales is planned by `estimate` and refused by `init` (`model_runtime.cpp`, `README.md` "Limits"). |
 | U2 (B) | Speed of training and inference (issue 7 of the repository) | The kernels keep one order of summation, so results are the same bits everywhere, and use no SIMD. Measure first on a Cortex-M55 (Helium) and an ESP32; then either vectorise without changing the order, or add kernels behind a switch that gives up bit identity and is tested with a tolerance. The largest known costs: the float rescale of int8 layers (in software on the boards without FPU), the fp16 decoding per tap, the backward pass on one core ([`convolution.md`](convolution.md), section 7). |
 | U3 (B) | Skip the gradient that nobody reads | For `Linear` and `Conv2d` the backward pass computes the gradient at the input of the first trained layer although nobody reads it: as much work as the forward product (`backward_impl` in `model_runtime.cpp`; the recurrent layers skip it already). The results stay the same bits. Proposed, not done. |
-| U4 (B) | Hardware accelerators | No accelerator interface exists; the NPUs of the PSOC Edge are unused (section 5). |
+| U4 (B), **done** 2026-11-24 for NNLite | Hardware accelerators | The runtime has an accelerator interface, and the NNLite NPU of the PSOC Edge has a backend (section 5.3, [`hardware_acceleration.md`](hardware_acceleration.md)). Open: a switch for it in the shared applications of `boards/common`; reading weights in place instead of copying them per call; layers other than `Linear` and `Conv2d`; the Ethos-U55, which needs a path in the exporter. |
 | U5 (C) | No heap at all | `ModelInfo` and `ModelRuntime` take their per-layer tables from the heap during `init` (172 bytes per layer). |
 | U6 (C) | Integer-only requantisation for int8 | Planned as a non-goal; it would remove the float rescale. |
 | U7 (C) | Limits of the training | BatchNorm statistics are not updated; the optimizer state is not part of a checkpoint; a layer with a fused `HardSwish` cannot be trained through; at most 16 tensors are held for skip connections. |
@@ -120,7 +120,7 @@ Priority A: before the tree is shared. B: worth doing next. C: when the need ari
 
 | Board | Open |
 | --- | --- |
-| PSOC Edge E84 AI Kit | The DVP camera (OV7675) is not tested (no module was plugged in); the USB camera does not enumerate; the analog microphones are not supported; NNLite and the Ethos-U55 are not used; only the AI Kit is supported, not the evaluation kit or the HMI kit |
+| PSOC Edge E84 AI Kit | The DVP camera (OV7675) is not tested (no module was plugged in); the USB camera does not enumerate; the analog microphones are not supported; the Ethos-U55 is not used, and NNLite only by the firmware that measures it (U4); only the AI Kit is supported, not the evaluation kit or the HMI kit |
 | FRDM-MCXN947 | The camera is written and not tested: its data lines share pins with the Ethernet |
 | NUCLEO-N657X0-Q | A cluster node runs from RAM and needs the development boot (a jumper and RESET by hand before and after a test) |
 | Sipeed M0S Dock | Cluster and static address (D3); the return address in fault reports of a task |
@@ -282,7 +282,9 @@ and `boards/README.md`, "Adding a board".
   (`tools/flash.sh`).
 
 Run on the kit: inference, retraining, checkpoints, `train_compare`, WLAN, the sensor
-application, a cluster node. The NPUs are not used.
+application, a cluster node. Of the two NPUs, NNLite computes the int8 `Linear` and `Conv2d`
+layers of an inference for an application that asks for it (section 5.3); the Ethos-U55 is not
+used.
 
 ### 5.2 The earlier work
 
@@ -305,14 +307,23 @@ runtime of `c31c625` that it extends by two things:
 
 ### 5.3 What to take over, and how
 
+**The accelerator is taken over (2026-11-24)**: the five steps below are done, and
+[`hardware_acceleration.md`](hardware_acceleration.md) is their page. Measured on the kit with
+the int8 MobileNetV1 of `train_compare`: 8.0 ms per sample with NNLite, 19.2 ms in software; every
+layer within one quantisation step of the software for the same input. Two things came out
+differently from the plan: the starter has nothing to change at the NPU's bus masters (the chip's
+boot firmware owns them and leaves them where the SoCMEM is open for them), and the order of the
+NPU's buffers in memory matters (with the bias behind the weights it computed wrong values for
+some layers; section 3.5 of that page).
+
 | Earlier work | Here | Action |
 | --- | --- | --- |
-| Accelerator interface, NNLite backend | nothing | Take over (below) |
+| Accelerator interface, NNLite backend | `edgeist::InferenceAccelerator` in the runtime, `NnliteAccelerator` in `platform/psoc_edge` | Taken over (below) |
 | Distributed foundation | `distributed/`: protocol, coordinator and worker, four transports, run on boards | Do not take over. Its split of the two cores is not needed either: the WLAN runs on the Cortex-M55 here. Its function that weights partitions by the cost of the layers has a counterpart in the control dashboard ("Fit by time") |
 | ModusToolbox project, three kits | CMake, the AI kit only | Optional (below) |
-| Global quantisation scales of version 2.0.0 | scales and zero points per tensor, weight scales per channel, in the model | The backend has to be adapted to them |
+| Global quantisation scales of version 2.0.0 | scales and zero points per tensor, weight scales per channel, in the model | The backend was written for them: a multiplier per output channel from the model's scales |
 
-The accelerator, in steps:
+The accelerator, in steps (all done):
 
 1. **Interface in the runtime**: the forward pass of `Linear` and `Conv2d` asks an accelerator
    before it runs its kernel, in inference only; a counter says how many layers ran in
@@ -348,5 +359,6 @@ of that file, with its `edgeist_task.cpp` adapted to this runtime's calls.
 2. T1 and T2 with the proposal of section 3: later boards cost less, and the tables stop
    drifting.
 3. U1, U3 and D1: small, known corrections.
-4. U2 with measurements first, and U4 on the PSOC Edge: the two paths to speed.
+4. U2 with measurements first: the path to speed in software. (U4, the path through the NPU of
+   the PSOC Edge, is done: 2.4 times as fast for the int8 MobileNetV1 of `train_compare`.)
 5. D2 and D3 on the lab's boards, with T4 so that they keep running.

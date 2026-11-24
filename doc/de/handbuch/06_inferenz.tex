@@ -104,6 +104,63 @@ Zustand zwischen Aufrufen erhalten: So lässt sich ein langer Datenstrom stückw
 verarbeiten. \code{reset_state()} setzt ihn zurück. Der Zustand ist nicht Teil eines
 Checkpoints.
 
+\section{Schichten in einer NPU rechnen}\label{sec:beschleuniger}
+
+Eine Inferenz kann ihre \code{Linear}- und \code{Conv2d}-Schichten einem Beschleuniger des Chips
+übergeben. Die Runtime kennt dafür nur eine Schnittstelle (\code{edgeist::InferenceAccelerator});
+die eine Umsetzung bisher ist \textbf{NNLite}, die kleine NPU des PSOC Edge E84
+(Abschnitt~\ref{sec:board-psoc}), für int8-Schichten. Ohne Zutun der Anwendung rechnet alles in
+Software wie bisher.
+
+\begin{lstlisting}[style=c]
+#include "edgeist/platform/psoc_edge/nnlite_accelerator.hpp"
+
+// Arbeitsbereich der NPU: statische Daten liegen auf dem Kit im SoCMEM
+alignas(32) static std::byte workspace[64 * 1024];
+edgeist::platform::psoc_edge::NnliteAccelerator npu({ edgeist::ByteSpan(workspace) });
+status = npu.init();
+
+edgeist::TrainingConfig config{};
+config.inference_data_type = edgeist::NumericDataType::Int8;
+config.acceleration_policy = edgeist::AccelerationPolicy::PreferHardware;
+config.inference_accelerator = &npu;     // gehört der Runtime nicht, muss sie überleben
+status = runtime.init(view, storage, arena, config);
+status = runtime.inference_u8(pixels, output);
+// runtime.stats().accelerated_layers: Schichten, die in der NPU liefen
+\end{lstlisting}
+
+\begin{xltabular}{\linewidth}{@{}P{3.6cm}L@{}}
+\toprule
+\code{acceleration_policy} & Was eine Inferenz mit \code{Linear} und \code{Conv2d} tut \\
+\midrule
+\code{SoftwareOnly} & Standard: immer die Kernel der Runtime; der Beschleuniger wird nicht gefragt \\
+\code{PreferHardware} & im Beschleuniger, was er unterstützt; alles andere und jeder
+  fehlgeschlagene Aufruf in Software. Das Modell läuft immer \\
+\code{RequireHardware} & eine solche Schicht, die nicht im Beschleuniger läuft, ist ein Fehler
+  (\code{init}: \code{NotInitialized} ohne Beschleuniger; Inferenz: \code{UnsupportedLayer}).
+  Für Messungen \\
+\bottomrule
+\end{xltabular}
+
+Alle anderen Schichten (Aktivierungen, Pooling, \code{Add}, \code{Mul}, \code{Softmax}, LSTM, GRU)
+rechnen immer in Software, ebenso jedes Training: Vorwärtslauf, Rückwärtslauf und Optimierer. Der
+Speicherplan hängt nicht von der Wahl ab; ein Beschleuniger bringt seinen Arbeitsspeicher mit.
+\code{runtime.stats()} zählt \code{accelerated_layers}, \code{accelerator_fallbacks} und
+\code{accelerator_errors}.
+
+\begin{achtung}[Nicht bitgleich zum PC]
+Die Kernel der Runtime liefern auf jedem Board dieselben Bits wie am PC. Eine NPU rundet anders:
+NNLite weicht je Schicht bei gleichem Eingang um höchstens einen Quantisierungsschritt ab, und über
+ein Modell summieren sich die Abweichungen. \code{train_compare} und die Prüfung eines Clusters
+gegen einen Prozess verlangen gleiche Bits und laufen deshalb ohne Beschleuniger; mit
+Beschleuniger vergleicht man mit Toleranz oder über die vorhergesagte Klasse.
+\end{achtung}
+
+NNLite nimmt int8-Schichten: \code{Linear} sowie \code{Conv2d} mit einer Gruppe oder depthwise,
+ohne Dilatation, mit verschmolzenem \code{ReLU} oder \code{ReLU6} oder ohne Aktivierung. Alles
+andere lehnt es ab; mit \code{PreferHardware} rechnet dann die Software. Die Messung am Kit steht
+in Abschnitt~\ref{sec:board-psoc}, alles Weitere in \pfad{doc/hardware_acceleration.md}.
+
 \section{Die Ausgabe der Standard-Firmware lesen}\label{sec:ausgabe-lesen}
 
 Konsole: 115200~Baud, 8N1, über den virtuellen COM-Port des Debuggers. Ein Lauf auf dem

@@ -14,7 +14,7 @@ STRICT_WARNINGS=1 tools/run_host_presets.sh         # a compiler warning fails t
 The script configures, builds and tests each preset and prints one line per preset:
 
 ```
-host-debug: build OK, warnings=0, 100% tests passed, 0 tests failed out of 95
+host-debug: build OK, warnings=0, 100% tests passed, 0 tests failed out of 99
 ```
 
 Logs are in `build/logs/`. One preset by hand:
@@ -27,11 +27,11 @@ ctest --preset host-debug --output-on-failure
 
 | Preset | Build | Purpose | Tests |
 | --- | --- | --- | ---: |
-| `host-debug` | `-O0 -g` | the default for development | 95 |
-| `host-release` | `-O3` | the same results with optimisation: the tests compare bits | 95 |
-| `asan` | debug with AddressSanitizer | buffer overruns, use after free, leaks | 95 |
-| `ubsan` | debug with UndefinedBehaviorSanitizer | overflow, misaligned access, invalid casts | 95 |
-| `inference-only` | release, `EDGEIST_ENABLE_TRAINING=OFF` | training is compiled out; inference, checkpoints, distributed inference | 84 |
+| `host-debug` | `-O0 -g` | the default for development | 99 |
+| `host-release` | `-O3` | the same results with optimisation: the tests compare bits | 99 |
+| `asan` | debug with AddressSanitizer | buffer overruns, use after free, leaks | 99 |
+| `ubsan` | debug with UndefinedBehaviorSanitizer | overflow, misaligned access, invalid casts | 99 |
+| `inference-only` | release, `EDGEIST_ENABLE_TRAINING=OFF` | training is compiled out; inference, checkpoints, distributed inference | 88 |
 
 All presets build with `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` and with
 `EDGEIST_DETERMINISTIC_MATH` (no floating-point contraction, no fast-math). The rule of
@@ -53,10 +53,11 @@ ctest --preset raspberry-pi-zero-w-release
 
 The Python tests of such a build run on the PC; the workflows that a Python or shell script drives on
 the PC (the flows of `examples/train_compare`, the demos of `examples/distributed_host`, the desktop
-smoke test) are not registered in a cross build: 62 tests, 57 of them programs on the board. On the
-Raspberry Pi Zero W all 62 ran without a failure in 36 minutes (2026-11-21): 61 passed, and
+smoke test) are not registered in a cross build: 68 tests, 63 of them programs on the board. On the
+Raspberry Pi Zero W the 62 tests of 2026-11-21 ran without a failure in 36 minutes: 61 passed, and
 `edgeist_legacy_parity` skipped itself because the board's data model is not the recording's
-(section 4). The tests
+(section 4). The six tests added since (the flash layout of the BL616, the elementary functions,
+the accelerator tests) are not part of that run. The tests
 that compare with the Python golden model wait for it up to 900 s in a cross build (it takes about a
 minute on the Pi Zero W) and 120 s on the PC (`EDGEIST_PYTHON_TIMEOUT`, set in `tests/CMakeLists.txt`).
 
@@ -130,6 +131,7 @@ assertion macros, the model builder and the shared helpers):
 | `edgeist_recurrent_tests` | [`recurrent_layers.md`](recurrent_layers.md): kernels, state, BPTT, clipping, memory, partitions, cluster |
 | `edgeist_quantisation_tests`, `edgeist_frozen_block_tests` | [`quantisation.md`](quantisation.md): scales from the model, `inference_u8`, frozen blocks, the MobileNetV1 memory plan |
 | `edgeist_training_plan_tests` | which layers a mode trains, the planned backward pass, memory of partial training for every mode and cut |
+| `edgeist_accelerator_tests` | [`hardware_acceleration.md`](hardware_acceleration.md): the three policies, which layers of an inference are offered and with which arguments, the fallback after an unsupported layer and after a failed call, the counters, the memory plan, training untouched; with an accelerator that calls the software kernel, so every comparison is exact |
 | `edgeist_optimizer_step_tests` | the step count of the optimizers: batches of different sizes, partitions, cluster, checkpoints, re-initialisation |
 | `edgeist_checkpoint_tests` | [`checkpointing.md`](checkpointing.md): slots, recovery, power loss at every byte |
 | `edgeist_partition_tests` | partitioned inference and training against one runtime |
@@ -139,6 +141,7 @@ assertion macros, the model builder and the shared helpers):
 | `edgeist_board_budget_tests` | [`memory_budget.md`](memory_budget.md): every row of its tables against the memory planner, the constants against the linker script of the firmware |
 | `edgeist_legacy_parity_models`, `edgeist_legacy_parity` | comparison with version 2.0.0, section 4 |
 | `edgeist_stm32h5_flash_layout_tests` | sector arithmetic of the STM32H5 flash driver |
+| `edgeist_psoc_nnlite_tests` | the half of the NNLite backend of the PSOC Edge that knows no hardware (`platform/psoc_edge`, `nnlite_plan`): random int8 layers planned, staged and run through a model of the NPU's arithmetic, every element within one quantisation step of the software kernel; the layouts, the order of the buffers in the workspace, what the plan refuses |
 | `edgeist_python_golden_model` | the golden model runs and its self-checks pass |
 
 Exporter (need numpy):
@@ -323,6 +326,11 @@ Cost on a PC (x86-64, GCC 14, `-O3`): `exp` 3.4 ns (glibc's `expf` 3.0 ns), `log
   `examples/train_compare/tests` 111 tests, among them the seven of `test_torch.py`
   (the PyTorch backend against the numpy backend), all passing. Other PyTorch versions
   have not been tried ([`exporter.md`](exporter.md), section 9).
+- **An accelerator.** The half of the NNLite backend that drives the chip
+  (`platform/psoc_edge/src/nnlite_accelerator.cpp`) is not built on the host. It is measured by
+  a firmware on the PSOC Edge E84 AI Kit, by hand and outside CI: the NPU against the software
+  kernels for a model and for 6000 random layers
+  ([`hardware_acceleration.md`](hardware_acceleration.md), section 4).
 - **Speed.** The numbers in `doc/convolution.md` are from a shared virtual machine.
 - **CI.** `.github/workflows/build.yml` runs the five host presets, the Python suites with
   PyTorch and the firmware builds of the six Arm boards, in Debian 13. It was rewritten on

@@ -29,6 +29,7 @@ on the device, compare) is [`examples/train_compare/README.md`](../examples/trai
 | [`graph_execution.md`](graph_execution.md) | skip connections and `Add`: supported graphs, hold slots, gradients at forks, memory, partition cuts |
 | [`recurrent_layers.md`](recurrent_layers.md) | LSTM and GRU: equations, state modes, head training, truncated BPTT, gradient clipping, memory |
 | [`quantisation.md`](quantisation.md) | int8 with scales from the model, `inference_u8` and `train_sample_u8`, training a quantised model, frozen parameter blocks |
+| [`hardware_acceleration.md`](hardware_acceleration.md) | an accelerator for the `Linear` and `Conv2d` layers of an inference: the interface and its three policies, NNLite on the PSOC Edge E84 (what runs in the NPU, how far its results are from the software's, what the bring-up found), the measurement on the kit |
 | [`on_device_training.md`](on_device_training.md) | training modes, what can be trained, memory of partial training, loss functions, optimizers, micro batches, storage |
 | [`memory_budget.md`](memory_budget.md) | flash and RAM of the reference models (MobileNetV1 0.25, LSTM, GRU, MNIST MLP) on the NUCLEO-H563ZI, pinned by a test |
 | [`checkpointing.md`](checkpointing.md) | A/B flash slots for retrained weights: layout, commit sequence, recovery, wear, drivers |
@@ -70,6 +71,7 @@ on the device, compare) is [`examples/train_compare/README.md`](../examples/trai
 | Will my model fit the board? | [`memory_budget.md`](memory_budget.md); `MemoryPlanner::estimate` or `edgeist-desktop --validate-only` for another model |
 | Which training mode needs how much memory? | [`on_device_training.md`](on_device_training.md), "Memory of partial training"; [`recurrent_layers.md`](recurrent_layers.md) section 6; [`graph_execution.md`](graph_execution.md) section 5 |
 | How are int8 values interpreted? | [`quantisation.md`](quantisation.md) section 1 |
+| Can the NPU of a chip compute the layers, and what does that change? | [`hardware_acceleration.md`](hardware_acceleration.md) |
 | What survives a reset, and what does not? | [`checkpointing.md`](checkpointing.md); [`on_device_training.md`](on_device_training.md), "Optimizers" (the optimizer state does not) |
 | Where may a model be split across devices? | [`graph_execution.md`](graph_execution.md) section 6; [`distributed_protocol.md`](distributed_protocol.md) |
 | How can a distributed model be larger than any one device? | [`file_format.md`](file_format.md) section 3.3 (partition images); [`distributed_protocol.md`](distributed_protocol.md), "Partition images"; [`../examples/train_compare/README.md`](../examples/train_compare/README.md) section 14.4 |

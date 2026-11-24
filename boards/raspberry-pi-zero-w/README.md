@@ -127,7 +127,7 @@ variables of the environment and runs the program in the copy of its working dir
 `edgeist-source` to the sources (a cross build compiles the paths of the tests relative to it). The
 Python tests run on the PC; the workflows that a Python or shell script drives on the PC (the flows of
 `examples/train_compare`, the demos of `examples/distributed_host`, the desktop smoke test) are not
-registered in a cross build: 62 tests, 57 of them programs on the board.
+registered in a cross build: 68 tests, 63 of them programs on the board.
 
 The board is the first 32-bit platform the tests run on, and three of them compared with numbers of
 x86-64. Now they know the difference:
@@ -148,7 +148,8 @@ x86-64. Now they know the difference:
   cases comes through the environment (`EDGEIST_EXPORTER_CASE_DIR`), so the emulator copies it to
   the board; before, the path compiled in was the PC's.
 
-On 2026-11-21 all 62 ran without a failure in 36 minutes: 61 passed, `edgeist_legacy_parity` skipped
+On 2026-11-21 all 62 tests of that day ran without a failure in 36 minutes (the six added since are
+not part of that run): 61 passed, `edgeist_legacy_parity` skipped
 itself (another data model, the results it compares all equal). The runtime tests take about a minute
 each here, most of it for the Python golden model, which runs on the board.
 

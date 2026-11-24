@@ -19,7 +19,9 @@ stored), [`exporter.md`](exporter.md) (calibration, `--frozen_placement`),
 [`convolution.md`](convolution.md) (the int8 loops),
 [`on_device_training.md`](on_device_training.md) (memory of partial training),
 [`memory_budget.md`](memory_budget.md) (the numbers of section 5.2 next to the other
-reference models); index: [`README.md`](README.md).
+reference models), [`hardware_acceleration.md`](hardware_acceleration.md) (int8 `Linear` and
+`Conv2d` layers of an inference in an NPU, and why its results are not these bits); index:
+[`README.md`](README.md).
 
 ## 1. Semantics
 
@@ -108,6 +110,11 @@ q     = quantize_int8(activation(value), scale_out, zeroPoint_out)
   depthwise, pointwise) share it and compute the same bits.
 - The rescale stays in float32 (plan, decision 4); there is no integer-only
   requantisation.
+- This is what the software kernels compute, on the PC and on every board, bit for bit. An
+  inference may hand these two layer kinds to a hardware accelerator instead
+  (`AccelerationPolicy`, off by default): NNLite on the PSOC Edge gets the same quantisation as
+  an integer bias, one multiplier per channel and a clamp, and answers within one step of the
+  value above, not with its bits ([`hardware_acceleration.md`](hardware_acceleration.md)).
 
 ### 1.5 The other layers
 
@@ -399,6 +406,10 @@ The test checks that both arrangements train the head to the same bits.
 
 ## 6. Limits
 
+- **Bit identity ends at an accelerator.** Everything on this page is the arithmetic of the
+  software kernels. A layer that runs in an NPU (`AccelerationPolicy::PreferHardware` or
+  `RequireHardware`) is rounded by the NPU: close to these values, not equal to them
+  ([`hardware_acceleration.md`](hardware_acceleration.md)).
 - **Float rescale.** The conversion of an accumulator to an output value is two float32
   multiplications, an addition, the activation, a division and a rounding per output
   element (`doc/convolution.md`, section 4). There is no integer-only requantisation

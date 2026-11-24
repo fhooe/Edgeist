@@ -68,7 +68,7 @@
 
 \title{Edgeist -- Quick-Start}
 \subtitle{Jede Funktion mit einem Beispiel, das sofort läuft}
-\date{Stand: 21.~November~2026 \quad·\quad Edgeist 2.1.0}
+\date{Stand: 24.~November~2026 \quad·\quad Edgeist 2.1.0}
 \author{}
 
 \begin{document}
@@ -133,7 +133,7 @@ OpenOCD (ST und Distribution), pyOCD, STM32CubeProgrammer & Flashen; welches Boa
 \begin{lstlisting}[style=sh]
 cmake --preset host-release
 cmake --build --preset host-release
-ctest --preset host-release --output-on-failure     # 70 Tests
+ctest --preset host-release --output-on-failure     # 99 Tests
 python3 -m unittest discover -s nmcm/tests -p "test_*.py"
 python3 -m unittest discover -s examples/train_compare/tests -p "test_*.py"
 \end{lstlisting}

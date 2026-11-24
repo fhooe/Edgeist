@@ -120,7 +120,10 @@ fp32, fp16 or int8 bytes with scale and zero point). They know nothing about mod
 ([`convolution.md`](convolution.md)); `Linear` and the recurrent layers share the matrix
 kernels of `layers/kernels.hpp`; all activation functions come from
 [`activations`](activations.md). How int8 tensors are interpreted is described in
-[`quantisation.md`](quantisation.md).
+[`quantisation.md`](quantisation.md). An inference can offer its `Linear` and `Conv2d` layers to
+an accelerator of the chip before it runs the kernel (`inference_accelerator.hpp`; off by
+default, because an accelerator rounds in its own way; the one backend is NNLite in
+`platform/psoc_edge`): [`hardware_acceleration.md`](hardware_acceleration.md).
 
 A board with two cores shares the loops out to both (`parallel.hpp`). A loop whose work falls
 into independent items hands them to `parallel_for()`: the rows of the matrix kernels and of

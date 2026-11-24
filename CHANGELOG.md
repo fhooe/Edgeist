@@ -8,6 +8,53 @@ versioned separately.
 
 ## Unreleased
 
+### Hardware acceleration of inference: NNLite on the PSOC Edge (2026-11-24)
+
+- **An accelerator interface in the runtime**
+  (`runtime/include/edgeist/runtime/inference_accelerator.hpp`): in an inference, the forward
+  path of `Linear` and `Conv2d` asks an optional `edgeist::InferenceAccelerator` before it runs
+  its kernel. `TrainingConfig::acceleration_policy` chooses between `SoftwareOnly` (the default:
+  nobody is asked, nothing changes), `PreferHardware` (a layer that the accelerator does not
+  support, or a call that fails, runs in software) and `RequireHardware` (such a layer is an
+  error); `TrainingConfig::inference_accelerator` is the accelerator. `RuntimeStats` counts
+  `accelerated_layers`, `accelerator_fallbacks` and `accelerator_errors`. Training stays in
+  software under every policy: forward pass, backward pass and optimizer. New test
+  `tests/test_accelerator.cpp` with an accelerator that calls the software kernel.
+- **A backend for NNLite**, the small NPU of the PSOC Edge E84, in `platform/psoc_edge`
+  (`nnlite_plan`, tested on the host by `tests/test_psoc_nnlite.cpp`; `nnlite_accelerator`, on
+  Infineon's PDL driver `cy_nnlite.c`): int8 `Linear` layers and int8 `Conv2d` layers with one
+  group or depthwise. The output scaling comes from the scales of the model, one multiplier per
+  output channel; zero points other than 0 are handled; the float32 bias is converted to 32-bit
+  accumulator units; a fused `ReLU` or `ReLU6` becomes the clamp of the output. The tensors of a
+  layer are copied into a workspace in the SoCMEM, which the NPU reaches as a bus master.
+- **Results of an accelerator are not the bits of the PC.** An output element of a layer that
+  NNLite computed is at most one quantisation step away from the software's for the same input,
+  and through a model the differences add up. `train_compare` and the single-process check of a
+  cluster, which require identical bits, run with the accelerator off as before; both passed on
+  the kit with this runtime (int8 MobileNetV1; the kit as node 1 of three).
+- **Starter of the PSOC Edge E84 AI Kit**: the registers of NNLite are open to the firmware, its
+  two bus masters are checked, and the handoff record says so (`BOARD_FEATURE_NNLITE`). A
+  firmware that uses NNLite needs the starter of this version; every other firmware runs on the
+  earlier one as before.
+- **Measured on the kit** with the new comparison firmware
+  (`boards/psoc-edge-e84-ai/nnlite/app_nnlite_compare.cpp`, CMake option
+  `EDGEIST_BOARD_NNLITE_COMPARE`): the int8 MobileNetV1 of `train_compare` takes 8.0 ms per
+  sample with NNLite and 19.2 ms in software, with all 12 `Linear` and `Conv2d` layers in the
+  NPU; per layer on the same input 0.11 % of the output elements differ from the software, each
+  by one step; the predicted class is the same for 64 of 64 samples.
+- **Found on the hardware**: the NPU computed wrong values in single output channels of 95 of
+  6000 random layers while the bias values lay behind the weights in memory (the backend now
+  puts bias and multipliers in front of the weights: none of the 6000 is wrong, each element is
+  the one a model of the NPU's arithmetic computes); and the NPU rounds an exact half upwards,
+  not away from zero.
+- New page [`doc/hardware_acceleration.md`](doc/hardware_acceleration.md); section "NNLite" in
+  [`boards/psoc-edge-e84-ai/README.md`](boards/psoc-edge-e84-ai/README.md); `doc/roadmap.md`: U4
+  and section 5.3 are done. `README.md`, the index of `doc/`, `doc/testing.md`,
+  `doc/architecture.md` and the German handbook describe the accelerator. The host suite has
+  99 tests (88 without training); the documents that named older numbers are corrected (the
+  German handbook and quick start still said 62 and 70, the cross build for the Raspberry Pi
+  registers 68 tests, not 62).
+
 ### Documentation review and roadmap (2026-11-24)
 
 - **New [`doc/roadmap.md`](doc/roadmap.md)**: the open work of the tree, collected from the notes

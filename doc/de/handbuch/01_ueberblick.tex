@@ -8,7 +8,7 @@ das Gerät gebracht. Dort rechnet es Vorhersagen (Inferenz) und passt seine Gewi
 neuen Daten an (Retraining, \enquote{on-device training}). Die trainierten Gewichte werden im
 Flash gesichert und überstehen Reset und Stromausfall. Ist ein Modell für ein Gerät zu groß
 oder soll die Arbeit verteilt werden, teilt Edgeist es schichtweise auf mehrere Geräte auf,
-die über Ethernet zusammenarbeiten.
+die über Ethernet oder WLAN zusammenarbeiten.
 
 Edgeist besteht aus fünf Teilen:
 
@@ -25,9 +25,8 @@ Verteilung \newline \pfad{distributed/} & \code{edgeist::distributed}: ein Model
 Exporter \newline \pfad{nmcm/} & Python-Werkzeug: wandelt ein PyTorch-Modell (oder einen
   Graphen ohne PyTorch) in das Modellformat NMCF, faltet BatchNorm, verschmilzt Aktivierungen,
   quantisiert. \\
-Board-Firmware \newline \pfad{boards/} & Firmware für NUCLEO-H563ZI, NUCLEO-F767ZI,
-  NUCLEO-N657X0-Q, FRDM-MCXN947 und Keil MCBSTM32F200, deutlich getrennt von der
-  Edgeist-Implementierung. \\
+Board-Firmware \newline \pfad{boards/} & Firmware für dreizehn Boards, fünf mit Ethernet und
+  acht mit WLAN (Kapitel~\ref{kap:knoten}), deutlich getrennt von der Edgeist-Implementierung. \\
 Referenzmodell \newline \pfad{tools/} & Python-Nachbildung aller Rechenwege; die Tests vergleichen
   die Runtime damit. \\
 \bottomrule
@@ -133,7 +132,7 @@ Anhang~\ref{anh:glossar} enthält ein ausführlicheres Glossar.
 
 \begin{xltabular}{\linewidth}{@{}P{3.8cm}P{5.6cm}L@{}}
 \toprule
-Bereich & Am Board geprüft (19.\,bis 23.11.2026) & Nur am PC geprüft oder offen \\
+Bereich & Am Board geprüft (19.\,bis 24.11.2026) & Nur am PC geprüft oder offen \\
 \midrule
 Inferenz, Retraining, Checkpoints & alle fünf Boards; gleiche Verluste auf allen;
   Reset während des Commits auf F767, MCXN947, N657 und MCB; Stromausfall auf N657 &
@@ -157,6 +156,12 @@ Exporter & alle Exporte mit der numpy-Referenz und der C++-Runtime verglichen &
 Große Referenzmodelle & Speicher laut Planer (MobileNetV1 0,25 bei 96×96, LSTM/GRU mit 64 Zuständen);
   torchvisions MobileNetV2 und V3-Small in der Kamera-Anwendung (Raspberry Pi, PSOC Edge) &
   die Referenzmodelle selbst nie mit trainierten Gewichten auf einem Board gelaufen \\
+Schichten in der NPU (Abschnitt~\ref{sec:beschleuniger}) & NNLite auf dem PSOC Edge E84 AI Kit
+  (24.11.): int8-MobileNetV1 mit allen 12 \code{Linear}- und \code{Conv2d}-Schichten in der NPU,
+  8,0 statt 19,2\,ms je Sample; je Schicht höchstens ein Quantisierungsschritt neben der Software;
+  6\,000 Zufallsschichten wie das Rechenmodell der NPU &
+  Schnittstelle und Umrechnung in Host-Tests; andere Modelle, ein zweites Kit und die gemeinsamen
+  Anwendungen mit NPU nicht; der Ethos-U55 wird nicht benutzt \\
 \bottomrule
 \end{xltabular}
 
