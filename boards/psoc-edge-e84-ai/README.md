@@ -13,6 +13,8 @@ peripherals and pins to the non-secure side and starts the Cortex-M55. The netwo
 through the shared lwIP layer of the Ethernet boards (`network/`). The **HyperRAM** is tested at
 every start and extends the heap when the SoCMEM is full (see "The HyperRAM" below): the camera
 application keeps the 4.1 MB trainable copy of its MobileNetV3-Small and its 6.3 MB arena there.
+**NNLite**, the small neural processing unit of the chip, can compute the int8 `Linear` and
+`Conv2d` layers of an inference (see "NNLite" below); it is off unless an application asks for it.
 
 ```bash
 python3 boards/psoc-edge-e84-ai/tools/fetch_drivers.py   # once after cloning, see "Third-party code"
@@ -33,7 +35,7 @@ The WLAN is the one of `boards/common/wlan_credentials.cmake` (see
 [`../README.md`](../README.md), "Network"). LEDs: the RGB LED, green = done, blue = no network
 link, red = error; LED1 shows that the starter ran.
 
-**Status (2026-11-22; HyperRAM and camera application with the full model 2026-11-23; on a KIT_PSE84_AI):**
+**Status (2026-11-22; HyperRAM and camera application with the full model 2026-11-23; NNLite 2026-11-24; on a KIT_PSE84_AI):**
 
 | Test | Result |
 | --- | --- |
@@ -42,6 +44,8 @@ link, red = error; LED1 shows that the starter ran.
 | Checkpoints (QSPI NOR flash) | commit in 1.0 to 1.2 s (sectors of 256 KiB); slots A → B → A across resets |
 | Reset during a commit (100, 400 and 700 ms after its start) | the previous generation is loaded, the next commit succeeds |
 | `train_compare` (MobileNetV1, fp32) | `compare.py`: PASS, 17.3 ms per sample; 49 of 64 correct after training, as on the PC |
+| `train_compare` (MobileNetV1, int8) | `compare.py`: PASS, 19.4 ms per sample; 50 of 64 correct after training, as on the PC |
+| NNLite (inference of the int8 MobileNetV1 of `train_compare`) | 8.0 ms per sample with the NPU, 19.2 ms in software; all 12 `Linear` and `Conv2d` layers in the NPU; per layer on the same input 0.11 % of the output elements differ from the software, each by one quantisation step; the same class for 64 of 64 samples; 6000 random layers computed exactly as the model of the NPU's arithmetic (see "NNLite") |
 | WLAN (CYW55513, 2.4 GHz) | radio up in 1.4 s; join 3.5 s, after a reset of the board about 10 s (see below); DHCP, address announcement with RSSI, ping, UDP echo 10 to 12 ms, TCP echo 370 to 480 KiB/s |
 | Sensor application | 16 channels at 25 Hz (reading them takes up to 8 ms of the 40 ms); a class taught over the network in 10 s, saved, loaded again after a reset, `forget` back to the factory weights; one window through the model 250 us |
 | Cluster node over WLAN | node 1 of three with the PC (784-32-10 MLP, layers [1, 3)): checkpoint generation 1 on all nodes, the PC's single-process check identical (inference outputs, losses, parameters), 25 training samples in 0.67 s |
@@ -54,7 +58,9 @@ link, red = error; LED1 shows that the starter ran.
 
 * `default`: as on every board (inference, retraining, checkpoint).
 * `train_compare`: `-DEDGEIST_BOARD_APP=train_compare -DEDGEIST_BOARD_CASE_DIR=<case>`
-  ([`../../examples/train_compare/README.md`](../../examples/train_compare/README.md)).
+  ([`../../examples/train_compare/README.md`](../../examples/train_compare/README.md)). With
+  `-DEDGEIST_BOARD_NNLITE_COMPARE=ON` and an int8 case the firmware compares the software kernels
+  with NNLite instead of training (see "NNLite").
 * `sensors` (`-DEDGEIST_BOARD_APP=sensors`): the kit's sensors as data source
   ([`../../examples/sensors/README.md`](../../examples/sensors/README.md)); the default model is
   the one of `examples/sensors/psoc_edge_e84_ai` (16 channels x 25 samples, 3 classes).
@@ -131,8 +137,8 @@ assumed).
 | Where | What |
 | --- | --- |
 | `starter/clocks.c` | clock path 0 from the kit's 24 MHz oscillator (EXT_CLK, P7.4) through DPLL_LP0 to 400 MHz (the internal oscillator is not accurate enough for USB high speed): CLK_HF0 200 MHz (Cortex-M33), CLK_HF1 400 MHz (Cortex-M55), CLK_HF3 100 MHz (QSPI), CLK_HF5 200 MHz (SDHC), CLK_HF7 50 MHz (PDM), CLK_HF8 24 MHz straight from the oscillator through path 4 (USB PHY), CLK_HF10 100 MHz (peripherals) and the other roots |
-| `starter/protection.c` | MPCs: QSPI from the firmware slot on, the SoCMEM and the HyperRAM (SMIF1, clocked and enabled for it) non-secure for PC 2, 5, 6, 7; SMIF1's own pads non-secure; PPCs: every region non-secure except those that guard the chip's security; SAU; the DMA bus masters of the Cortex-M55's side (USB, SDHC, AXI DMA) non-secure with PC 6 |
-| `starter/main.c` | power domain and SoCMEM on, start of the Cortex-M55, the handoff record (version, clock, chip ID, whether the HyperRAM is open) at the end of the SoCMEM |
+| `starter/protection.c` | MPCs: QSPI from the firmware slot on, the SoCMEM and the HyperRAM (SMIF1, clocked and enabled for it) non-secure for PC 2, 5, 6, 7; SMIF1's own pads non-secure; PPCs: every region non-secure except those that guard the chip's security (the registers of NNLite among the open ones); SAU; the DMA bus masters of the Cortex-M55's side (USB, SDHC, AXI DMA) non-secure with PC 6; the two bus masters of NNLite checked (the boot firmware leaves them in PC 5) |
+| `starter/main.c` | power domain and SoCMEM on, start of the Cortex-M55, the handoff record (version, clock, chip ID, whether the HyperRAM is open, whether NNLite is handed over) at the end of the SoCMEM |
 | `startup/` | the Cortex-M55's linker script (code and data copied to the SoCMEM, stack in the DTCM, assets in the QSPI flash, `.hyperram` and the heap's second region in the HyperRAM), reset handler (caches, FPU, Helium), SystemInit, newlib stubs (the heap over SoCMEM and HyperRAM) |
 | `board/` | console (SCB2), LEDs, the HyperRAM (`hyperram.c`), QSPI flash driver (checkpoints), FreeRTOS, I2C buses, sensors, microphones, radar, the camera connector (`dvp.c`) and the choice of camera (`camera.c`) |
 | `network/` | WLAN: Infineon's WHD 5.3.1 on a HAL of its own (`wlan_hal.c`: SDIO through the PDL's SD host driver, 4 bits, 25 MHz; the host-wake line) and the lwIP interface (`wlan.c`) |
@@ -173,6 +179,73 @@ throughput is that of sequential 32-bit accesses of the Cortex-M55 through its d
 cache line is one transfer of the SMIF (command, address, 15 cycles of latency, 32 bytes), so the
 HyperRAM is about a quarter as fast as its pins (400 MB/s) and much slower than the SoCMEM for
 data that do not fit into the cache.
+
+## NNLite
+
+NNLite (MXNNLITE 2.0) is the neural processing unit on the Cortex-M33's side of the chip: it
+multiplies and accumulates 8-bit tensors that it fetches itself as a bus master.
+`platform/psoc_edge` has a backend for it (`NnliteAccelerator`, on the PDL's `cy_nnlite.c`), which
+an inference uses for its int8 `Linear` and `Conv2d` layers when the application sets it
+([`../../doc/hardware_acceleration.md`](../../doc/hardware_acceleration.md)):
+
+```cpp
+alignas(32) static std::byte workspace[64 * 1024];   // static data lies in the SoCMEM, which NNLite reaches
+edgeist::board::InferenceAccelerator npu({ edgeist::ByteSpan(workspace) });
+if (npu.init().ok()) {
+    config.acceleration_policy = edgeist::AccelerationPolicy::PreferHardware;
+    config.inference_accelerator = &npu;
+}
+```
+
+**Results with NNLite are not the bits of the PC.** A layer's output is at most one quantisation
+step away from the software's for the same input; `train_compare` and the single-process check of
+a cluster require identical bits and therefore run without it, as before. None of the shared
+applications sets an accelerator.
+
+The firmware that measures it replaces the `train_compare` application
+(`nnlite/app_nnlite_compare.cpp`):
+
+```bash
+python3 examples/train_compare/export_case.py --arch mobilenet --data-type int8 --out build/nnlite/mobilenet_int8 \
+    --planner build/host-release/examples/train_compare/edgeist-train-compare
+cmake --preset psoc-edge-e84-ai-release -B build/psoc-edge-e84-ai-nnlite -DEDGEIST_BOARD_APP=train_compare \
+    -DEDGEIST_BOARD_CASE_DIR=build/nnlite/mobilenet_int8 -DEDGEIST_BOARD_NNLITE_COMPARE=ON
+cmake --build build/psoc-edge-e84-ai-nnlite
+```
+
+It runs the evaluation samples of the case in software and with NNLite, then every layer by the
+NPU and by the software kernel from the same input, then 6000 random layers by the NPU, by the
+software kernel and by a model of the NPU's arithmetic; the lines that start with `@nnlite` are the
+result, the last one PASS or FAIL (2026-11-24):
+
+```text
+Model: 14 layers, 12 of them Linear or Conv2d; 64 evaluation samples of 3072 values; NNLite workspace 6784 of 262144 bytes
+@nnlite software samples=64 us_per_sample=19237 correct=9
+@nnlite hardware samples=64 us_per_sample=7999 correct=9 layers_in_npu_per_sample=12 fallbacks_per_sample=0 errors=0 scaling_saturations=0 last_causes=0x001
+@nnlite outputs elements=640 different=45 largest_steps=1 same_class=64 of=64
+@nnlite layer 0 conv2d 3x3 channels=3->8 positions=256 elements=131072 different=39 largest_steps=1 npu_us=1130 software_us=2988 npu_crc=8e56cf85
+...
+@nnlite layers compared=12 elements=1213056 different=1331 largest_steps=1
+@nnlite random linear=1534 conv2d=3026 depthwise=1440 refused=0 failed=0 elements=796734 different=463 largest_steps=1 differ_from_model=0 ms=13284
+@nnlite result PASS
+```
+
+(9 of 64 correct: the case's weights before training.) The times per layer and what the
+comparison means are in `doc/hardware_acceleration.md`, section 4.
+
+What the chip needs for it:
+
+* The NPU reads and writes memory as a bus master and does not reach the DTCM: the backend copies
+  the tensors of a layer into a workspace in the SoCMEM, which the application provides.
+* The starter opens the registers of the NPU with the other peripheral regions; the firmware
+  switches its clock on (peripheral group 4 of PERI0, on CLK_HF0, 200 MHz). The NPU's two bus
+  masters stay as the chip's boot firmware leaves them, in protection context 5, for which the
+  starter opens the SoCMEM as for the Cortex-M55; the starter checks that and sets
+  `BOARD_FEATURE_NNLITE` in the handoff record. A firmware on an older starter gets an error from
+  `init()` and runs in software.
+* The firmware compiles the PDL's driver `cy_nnlite.c`. Infineon's own kernels for NNLite in the
+  same library (`drivers/mtb-dsl-pse8xxgp/nnkernel`) are not compiled; they were the reference for
+  the sequence of register writes.
 
 ## What the bring-up found
 
@@ -227,6 +300,18 @@ data that do not fit into the cache.
   only right for 400 kHz).
 * The analog microphones are amplified by the chip's own opamps (CTB) with parts on the board;
   their reference pins (P14.6/P14.7) and gains are only in the kit's schematic. Not done yet.
+* **NNLite, protection**: the control registers of its two bus masters (`MS_CTL`, masters 6 and 9)
+  lie in regions that admit protection context 0 only: the starter, in context 2, gets a bus error
+  there (the PDL's `Cy_Ms_Ctl_ConfigBusMaster()` stopped it in its fault handler), and
+  `Cy_Ms_Ctl_GetActivePC()` reads through an alias that is closed until the peripheral regions are
+  opened. Nothing has to be written: the boot firmware leaves the masters in context 5, and a write
+  of 6 to their context registers is accepted and changes nothing.
+* **NNLite, where its buffers lie**: with the bias values behind the weights in memory, 95 of 6000
+  random layers had an output channel of garbage; the bias word of that channel lay one to three
+  128-bit words behind the end of the weights, as if the NPU read on past the weights and took
+  that for the bias. With bias and multipliers in front of the weights none of the 6000 was wrong.
+  The NPU rounds an exact half upwards (-1.5 to -1), not away from zero like the software
+  (`doc/hardware_acceleration.md`, section 3.5).
 
 ## Third-party code
 

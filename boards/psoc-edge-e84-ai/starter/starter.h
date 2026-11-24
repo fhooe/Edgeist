@@ -16,6 +16,7 @@ int starter_open_hyperram(void); /* SMIF1 clocked, the MPCs of the HyperRAM open
 int starter_open_cm55_tcm(void);
 int starter_open_peripherals(void);
 void starter_configure_masters(void);
+int starter_open_npu(void); /* the two bus masters of NNLite reach the SoCMEM (their protection context); 0 if so */
 void starter_release_pins(void);
 void starter_enable_sau(void);
 

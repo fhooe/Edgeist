@@ -9,7 +9,8 @@
  *   3. the memories of the firmware (SoCMEM, QSPI flash, HyperRAM) non-secure, the SAU set up
  *      (protection.c);
  *   4. the Cortex-M55 started at the firmware's vector table (board_layout.h), where it waits;
- *   5. pins and peripherals handed to the non-secure side (protection.c);
+ *   5. pins and peripherals handed to the non-secure side, among them NNLite, the neural
+ *      processing unit, with its two bus masters (protection.c);
  *   6. the handoff record written: the firmware goes on;
  *   7. the Cortex-M33 sleeps in SRAM with its interrupts off, so that it never reads the QSPI
  *      flash again while the firmware writes checkpoints into it.
@@ -184,6 +185,13 @@ int main(void)
         stop("the peripheral protection (PPC) of the Cortex-M55's TCMs could not be set");
     }
 
+    /* NNLite, the neural processing unit, is an addition like the HyperRAM: without its bus masters
+       the firmware computes every layer itself (and says why its accelerator does not initialise). */
+    const int npu = starter_open_npu();
+    if (npu != 0) {
+        starter_print("starter: the bus masters of NNLite are not in a protection context of the firmware; it runs without the NPU\r\n");
+    }
+
     /* --- The Cortex-M55: started, it waits for the handoff record ------------------------------------ */
     starter_print("starter: chip %08lx%08lx; Cortex-M55 firmware at 0x%08lx (reset handler 0x%08lx); handing over\r\n",
         (unsigned long)(unique_id >> 32U), (unsigned long)unique_id, (unsigned long)BOARD_FIRMWARE_VECTORS, (unsigned long)reset);
@@ -199,7 +207,7 @@ int main(void)
     }
 
     handoff->starter_version = BOARD_STARTER_VERSION;
-    handoff->features = hyperram == 0 ? BOARD_FEATURE_HYPERRAM : 0UL;
+    handoff->features = (hyperram == 0 ? BOARD_FEATURE_HYPERRAM : 0UL) | (npu == 0 ? BOARD_FEATURE_NNLITE : 0UL);
     handoff->cm55_clock_hz = cm55_hz;
     handoff->unique_id[0] = (uint32_t)unique_id;
     handoff->unique_id[1] = (uint32_t)(unique_id >> 32U);

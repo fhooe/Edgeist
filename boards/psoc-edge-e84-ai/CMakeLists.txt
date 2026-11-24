@@ -119,6 +119,7 @@ foreach(_name
         cy_dma cy_gpio cy_ipc_drv cy_ipc_sema cy_pdm_pcm_v2 cy_rram cy_scb_common cy_scb_i2c cy_scb_spi cy_scb_uart cy_sd_host cy_smif cy_sysclk_v2 cy_sysint_v2 cy_syslib
         cy_smif_memslot cy_smif_sfdp cy_smif_hb_flash # the memory slot of the HyperRAM (board/hyperram.c)
         cy_tcpwm_pwm cy_trigmux
+        cy_nnlite # NNLite, the NPU (platform/psoc_edge: NnliteAccelerator); linked only into a firmware that uses it
         cy_syspm_pdcm cy_syspm_ppu cy_syspm_v4 ppu_v1)
     list(APPEND _pdl_sources ${_pdl}/drivers/source/${_name}.c)
 endforeach()
@@ -308,6 +309,32 @@ set_source_files_properties(${_common_drivers}/bmm350/bosch/bmm350.c ${_common_d
     PROPERTIES COMPILE_OPTIONS "-w") # third-party code
 if(EDGEIST_BOARD_CAMERA_TEST_PATTERN)
     set_property(SOURCE ${_board}/board/camera.c APPEND PROPERTY COMPILE_DEFINITIONS BOARD_CAMERA_TEST_PATTERN=1)
+endif()
+
+# --- NNLite, the neural processing unit: software against the NPU on the board --------------------
+# The applications of boards/common compute in software (the bits of the PC). This option puts the
+# comparison of nnlite/app_nnlite_compare.cpp in the place of the train_compare application: the
+# evaluation samples of an int8 case in software and with NNLite, layer by layer with a tolerance of
+# one quantisation step, and the time of both (README.md, "NNLite"; doc/hardware_acceleration.md).
+option(EDGEIST_BOARD_NNLITE_COMPARE
+    "train_compare with an int8 case: compare the software kernels with NNLite, the NPU, on the evaluation samples and time both, instead of the comparison with the PC" OFF)
+set(EDGEIST_BOARD_NNLITE_WORKSPACE_BYTES 262144 CACHE STRING
+    "NNLite comparison: workspace of the NPU in the SoCMEM, in bytes (the log says what the model needs)")
+if(EDGEIST_BOARD_NNLITE_COMPARE)
+    if(NOT EDGEIST_BOARD_APP STREQUAL "train_compare")
+        message(FATAL_ERROR "EDGEIST_BOARD_NNLITE_COMPARE needs -DEDGEIST_BOARD_APP=train_compare and an int8 case in EDGEIST_BOARD_CASE_DIR "
+            "(examples/train_compare/export_case.py --data-type int8)")
+    endif()
+    if(NOT EDGEIST_BOARD_NNLITE_WORKSPACE_BYTES MATCHES "^[0-9]+$")
+        message(FATAL_ERROR "EDGEIST_BOARD_NNLITE_WORKSPACE_BYTES=${EDGEIST_BOARD_NNLITE_WORKSPACE_BYTES}: expected a number of bytes")
+    endif()
+    get_target_property(_firmware_sources edgeist-psoc-edge-e84-ai SOURCES)
+    list(FILTER _firmware_sources EXCLUDE REGEX "app_train_compare\\.cpp$")
+    set_property(TARGET edgeist-psoc-edge-e84-ai PROPERTY SOURCES ${_firmware_sources} ${_board}/nnlite/app_nnlite_compare.cpp)
+    set_source_files_properties(${_board}/nnlite/app_nnlite_compare.cpp PROPERTIES
+        COMPILE_OPTIONS "-Wall;-Wextra;-Wshadow"
+        COMPILE_DEFINITIONS EDGEIST_BOARD_NNLITE_WORKSPACE_BYTES=${EDGEIST_BOARD_NNLITE_WORKSPACE_BYTES})
+    message(STATUS "Edgeist: the firmware compares the software kernels with NNLite on the case (EDGEIST_BOARD_NNLITE_COMPARE)")
 endif()
 
 # --- Starter: the secure Cortex-M33 image ---------------------------------------------------------

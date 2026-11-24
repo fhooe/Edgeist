@@ -20,6 +20,7 @@
 #include "board_layout.h"
 #include "hyperram.h"
 #include "task.h"
+#include "edgeist/platform/psoc_edge/psoc_edge_port.h"
 #include "edgeist_board.h"
 
 #define CONSOLE_SCB SCB2
@@ -132,6 +133,13 @@ void board_unique_id(uint32_t uid[3])
     uid[0] = BOARD_HANDOFF->unique_id[0];
     uid[1] = BOARD_HANDOFF->unique_id[1];
     uid[2] = 0U;
+}
+
+/* psoc_edge_port.h: whether the starter gave NNLite, the NPU, to this firmware (starter/protection.c):
+   a starter that knows the NPU says so in the handoff record. */
+int board_npu_ready(void)
+{
+    return BOARD_HANDOFF->starter_version >= BOARD_STARTER_VERSION_FEATURES && (BOARD_HANDOFF->features & BOARD_FEATURE_NNLITE) != 0UL ? 1 : 0;
 }
 
 /* A fault: what the core says about it, on the console, then the red LED. */

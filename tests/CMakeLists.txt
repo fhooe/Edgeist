@@ -255,6 +255,10 @@ edgeist_add_test(edgeist_stm32f2_flash_layout_tests test_stm32f2_flash_layout.cp
 target_include_directories(edgeist_stm32f2_flash_layout_tests PRIVATE ${PROJECT_SOURCE_DIR}/platform/stm32f2/include)
 edgeist_add_test(edgeist_bl616_flash_layout_tests test_bl616_flash_layout.cpp)
 target_include_directories(edgeist_bl616_flash_layout_tests PRIVATE ${PROJECT_SOURCE_DIR}/platform/bl616/include)
+# Host-testable half of the NNLite backend of the PSOC Edge (platform/psoc_edge, nnlite_plan: what the
+# NPU is given for a layer; the half on Infineon's PDL needs the chip). doc/hardware_acceleration.md.
+edgeist_add_test(edgeist_psoc_nnlite_tests test_psoc_nnlite.cpp ${PROJECT_SOURCE_DIR}/platform/psoc_edge/src/nnlite_plan.cpp)
+target_include_directories(edgeist_psoc_nnlite_tests PRIVATE ${PROJECT_SOURCE_DIR}/platform/psoc_edge/include)
 
 # >>> Exporter (nmcm, work package 5) >>> ---------------------------------------------------
 # Python tests of the exporter (nmcm/tests, numpy only; the PyTorch front-end tests skip

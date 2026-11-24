@@ -50,6 +50,9 @@
 #define BOARD_STARTER_VERSION 2UL
 #define BOARD_STARTER_VERSION_FEATURES 2UL
 #define BOARD_FEATURE_HYPERRAM 0x00000001UL /* SMIF1, its pads and the HyperRAM's window are open */
+/* NNLite, the NPU: its registers are open, and its two bus masters are in a protection context
+ * for which the SoCMEM is open (starter/protection.c: starter_open_npu()). */
+#define BOARD_FEATURE_NNLITE 0x00000002UL
 typedef struct {
     volatile uint32_t magic;
     uint32_t starter_version;

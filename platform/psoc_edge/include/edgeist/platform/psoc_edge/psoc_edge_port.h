@@ -29,6 +29,12 @@ int board_qspi_program(uint32_t offset, const uint8_t* data, uint32_t size);
 /* After either of the two, reading the memory-mapped flash returns the new content: the board
  * has invalidated what the caches held of it. */
 
+/* NNLite, the NPU (nnlite_accelerator.hpp): 1 when the secure side of the chip has handed it to
+ * this firmware, 0 otherwise. Handed over means: its registers are open to the firmware, and its two
+ * bus masters (they read activations, weights, bias and multipliers and write the output) are in a
+ * protection context for which the memory is open that the firmware gives them as workspace. */
+int board_npu_ready(void);
+
 #ifdef __cplusplus
 }
 #endif

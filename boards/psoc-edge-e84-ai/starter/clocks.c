@@ -6,7 +6,8 @@
  * interface clock of SMIF0, the QSPI flash) and CLK_HF10 (peripherals) divided by 2. The starter
  * doubles path 0 to 400 MHz and divides so that only the Cortex-M55 gets faster:
  *
- *   CLK_HF0   /2  200 MHz  Cortex-M33
+ *   CLK_HF0   /2  200 MHz  Cortex-M33; NNLite, the neural processing unit (PERI0 group 4: the
+ *                          firmware switches its clock on when it uses it, platform/psoc_edge)
  *   CLK_HF1   /1  400 MHz  Cortex-M55, its TCMs, bus clock of SMIF0, SoCMEM, SDHC, USB, PDM
  *   CLK_HF2   /2  200 MHz  SoCMEM
  *   CLK_HF3   /4  100 MHz  SMIF0 interface (the QSPI flash keeps its clock)

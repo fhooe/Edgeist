@@ -18,6 +18,14 @@
  *   SD host controllers on its expansion interconnect and its AXI DMA controller make non-secure,
  *   privileged transfers with the protection context of the Cortex-M55 (PC6), like the Cortex-M55
  *   itself, so the MPCs let them into the SoCMEM.
+ * - NNLite, the neural processing unit: it sits on the Cortex-M33's side of the chip and is used by
+ *   the firmware on the Cortex-M55 (platform/psoc_edge, NnliteAccelerator). Its registers are a
+ *   peripheral region like any other (PROT_PERI0_MXNNLITE_2_0) and so is the control of its
+ *   peripheral group, through which the firmware switches it on and off (PROT_PERI0_GR4_GROUP): both
+ *   are opened with the rest. It is also a bus master, twice. The boot firmware keeps the control
+ *   of these two masters to itself and leaves them in the protection context of a non-secure
+ *   Cortex-M33 application (PC5), for which the SoCMEM is open like for the Cortex-M55:
+ *   starter_open_npu() checks that and says so in the handoff record.
  */
 #include <stdbool.h>
 
@@ -208,6 +216,90 @@ void starter_configure_masters(void)
         (void)Cy_Ms_Ctl_ConfigBusMasterV1(k_masters[i], true, true, 1UL << CM55_PC);
         (void)Cy_Ms_Ctl_SetActivePCV1(k_masters[i], CM55_PC);
     }
+}
+
+/* An access that the protection of the chip may refuse. With bus faults ignored for its duration
+   (FAULTMASK, and CCR.BFHFNMIGN), a refused access sets a status bit instead of stopping the
+   starter in its fault handler. */
+static bool guarded_read(const volatile uint32_t* address, uint32_t* value)
+{
+    const uint32_t ccr = SCB->CCR;
+    SCB->CFSR = SCB_CFSR_BUSFAULTSR_Msk; /* clear what is there (write one to clear) */
+    SCB->CCR = ccr | SCB_CCR_BFHFNMIGN_Msk;
+    __set_FAULTMASK(1U);
+    *value = *address;
+    __DSB();
+    __ISB();
+    const bool taken = (SCB->CFSR & SCB_CFSR_BUSFAULTSR_Msk) == 0UL;
+    SCB->CFSR = SCB_CFSR_BUSFAULTSR_Msk;
+    __set_FAULTMASK(0U);
+    SCB->CCR = ccr;
+    return taken;
+}
+
+static bool guarded_write(volatile uint32_t* address, uint32_t value)
+{
+    const uint32_t ccr = SCB->CCR;
+    SCB->CFSR = SCB_CFSR_BUSFAULTSR_Msk;
+    SCB->CCR = ccr | SCB_CCR_BFHFNMIGN_Msk;
+    __set_FAULTMASK(1U);
+    *address = value;
+    __DSB();
+    __ISB();
+    const bool taken = (SCB->CFSR & SCB_CFSR_BUSFAULTSR_Msk) == 0UL;
+    SCB->CFSR = SCB_CFSR_BUSFAULTSR_Msk;
+    __set_FAULTMASK(0U);
+    SCB->CCR = ccr;
+    return taken;
+}
+
+/* True for a protection context that starter_open_memories() opens the SoCMEM for as a non-secure
+   context of the firmware's side: the non-secure Cortex-M33's (PC5) and the Cortex-M55's (PC6). */
+static bool is_firmware_context(uint32_t context)
+{
+    return context == 5UL || context == CM55_PC;
+}
+
+int starter_open_npu(void)
+{
+    /* NNLite fetches and stores on its own. One master reads weights, bias and multipliers (the
+       128-bit master on the code interconnect, bus master 6), the other reads the activations and
+       writes the output (bus master 9, on the expansion interconnect of the Cortex-M33's side).
+       What they may reach is decided by their protection context, against the MPC of the memory.
+
+       The control registers of the masters (MS[n].CTL: privilege, security, and the mask of the
+       contexts a master may take) belong to the boot firmware: their protection regions
+       (PROT_PERI0_MS6_MAIN, MS9_MAIN) admit protection context 0 only, so the starter, in context
+       2, can neither read nor write them (seen on the kit: a bus error; the PDL's
+       Cy_Ms_Ctl_ConfigBusMaster() there stops the starter in its fault handler). The boot firmware
+       leaves both masters in protection context 5, the context of a non-secure Cortex-M33
+       application, which is where Infineon's own software uses the NPU; the context registers
+       (MS_PC[n].PC) can be read and written from here, but a master takes only a context that its
+       mask allows, and 6 is not among them (the write is accepted and changes nothing).
+
+       So there is nothing to change and something to check: the SoCMEM is open for context 5 as
+       it is for the Cortex-M55's context 6 (starter_open_memories()), and that is what lets the
+       NPU into the workspace of the firmware. The starter asks for context 6, takes what the
+       masters have afterwards, and reports the NPU as handed over when both are in a context the
+       SoCMEM is open for. */
+    static const en_ms_ctl_master_t k_masters[] = { CY_MS_CTL_ID_CODE_MS_0, CY_MS_CTL_ID_EXP_SYSCPUSS_MS_0 };
+    for (uint32_t i = 0; i < sizeof(k_masters) / sizeof(k_masters[0]); ++i) {
+        volatile uint32_t* const context = (volatile uint32_t*)&MS_CTL_PC_VAL_VX(k_masters[i]);
+        uint32_t value = 0;
+        if (!guarded_read(context, &value)) {
+            return -1;
+        }
+        if (_FLD2VAL(MS_PC_PC_PC, value) != CM55_PC) {
+            (void)guarded_write(context, (value & ~MS_PC_PC_PC_Msk) | _VAL2FLD(MS_PC_PC_PC, CM55_PC));
+            if (!guarded_read(context, &value)) {
+                return -1;
+            }
+        }
+        if (!is_firmware_context(_FLD2VAL(MS_PC_PC_PC, value))) {
+            return -1;
+        }
+    }
+    return 0;
 }
 
 int starter_open_peripherals(void)
