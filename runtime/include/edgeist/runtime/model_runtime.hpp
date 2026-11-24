@@ -27,6 +27,17 @@ struct RuntimeStats {
     std::uint32_t optimizer_steps { 0 };
     float last_loss { 0.0F };
     MemoryReport memory {};
+    // --- Hardware acceleration (inference_accelerator.hpp), counted since init() --------------
+    // Statistics: nothing is computed from them. A layer counts once per inference that
+    // executes it. With AccelerationPolicy::SoftwareOnly, and for every training forward pass,
+    // all three stay as they are.
+    // Linear and Conv2d layers that the accelerator computed.
+    std::uint32_t accelerated_layers { 0 };
+    // Linear and Conv2d layers that ran in software although the policy asked for hardware
+    // (PreferHardware): no accelerator, not available, layer not supported, or a failed call.
+    std::uint32_t accelerator_fallbacks { 0 };
+    // Calls of the accelerator that returned an error.
+    std::uint32_t accelerator_errors { 0 };
 };
 
 struct ActivationTraceBuffer {

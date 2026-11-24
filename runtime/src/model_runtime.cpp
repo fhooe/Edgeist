@@ -161,6 +161,63 @@ namespace {
         return last.id == LayerId::Sigmoid || last.activation == ActivationKind::Sigmoid;
     }
 
+    // --- Hardware acceleration (inference_accelerator.hpp) ---------------------------------------
+    [[nodiscard]] auto accelerator_supports(const InferenceAccelerator& accelerator, const LinearOperation& operation) noexcept -> bool
+    {
+        return accelerator.supports_linear(operation);
+    }
+
+    [[nodiscard]] auto accelerator_supports(const InferenceAccelerator& accelerator, const Conv2dOperation& operation) noexcept -> bool
+    {
+        return accelerator.supports_conv2d(operation);
+    }
+
+    [[nodiscard]] auto accelerator_compute(InferenceAccelerator& accelerator, const LinearOperation& operation) noexcept -> Status
+    {
+        return accelerator.linear(operation);
+    }
+
+    [[nodiscard]] auto accelerator_compute(InferenceAccelerator& accelerator, const Conv2dOperation& operation) noexcept -> Status
+    {
+        return accelerator.conv2d(operation);
+    }
+
+    // The one place that applies AccelerationPolicy to a Linear or Conv2d layer of a forward
+    // pass. `in_hardware` is true afterwards when the accelerator computed the output; otherwise
+    // the caller runs the software kernel, unless the status is an error (RequireHardware). A
+    // training forward pass and the policy SoftwareOnly leave the accelerator and the counters
+    // alone.
+    template <typename Operation>
+    [[nodiscard]] auto offer_to_accelerator(const TrainingConfig& config, RuntimeStats& stats, bool training, const Operation& operation,
+        bool& in_hardware) noexcept -> Status
+    {
+        in_hardware = false;
+        if (training || config.acceleration_policy == AccelerationPolicy::SoftwareOnly) {
+            return Status::success();
+        }
+        const bool required = config.acceleration_policy == AccelerationPolicy::RequireHardware;
+        InferenceAccelerator* const accelerator = config.inference_accelerator;
+        if (accelerator != nullptr && accelerator->is_available() && accelerator_supports(*accelerator, operation)) {
+            const Status status = accelerator_compute(*accelerator, operation);
+            if (status.ok()) {
+                in_hardware = true;
+                ++stats.accelerated_layers;
+                return Status::success();
+            }
+            ++stats.accelerator_errors;
+            if (required) {
+                return status;
+            }
+        } else if (required) {
+            return make_status(ErrorCode::UnsupportedLayer,
+                "AccelerationPolicy::RequireHardware: the accelerator does not support a Linear or Conv2d layer of the model "
+                "(PreferHardware runs such a layer in software)");
+        }
+        // PreferHardware: the software kernel computes the whole output, whatever a failed call left there.
+        ++stats.accelerator_fallbacks;
+        return Status::success();
+    }
+
 #if EDGEIST_ENABLE_TRAINING
     [[nodiscard]] auto apply_gradient_precision(Span<float> values, NumericDataType type, float int8_scale) noexcept -> Status
     {
@@ -286,6 +343,22 @@ auto ModelRuntime::init(ModelView view, StorageBackend& trainable_storage, Scrat
     // Also turns down what the format allows but the runtime does not execute yet
     // (pending_features.hpp).
     EDGEIST_RETURN_IF_ERROR(resolve_partition(view_.info(), partition, range_));
+
+    // Hardware acceleration of inference (inference_accelerator.hpp). PreferHardware needs
+    // nothing: without an accelerator every layer runs in software.
+    switch (config_.acceleration_policy) {
+    case AccelerationPolicy::SoftwareOnly:
+    case AccelerationPolicy::PreferHardware:
+        break;
+    case AccelerationPolicy::RequireHardware:
+        if (config_.inference_accelerator == nullptr || !config_.inference_accelerator->is_available()) {
+            return make_status(ErrorCode::NotInitialized,
+                "AccelerationPolicy::RequireHardware needs an available accelerator in TrainingConfig::inference_accelerator");
+        }
+        break;
+    default:
+        return make_status(ErrorCode::InvalidArgument, "unknown acceleration policy");
+    }
 
     if (config_.mode != RuntimeMode::InferenceOnly && config_.micro_batch_size == 0U) {
         return make_status(ErrorCode::InvalidArgument, "micro_batch_size must be non-zero for training");
@@ -833,8 +906,14 @@ auto ModelRuntime::forward_impl(ConstSpan<float> input, Span<float> output, bool
             EDGEIST_RETURN_IF_ERROR(require_layer_encoding(layer, execution_type));
             ParameterConstViews params;
             EDGEIST_RETURN_IF_ERROR(layer_param_const_views(layer, params));
-            EDGEIST_RETURN_IF_ERROR(layers::LinearLayer::forward(current, params.weights, params.bias, out,
-                layer.input.width, layer.output.width, layer.activation, params.scales));
+            const LinearOperation operation { current, params.weights, params.bias, out, layer.input.width, layer.output.width, layer.activation,
+                params.scales };
+            // An inference offers the layer to the accelerator first (AccelerationPolicy).
+            bool in_hardware = false;
+            EDGEIST_RETURN_IF_ERROR(offer_to_accelerator(config_, stats_, training, operation, in_hardware));
+            if (!in_hardware) {
+                EDGEIST_RETURN_IF_ERROR(compute_in_software(operation));
+            }
             break;
         }
         case LayerId::ReLU:
@@ -875,7 +954,13 @@ auto ModelRuntime::forward_impl(ConstSpan<float> input, Span<float> output, bool
             layers::Conv2DParams params { layer.input.channels, layer.output.channels, layer.input.height, layer.input.width,
                 layer.output.height, layer.output.width, layer.kernel[0], layer.kernel[1], layer.kernel[2], layer.kernel[3],
                 layer.kernel[4], layer.kernel[5], layer.dilation[0], layer.dilation[1], layer.groups, layer.activation };
-            EDGEIST_RETURN_IF_ERROR(layers::Conv2DLayer::forward(current, params_view.weights, params_view.bias, out, params, params_view.scales));
+            const Conv2dOperation operation { current, params_view.weights, params_view.bias, out, params, params_view.scales };
+            // An inference offers the layer to the accelerator first (AccelerationPolicy).
+            bool in_hardware = false;
+            EDGEIST_RETURN_IF_ERROR(offer_to_accelerator(config_, stats_, training, operation, in_hardware));
+            if (!in_hardware) {
+                EDGEIST_RETURN_IF_ERROR(compute_in_software(operation));
+            }
             break;
         }
         case LayerId::BatchNorm1d:

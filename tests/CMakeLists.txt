@@ -201,6 +201,10 @@ edgeist_add_test(edgeist_frozen_block_tests test_frozen_blocks.cpp LIBS edgeist:
 # Memory of partial training: what a runtime keeps for the backward pass follows the pass
 # (training_plan.hpp, doc/on_device_training.md).
 edgeist_add_test(edgeist_training_plan_tests test_training_plan.cpp)
+# Hardware acceleration of inference (inference_accelerator.hpp, doc/hardware_acceleration.md): the
+# three policies, the fallback and the counters, with an accelerator that calls the software kernel.
+edgeist_add_test(edgeist_accelerator_tests test_accelerator.cpp)
+edgeist_add_parallel_runs(edgeist_accelerator_tests)
 
 # End-to-end tests (doc/testing.md): MobileNetV1 and MobileNetV2 style networks in fp32 and in
 # int8 with scales from the model, LSTM and GRU networks; one runtime against

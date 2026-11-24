@@ -3,6 +3,7 @@
 #include "edgeist/runtime/activations.hpp"
 #include "edgeist/runtime/checkpoint.hpp"
 #include "edgeist/runtime/image.hpp"
+#include "edgeist/runtime/inference_accelerator.hpp"
 #include "edgeist/runtime/layers.hpp"
 #include "edgeist/runtime/losses.hpp"
 #include "edgeist/runtime/math.hpp"

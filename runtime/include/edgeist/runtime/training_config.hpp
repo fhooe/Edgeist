@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "edgeist/runtime/inference_accelerator.hpp"
 #include "edgeist/runtime/numeric.hpp"
 
 namespace edgeist {
@@ -105,6 +106,16 @@ struct TrainingConfig {
     // is multiplied by min(1, gradient_clip_norm / (norm + 1e-6)), norm being its L2 norm, so
     // that the norm does not exceed this value. Applies to every model.
     float gradient_clip_norm { 0.0F };
+
+    // --- Hardware acceleration of inference (inference_accelerator.hpp) -------------------
+    // What an inference does with its Linear and Conv2d layers; see AccelerationPolicy. With
+    // the default, SoftwareOnly, the accelerator below is not asked and the results are the
+    // bits of the software kernels. Training runs in software under every policy.
+    AccelerationPolicy acceleration_policy { AccelerationPolicy::SoftwareOnly };
+    // The accelerator of the policies PreferHardware and RequireHardware; nullptr: none. It is
+    // not owned and must outlive the runtime. It changes nothing in the memory plan: an
+    // accelerator brings its own working memory.
+    InferenceAccelerator* inference_accelerator { nullptr };
 };
 
 } // namespace edgeist
