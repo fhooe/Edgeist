@@ -25,11 +25,16 @@ struct QuantizationConfig {
     float gradient_scale { 1.0F / 64.0F };
 };
 
+// A tensor of `elements` values of one type. For int8, an element q stands for the real
+// number (q - zero_point) * scale; scale and zero_point have no meaning for fp16 and fp32.
+// The zero point is 0 unless the model gives one for the tensor (doc/quantisation.md);
+// weights are symmetric and always have the zero point 0.
 struct ConstTypedTensorView {
     ConstByteSpan bytes {};
     NumericDataType type { NumericDataType::Float32 };
     std::size_t elements { 0 };
     float scale { 1.0F };
+    std::int32_t zero_point { 0 };
 };
 
 struct MutableTypedTensorView {
@@ -37,7 +42,15 @@ struct MutableTypedTensorView {
     NumericDataType type { NumericDataType::Float32 };
     std::size_t elements { 0 };
     float scale { 1.0F };
+    std::int32_t zero_point { 0 };
 };
+
+// The same tensor, read only.
+[[nodiscard]] constexpr auto as_const_view(MutableTypedTensorView tensor) noexcept -> ConstTypedTensorView
+{
+    return ConstTypedTensorView { ConstByteSpan(tensor.bytes.data(), tensor.bytes.size()), tensor.type, tensor.elements, tensor.scale,
+        tensor.zero_point };
+}
 
 [[nodiscard]] constexpr auto numeric_data_type_name(NumericDataType type) noexcept -> std::string_view
 {
@@ -73,8 +86,20 @@ struct MutableTypedTensorView {
 [[nodiscard]] auto parse_numeric_data_type(std::string_view name, NumericDataType& out) noexcept -> Status;
 [[nodiscard]] auto float32_to_float16_bits(float value) noexcept -> std::uint16_t;
 [[nodiscard]] auto float16_bits_to_float32(std::uint16_t bits) noexcept -> float;
+// int8 quantisation. value / scale is rounded to the nearest integer, an exact half away
+// from zero (std::round); the zero point is added to the rounded number, and the sum is
+// clamped to [-128, 127]:
+//
+//   quantize_int8(value, scale, zero_point)  = clamp(round(value / scale) + zero_point, -128, 127)
+//   dequantize_int8(q, scale, zero_point)    = float(q - zero_point) * scale
+//
+// A value that is not finite stands for the real number 0 and gives the (clamped) zero
+// point; so does every value when the scale is not a positive finite number. The functions
+// without a zero point are the ones with zero point 0.
 [[nodiscard]] auto quantize_int8(float value, float scale) noexcept -> std::int8_t;
 [[nodiscard]] auto dequantize_int8(std::int8_t value, float scale) noexcept -> float;
+[[nodiscard]] auto quantize_int8(float value, float scale, std::int32_t zero_point) noexcept -> std::int8_t;
+[[nodiscard]] auto dequantize_int8(std::int8_t value, float scale, std::int32_t zero_point) noexcept -> float;
 
 [[nodiscard]] auto validate_typed_tensor(ConstTypedTensorView tensor, const char* name) noexcept -> Status;
 [[nodiscard]] auto validate_typed_tensor(MutableTypedTensorView tensor, const char* name) noexcept -> Status;

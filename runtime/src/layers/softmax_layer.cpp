@@ -1,5 +1,7 @@
 #include "edgeist/runtime/layers/softmax_layer.hpp"
 
+#include "edgeist/runtime/math.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -28,7 +30,7 @@ auto SoftmaxLayer::forward(ConstTypedTensorView input, MutableTypedTensorView ou
     for (std::size_t i = 0; i < input.elements; ++i) {
         float value = 0.0F;
         EDGEIST_RETURN_IF_ERROR(read_typed_value(input, i, value));
-        sum += std::exp(value - max_value);
+        sum += math::exp(value - max_value);
     }
     if (!std::isfinite(sum) || sum <= 0.0F) {
         return make_status(ErrorCode::NumericError, "softmax normalization failed");
@@ -37,7 +39,7 @@ auto SoftmaxLayer::forward(ConstTypedTensorView input, MutableTypedTensorView ou
     for (std::size_t i = 0; i < input.elements; ++i) {
         float value = 0.0F;
         EDGEIST_RETURN_IF_ERROR(read_typed_value(input, i, value));
-        EDGEIST_RETURN_IF_ERROR(write_typed_value(output, i, std::exp(value - max_value) / sum));
+        EDGEIST_RETURN_IF_ERROR(write_typed_value(output, i, math::exp(value - max_value) / sum));
     }
     return Status::success();
 }
@@ -84,7 +86,7 @@ auto SoftmaxLayer::backward_from_input(ConstTypedTensorView saved_input, ConstSp
     for (std::size_t i = 0; i < n; ++i) {
         float value = 0.0F;
         EDGEIST_RETURN_IF_ERROR(read_typed_value(saved_input, i, value));
-        sum += std::exp(value - max_value);
+        sum += math::exp(value - max_value);
     }
     if (!std::isfinite(sum) || sum <= 0.0F) {
         return make_status(ErrorCode::NumericError, "softmax normalization failed");
@@ -93,7 +95,7 @@ auto SoftmaxLayer::backward_from_input(ConstTypedTensorView saved_input, ConstSp
     for (std::size_t i = 0; i < n; ++i) {
         float value = 0.0F;
         EDGEIST_RETURN_IF_ERROR(read_typed_value(saved_input, i, value));
-        const float y = std::exp(value - max_value) / sum;
+        const float y = math::exp(value - max_value) / sum;
         grad_input[i] = y;
         dot += y * grad_output[i];
     }

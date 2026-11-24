@@ -1,5 +1,8 @@
 #include "edgeist/runtime/memory.hpp"
+#include "edgeist/runtime/graph_plan.hpp"
 #include "edgeist/runtime/optimizers.hpp"
+#include "edgeist/runtime/recurrent_plan.hpp"
+#include "edgeist/runtime/training_plan.hpp"
 
 #include <sstream>
 
@@ -33,6 +36,10 @@ auto MemoryReport::to_json() const -> std::string
        << "  \"gradient_bytes\": " << gradient_bytes << ",\n"
        << "  \"optimizer_state_bytes\": " << optimizer_state_bytes << ",\n"
        << "  \"temporary_bytes\": " << temporary_bytes << ",\n"
+       << "  \"activation_hold_bytes\": " << activation_hold_bytes << ",\n"
+       << "  \"gradient_hold_bytes\": " << gradient_hold_bytes << ",\n"
+       << "  \"recurrent_state_bytes\": " << recurrent_state_bytes << ",\n"
+       << "  \"bptt_cache_bytes\": " << bptt_cache_bytes << ",\n"
        << "  \"total_peak_sram_bytes\": " << total_peak_sram_bytes << ",\n"
        << "  \"inference_element_bytes\": " << inference_element_bytes << ",\n"
        << "  \"training_element_bytes\": " << training_element_bytes << "\n"
@@ -56,12 +63,26 @@ auto MemoryPlanner::estimate(const ModelInfo& info, const TrainingConfig& config
     report.inference_element_bytes = numeric_data_type_bytes(config.inference_data_type);
     report.training_element_bytes = numeric_data_type_bytes(config.training_data_type);
 
+    // Hold slots and saved tensors follow from the lifetimes of the tensors. In a plain
+    // chain nothing is held, and the saved tensors are the inputs of the layers that the
+    // backward pass runs through (training_plan.hpp): all layers of the range, or those
+    // from the first trained layer on. ModelRuntime::init makes the same three plans.
+    const BackwardPlan backward = plan_backward(info, range, config);
+    GraphPlan graph;
+    EDGEIST_RETURN_IF_ERROR(plan_graph(info, range, backward, Span<TensorPlan>(), graph));
+    BackwardBuffers buffers;
+    EDGEIST_RETURN_IF_ERROR(plan_backward_buffers(info, range, config, backward, buffers));
+
     std::size_t max_activation_elements = 0;
-    std::size_t saved_activation_elements = 0;
+    const std::size_t saved_activation_elements = graph.saved_elements;
     std::size_t gradient_parameter_elements = 0;
     std::size_t optimizer_parameter_elements = 0;
     std::size_t argmax_elements = 0;
     std::size_t dropout_mask_elements = 0;
+    if (!checked_add(buffers.argmax_kept_elements, buffers.argmax_shared_elements, argmax_elements)
+        || !checked_add(buffers.dropout_kept_elements, buffers.dropout_shared_elements, dropout_mask_elements)) {
+        return make_status(ErrorCode::OutOfBounds, "training buffer memory estimate overflow");
+    }
 
     for (std::size_t i = range.first; i < range.last; ++i) {
         const auto& layer = info.layers[i];
@@ -76,32 +97,10 @@ auto MemoryPlanner::estimate(const ModelInfo& info, const TrainingConfig& config
             max_activation_elements = out_elems;
         }
         if (config.mode != RuntimeMode::InferenceOnly) {
-            saved_activation_elements += in_elems;
-            const bool strategy_trains_layer =
-                config.mode == RuntimeMode::FullTraining
-                || (config.mode == RuntimeMode::FrozenLayerTraining && i >= config.frozen_prefix_layers)
-                || (config.mode == RuntimeMode::LastLayerTraining && layer.has_trainable_params());
-            if (strategy_trains_layer && layer.has_trainable_params()) {
+            // Gradients for the trainable blocks of the layers that the mode trains
+            // (training_plan.hpp), as ModelRuntime::init allocates them.
+            if (training_mode_trains_layer(info, config, i)) {
                 gradient_parameter_elements += layer.training_parameter_elements();
-            }
-            if (layer.id == LayerId::MaxPool2d) {
-                argmax_elements += out_elems;
-            }
-            if (layer.id == LayerId::Dropout) {
-                dropout_mask_elements += in_elems;
-            }
-        }
-    }
-
-    if (config.mode == RuntimeMode::LastLayerTraining) {
-        gradient_parameter_elements = 0;
-        for (std::size_t idx = info.layers.size(); idx-- > 0;) {
-            if (info.layers[idx].has_trainable_params()) {
-                // Only the partition that owns the last parameterized layer trains it.
-                if (idx >= range.first && idx < range.last) {
-                    gradient_parameter_elements = info.layers[idx].training_parameter_elements();
-                }
-                break;
             }
         }
     }
@@ -116,6 +115,9 @@ auto MemoryPlanner::estimate(const ModelInfo& info, const TrainingConfig& config
         return make_status(ErrorCode::OutOfBounds, "activation memory estimate overflow");
     }
     report.activation_scratch_bytes = two_activation_buffers;
+    if (!checked_mul(graph.hold_elements, activation_element_bytes, report.activation_hold_bytes)) {
+        return make_status(ErrorCode::OutOfBounds, "held activation memory estimate overflow");
+    }
 
     if (config.mode != RuntimeMode::InferenceOnly) {
         if (!checked_mul(saved_activation_elements, report.training_element_bytes, report.persistent_sram_bytes)) {
@@ -135,16 +137,38 @@ auto MemoryPlanner::estimate(const ModelInfo& info, const TrainingConfig& config
             return make_status(ErrorCode::OutOfBounds, "argmax memory estimate overflow");
         }
         report.temporary_bytes += argmax_bytes;
-        // Backward gradient propagation remains float32 for stable optimizer math.
+        // Backward gradient propagation remains float32 for stable optimizer math: two
+        // buffers for the layers that the backward pass runs through.
         std::size_t grad_io = 0;
-        if (!checked_mul(max_activation_elements, 2U * sizeof(float), grad_io)) {
+        if (!checked_mul(buffers.gradient_elements, 2U * sizeof(float), grad_io)) {
             return make_status(ErrorCode::OutOfBounds, "gradient IO memory estimate overflow");
         }
         report.temporary_bytes += grad_io;
+        if (!checked_mul(graph.gradient_hold_elements, sizeof(float), report.gradient_hold_bytes)) {
+            return make_status(ErrorCode::OutOfBounds, "held gradient memory estimate overflow");
+        }
     }
 
     report.total_peak_sram_bytes = report.activation_scratch_bytes + report.persistent_sram_bytes
-        + report.gradient_bytes + report.optimizer_state_bytes + report.temporary_bytes;
+        + report.gradient_bytes + report.optimizer_state_bytes + report.temporary_bytes
+        + report.activation_hold_bytes + report.gradient_hold_bytes;
+
+    // Recurrent layers: state, shared gate buffer and BPTT cache, all float32. The same plan
+    // tells ModelRuntime::init what to allocate. A model without recurrent layers adds nothing.
+    RecurrentPlan recurrent;
+    EDGEIST_RETURN_IF_ERROR(plan_recurrent_layers(info, range, config, recurrent));
+    std::size_t recurrent_scratch_bytes = 0;
+    std::size_t recurrent_total_bytes = 0;
+    if (!checked_mul(recurrent.state_elements, sizeof(float), report.recurrent_state_bytes)
+        || !checked_mul(recurrent.scratch_elements, sizeof(float), recurrent_scratch_bytes)
+        || !checked_mul(recurrent.cache_elements, sizeof(float), report.bptt_cache_bytes)
+        || !checked_add(report.recurrent_state_bytes, recurrent_scratch_bytes, recurrent_total_bytes)
+        || !checked_add(recurrent_total_bytes, report.bptt_cache_bytes, recurrent_total_bytes)
+        || !checked_add(report.total_peak_sram_bytes, recurrent_total_bytes, report.total_peak_sram_bytes)) {
+        return make_status(ErrorCode::OutOfBounds, "recurrent layer memory estimate overflow");
+    }
+    report.persistent_sram_bytes += report.recurrent_state_bytes;
+    report.temporary_bytes += recurrent_scratch_bytes;
     return Status::success();
 }
 

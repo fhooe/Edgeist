@@ -4,6 +4,8 @@
 
 namespace edgeist::layers {
 
+// ReLU as its own class for existing callers; a thin wrapper over
+// ActivationLayer with ActivationKind::ReLU.
 class ReLULayer final {
 public:
     [[nodiscard]] static auto forward(ConstTypedTensorView input, MutableTypedTensorView output) noexcept -> Status;

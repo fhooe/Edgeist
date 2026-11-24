@@ -6,7 +6,9 @@ namespace edgeist::layers {
 
 auto FlattenLayer::forward(ConstTypedTensorView input, MutableTypedTensorView output) noexcept -> Status
 {
-    if (input.type == output.type && input.elements == output.elements && input.scale == output.scale) {
+    // The bytes can be copied when both tensors store a value the same way; int8 tensors with
+    // different scales or zero points are converted value by value.
+    if (input.type == output.type && input.elements == output.elements && input.scale == output.scale && input.zero_point == output.zero_point) {
         return copy_typed_tensor(input, output);
     }
     if (input.elements != output.elements) {

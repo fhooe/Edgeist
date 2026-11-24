@@ -5,19 +5,19 @@
 namespace edgeist::layers {
 
 namespace {
-[[nodiscard]] auto validate_dropout_rate(float dropout_rate) noexcept -> Status
-{
-    if (!std::isfinite(dropout_rate) || dropout_rate < 0.0F || dropout_rate >= 1.0F) {
-        return make_status(ErrorCode::InvalidArgument, "dropout rate must be in [0, 1)");
+    [[nodiscard]] auto validate_dropout_rate(float dropout_rate) noexcept -> Status
+    {
+        if (!std::isfinite(dropout_rate) || dropout_rate < 0.0F || dropout_rate >= 1.0F) {
+            return make_status(ErrorCode::InvalidArgument, "dropout rate must be in [0, 1)");
+        }
+        return Status::success();
     }
-    return Status::success();
-}
 
-[[nodiscard]] auto next_random(std::uint32_t& state) noexcept -> float
-{
-    state = state * 1664525U + 1013904223U;
-    return static_cast<float>(state >> 8U) * (1.0F / 16777216.0F);
-}
+    [[nodiscard]] auto next_random(std::uint32_t& state) noexcept -> float
+    {
+        state = state * 1664525U + 1013904223U;
+        return static_cast<float>(state >> 8U) * (1.0F / 16777216.0F);
+    }
 } // namespace
 
 auto DropoutLayer::forward_inference(ConstTypedTensorView input, MutableTypedTensorView output) noexcept -> Status
@@ -25,7 +25,8 @@ auto DropoutLayer::forward_inference(ConstTypedTensorView input, MutableTypedTen
     if (input.elements != output.elements) {
         return make_status(ErrorCode::ShapeMismatch, "dropout input/output element counts must match");
     }
-    if (input.type == output.type && input.scale == output.scale) {
+    // As in FlattenLayer: bytes are copied unless int8 scales or zero points differ.
+    if (input.type == output.type && input.scale == output.scale && input.zero_point == output.zero_point) {
         return copy_typed_tensor(input, output);
     }
     for (std::size_t i = 0; i < input.elements; ++i) {

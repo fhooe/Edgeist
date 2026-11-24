@@ -1,6 +1,31 @@
 #include "edgeist/runtime/layers/common.hpp"
 
+#include <cmath>
+
 namespace edgeist::layers {
+
+auto validate_weight_scales(WeightScales scales, std::size_t channels, NumericDataType weight_type) noexcept -> Status
+{
+    if (scales.count == 0U) {
+        return Status::success();
+    }
+    if (weight_type != NumericDataType::Int8) {
+        return make_status(ErrorCode::InvalidArgument, "weight scales apply to int8 weights only");
+    }
+    if (scales.data == nullptr) {
+        return make_status(ErrorCode::NullPointer, "weight scales are null");
+    }
+    if (scales.count != 1U && scales.count != channels) {
+        return make_status(ErrorCode::InvalidArgument, "weight scales must be one value or one per output channel");
+    }
+    for (std::size_t i = 0; i < scales.count; ++i) {
+        const float scale = scales.at(i);
+        if (!std::isfinite(scale) || scale <= 0.0F) {
+            return make_status(ErrorCode::NumericError, "weight scales must be finite and positive");
+        }
+    }
+    return Status::success();
+}
 
 auto require_span_size(std::size_t actual, std::size_t needed, const char* message) noexcept -> Status
 {

@@ -37,23 +37,25 @@ public:
     {
     }
 
-    template <std::size_t N>
+    // The constructors below exist for one constness of T only. They are restricted by SFINAE
+    // (a defaulted template parameter U = T), not by requires-clauses, so that compilers without
+    // concepts build this header too (the GCC 8 of the ESP8266, boards/heltec-wifi-kit-8).
+    template <std::size_t N, typename U = T, std::enable_if_t<std::is_const_v<U>, int> = 0>
     constexpr Span(const std::array<std::remove_const_t<T>, N>& arr) noexcept
-        requires std::is_const_v<T>
         : data_(arr.data())
         , size_(N)
     {
     }
 
+    template <typename U = T, std::enable_if_t<!std::is_const_v<U>, int> = 0>
     constexpr Span(std::vector<std::remove_const_t<T>>& vec) noexcept
-        requires(!std::is_const_v<T>)
         : data_(vec.data())
         , size_(vec.size())
     {
     }
 
+    template <typename U = T, std::enable_if_t<std::is_const_v<U>, int> = 0>
     constexpr Span(const std::vector<std::remove_const_t<T>>& vec) noexcept
-        requires std::is_const_v<T>
         : data_(vec.data())
         , size_(vec.size())
     {

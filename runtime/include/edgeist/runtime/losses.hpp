@@ -24,6 +24,8 @@ namespace edgeist {
 }
 
 // True when the loss consumes raw logits, i.e. the model must not end in Softmax.
+// SigmoidBinaryCrossEntropy also accepts a model that ends in a sigmoid; see
+// losses::sigmoid_bce_value_from_probabilities.
 [[nodiscard]] constexpr auto loss_expects_logits(LossKind kind) noexcept -> bool
 {
     return kind == LossKind::SoftmaxCrossEntropy || kind == LossKind::SigmoidBinaryCrossEntropy;
@@ -62,6 +64,21 @@ namespace losses {
     // result is already the gradient at the Softmax *input*, so that layer must pass
     // it through unchanged. Every other loss returns the gradient at the model output.
     [[nodiscard]] auto gradient(LossKind kind, ConstSpan<float> prediction, ConstSpan<float> target, Span<float> grad) noexcept -> Status;
+
+    // SigmoidBinaryCrossEntropy for a model whose output already is p = sigmoid(z), because
+    // it ends in a Sigmoid layer or in a layer with a fused Sigmoid. ModelRuntime uses these
+    // two instead of value/gradient for such a model, so the sigmoid is applied once.
+    //
+    //   value     (1/n) * sum_i -(t_i * log(clamp(p_i, 1e-7, 1)) + (1 - t_i) * log(clamp(1 - p_i, 1e-7, 1)))
+    //   gradient  (p - t) / n          w.r.t. z, the *input* of the sigmoid
+    //
+    // The gradient is fused with the sigmoid like CrossEntropy is with Softmax: the layer
+    // that produced `probabilities` must pass it through without applying the derivative
+    // of the sigmoid. It is the gradient that `gradient` returns for the logits z. The
+    // value is the same loss as the logit form; it differs from it by rounding and, where
+    // p or 1 - p is below 1e-7, by the clamp (one element contributes at most 16.2 / n).
+    [[nodiscard]] auto sigmoid_bce_value_from_probabilities(ConstSpan<float> probabilities, ConstSpan<float> target, float& loss) noexcept -> Status;
+    [[nodiscard]] auto sigmoid_bce_gradient_from_probabilities(ConstSpan<float> probabilities, ConstSpan<float> target, Span<float> grad) noexcept -> Status;
 
 } // namespace losses
 

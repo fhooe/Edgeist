@@ -108,8 +108,11 @@ auto CheckpointManager::init() noexcept -> Status
     if (flash_ == nullptr) {
         return make_status(ErrorCode::NullPointer, "checkpoint manager has no flash driver");
     }
-    if (factory_.data() == nullptr || factory_.empty()) {
-        return make_status(ErrorCode::InvalidArgument, "factory trainable image is empty");
+    // An empty trainable image is allowed: a node of a cluster whose partition trains nothing
+    // still keeps checkpoint generations, with payloads of 0 bytes, so that it takes part in
+    // the two-phase commit of its cluster (doc/checkpointing.md).
+    if (factory_.data() == nullptr && !factory_.empty()) {
+        return make_status(ErrorCode::InvalidArgument, "factory trainable image is null");
     }
     geometry_ = flash_->geometry();
     if (geometry_.sector_bytes == 0U || !is_power_of_two(geometry_.program_bytes)
@@ -235,7 +238,7 @@ auto CheckpointManager::load_latest(ByteSpan destination, CheckpointInfo* info) 
     if (!initialized_) {
         return make_status(ErrorCode::NotInitialized, "checkpoint manager not initialized");
     }
-    if (destination.data() == nullptr) {
+    if (destination.data() == nullptr && !destination.empty()) {
         return make_status(ErrorCode::NullPointer, "checkpoint destination is null");
     }
     if (destination.size() != factory_.size()) {
@@ -244,7 +247,7 @@ auto CheckpointManager::load_latest(ByteSpan destination, CheckpointInfo* info) 
     // Flash may have degraded since init(): re-check the CRC on the copy and fall back slot by slot.
     while (latest_slot_ != kNoSlot) {
         const auto base = latest_slot_ * slot_bytes_ + payload_offset_;
-        const auto status = flash_->read(base, destination);
+        const auto status = destination.empty() ? Status::success() : flash_->read(base, destination);
         if (status.ok() && crc32(ConstByteSpan(destination.data(), destination.size())) == slots_[latest_slot_].payload_crc) {
             if (info != nullptr) {
                 *info = latest_;
@@ -254,7 +257,9 @@ auto CheckpointManager::load_latest(ByteSpan destination, CheckpointInfo* info) 
         slots_[latest_slot_].state = SlotState::Invalid;
         refresh_latest();
     }
-    std::memcpy(destination.data(), factory_.data(), factory_.size());
+    if (!factory_.empty()) {
+        std::memcpy(destination.data(), factory_.data(), factory_.size());
+    }
     if (info != nullptr) {
         *info = latest_;
     }
@@ -268,6 +273,13 @@ auto CheckpointManager::map_latest(ConstByteSpan& image, CheckpointInfo* info) n
     }
     while (latest_slot_ != kNoSlot) {
         const auto base = latest_slot_ * slot_bytes_ + payload_offset_;
+        if (slots_[latest_slot_].payload_bytes == 0U) {
+            image = ConstByteSpan();
+            if (info != nullptr) {
+                *info = latest_;
+            }
+            return Status::success();
+        }
         const auto* mapped = flash_->mapped(base, slots_[latest_slot_].payload_bytes);
         if (mapped == nullptr) {
             return make_status(ErrorCode::DisabledFeature, "flash driver is not memory mapped; copy with load_latest instead");
@@ -292,13 +304,15 @@ auto CheckpointManager::map_latest(ConstByteSpan& image, CheckpointInfo* info) n
 
 auto CheckpointManager::restore_factory(ByteSpan destination) const noexcept -> Status
 {
-    if (destination.data() == nullptr) {
+    if (destination.data() == nullptr && !destination.empty()) {
         return make_status(ErrorCode::NullPointer, "factory restore destination is null");
     }
     if (destination.size() != factory_.size()) {
         return make_status(ErrorCode::InvalidArgument, "factory restore destination must have the size of the trainable image");
     }
-    std::memcpy(destination.data(), factory_.data(), factory_.size());
+    if (!factory_.empty()) {
+        std::memcpy(destination.data(), factory_.data(), factory_.size());
+    }
     return Status::success();
 }
 
@@ -356,7 +370,7 @@ auto CheckpointManager::prepare(ConstByteSpan image, std::uint32_t sequence) noe
     if (!initialized_) {
         return make_status(ErrorCode::NotInitialized, "checkpoint manager not initialized");
     }
-    if (image.data() == nullptr) {
+    if (image.data() == nullptr && !image.empty()) {
         return make_status(ErrorCode::NullPointer, "checkpoint image is null");
     }
     if (image.size() != factory_.size()) {

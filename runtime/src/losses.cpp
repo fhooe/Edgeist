@@ -1,7 +1,10 @@
 #include "edgeist/runtime/losses.hpp"
 
+#include "edgeist/runtime/activations.hpp"
 #include "edgeist/runtime/layers/cross_entropy_loss.hpp"
+#include "edgeist/runtime/math.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace edgeist {
@@ -56,22 +59,13 @@ namespace losses {
             }
             float sum = 0.0F;
             for (std::size_t i = 0; i < logits.size(); ++i) {
-                sum += std::exp(logits[i] - max_logit);
+                sum += math::exp(logits[i] - max_logit);
             }
             if (!std::isfinite(sum) || sum <= 0.0F) {
                 return make_status(ErrorCode::NumericError, "softmax cross entropy normalization failed");
             }
-            log_sum = std::log(sum);
+            log_sum = math::log(sum);
             return Status::success();
-        }
-
-        [[nodiscard]] auto stable_sigmoid(float z) noexcept -> float
-        {
-            if (z >= 0.0F) {
-                return 1.0F / (1.0F + std::exp(-z));
-            }
-            const float e = std::exp(z);
-            return e / (1.0F + e);
         }
 
     } // namespace
@@ -104,7 +98,7 @@ namespace losses {
         case LossKind::SigmoidBinaryCrossEntropy: {
             for (std::size_t i = 0; i < n; ++i) {
                 const float z = prediction[i];
-                loss += (z > 0.0F ? z : 0.0F) - z * target[i] + std::log1p(std::exp(-std::fabs(z)));
+                loss += (z > 0.0F ? z : 0.0F) - z * target[i] + math::log1p(math::exp(-std::fabs(z)));
             }
             loss /= static_cast<float>(n);
             break;
@@ -136,7 +130,7 @@ namespace losses {
             float log_sum = 0.0F;
             EDGEIST_RETURN_IF_ERROR(log_sum_exp(prediction, max_logit, log_sum));
             for (std::size_t i = 0; i < n; ++i) {
-                grad[i] = std::exp((prediction[i] - max_logit) - log_sum) - target[i];
+                grad[i] = math::exp((prediction[i] - max_logit) - log_sum) - target[i];
             }
             return Status::success();
         }
@@ -150,12 +144,46 @@ namespace losses {
         case LossKind::SigmoidBinaryCrossEntropy: {
             const float scale = 1.0F / static_cast<float>(n);
             for (std::size_t i = 0; i < n; ++i) {
-                grad[i] = scale * (stable_sigmoid(prediction[i]) - target[i]);
+                grad[i] = scale * (activations::sigmoid(prediction[i]) - target[i]);
             }
             return Status::success();
         }
         }
         return make_status(ErrorCode::InvalidArgument, "unknown loss kind");
+    }
+
+    auto sigmoid_bce_value_from_probabilities(ConstSpan<float> probabilities, ConstSpan<float> target, float& loss) noexcept -> Status
+    {
+        EDGEIST_RETURN_IF_ERROR(check_spans(probabilities, target));
+        constexpr float epsilon = 1.0e-7F; // the clamp of CrossEntropy
+        loss = 0.0F;
+        for (std::size_t i = 0; i < probabilities.size(); ++i) {
+            const float p = std::clamp(probabilities[i], epsilon, 1.0F);
+            const float q = std::clamp(1.0F - probabilities[i], epsilon, 1.0F);
+            loss -= target[i] * math::log(p) + (1.0F - target[i]) * math::log(q);
+        }
+        loss /= static_cast<float>(probabilities.size());
+        if (!std::isfinite(loss)) {
+            return make_status(ErrorCode::NumericError, "loss produced a non-finite value");
+        }
+        return Status::success();
+    }
+
+    auto sigmoid_bce_gradient_from_probabilities(ConstSpan<float> probabilities, ConstSpan<float> target, Span<float> grad) noexcept -> Status
+    {
+        EDGEIST_RETURN_IF_ERROR(check_spans(probabilities, target));
+        if (grad.data() == nullptr) {
+            return make_status(ErrorCode::NullPointer, "loss gradient span is null");
+        }
+        if (grad.size() < probabilities.size()) {
+            return make_status(ErrorCode::BufferTooSmall, "loss gradient span too small");
+        }
+        // Same expression as the logit form, with the sigmoid already applied by the model.
+        const float scale = 1.0F / static_cast<float>(probabilities.size());
+        for (std::size_t i = 0; i < probabilities.size(); ++i) {
+            grad[i] = scale * (probabilities[i] - target[i]);
+        }
+        return Status::success();
     }
 
 } // namespace losses

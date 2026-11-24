@@ -1,5 +1,7 @@
 #include "edgeist/runtime/layers/cross_entropy_loss.hpp"
 
+#include "edgeist/runtime/math.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -19,7 +21,7 @@ auto CrossEntropyLoss::loss(ConstSpan<float> probabilities, ConstSpan<float> tar
     loss = 0.0F;
     for (std::size_t i = 0; i < probabilities.size(); ++i) {
         const float p = std::clamp(probabilities[i], epsilon, 1.0F);
-        loss -= target[i] * std::log(p);
+        loss -= target[i] * math::log(p);
     }
     if (!std::isfinite(loss)) {
         return make_status(ErrorCode::NumericError, "cross entropy produced non-finite loss");

@@ -2,6 +2,12 @@
 
 #include <cmath>
 
+#include "edgeist/runtime/math.hpp"
+#include "edgeist/runtime/parallel.hpp"
+
+// Every parameter is updated on its own: the updates are shared out to the cores of a board that
+// has more than one, one parameter per item (parallel.hpp), each with the same operations.
+
 namespace edgeist {
 
 auto optimizer_state_elements(OptimizerKind kind, std::size_t parameter_count) noexcept -> std::size_t
@@ -25,9 +31,11 @@ auto apply_sgd(Span<float> parameters, ConstSpan<float> gradients, float learnin
     if (parameters.data() == nullptr || gradients.data() == nullptr) {
         return make_status(ErrorCode::NullPointer, "SGD span is null");
     }
-    for (std::size_t i = 0; i < parameters.size(); ++i) {
-        parameters[i] -= learning_rate * gradients[i] * scale;
-    }
+    parallel_for(parameters.size(), 2U, [&](std::size_t first, std::size_t last) noexcept {
+        for (std::size_t i = first; i < last; ++i) {
+            parameters[i] -= learning_rate * gradients[i] * scale;
+        }
+    });
     return Status::success();
 }
 
@@ -40,10 +48,12 @@ auto apply_momentum(Span<float> parameters, ConstSpan<float> gradients, Span<flo
     if (parameters.data() == nullptr || gradients.data() == nullptr || velocity.data() == nullptr) {
         return make_status(ErrorCode::NullPointer, "Momentum optimizer span is null");
     }
-    for (std::size_t i = 0; i < parameters.size(); ++i) {
-        velocity[i] = momentum * velocity[i] + gradients[i] * scale;
-        parameters[i] -= learning_rate * velocity[i];
-    }
+    parallel_for(parameters.size(), 4U, [&](std::size_t first, std::size_t last) noexcept {
+        for (std::size_t i = first; i < last; ++i) {
+            velocity[i] = momentum * velocity[i] + gradients[i] * scale;
+            parameters[i] -= learning_rate * velocity[i];
+        }
+    });
     return Status::success();
 }
 
@@ -56,20 +66,22 @@ auto apply_adam(Span<float> parameters, ConstSpan<float> gradients, Span<float> 
     if (parameters.data() == nullptr || gradients.data() == nullptr || m.data() == nullptr || v.data() == nullptr) {
         return make_status(ErrorCode::NullPointer, "Adam optimizer span is null");
     }
-    const auto t = static_cast<float>(timestep == 0 ? 1U : timestep);
-    const float beta1_corr = 1.0F - std::pow(beta1, t);
-    const float beta2_corr = 1.0F - std::pow(beta2, t);
+    const std::uint32_t t = timestep == 0 ? 1U : timestep;
+    const float beta1_corr = math::one_minus_power(beta1, t);
+    const float beta2_corr = math::one_minus_power(beta2, t);
     if (beta1_corr == 0.0F || beta2_corr == 0.0F) {
         return make_status(ErrorCode::NumericError, "Adam bias correction underflow");
     }
-    for (std::size_t i = 0; i < parameters.size(); ++i) {
-        const float g = gradients[i] * scale;
-        m[i] = beta1 * m[i] + (1.0F - beta1) * g;
-        v[i] = beta2 * v[i] + (1.0F - beta2) * g * g;
-        const float m_hat = m[i] / beta1_corr;
-        const float v_hat = v[i] / beta2_corr;
-        parameters[i] -= learning_rate * m_hat / (std::sqrt(v_hat) + epsilon);
-    }
+    parallel_for(parameters.size(), 16U, [&](std::size_t first, std::size_t last) noexcept {
+        for (std::size_t i = first; i < last; ++i) {
+            const float g = gradients[i] * scale;
+            m[i] = beta1 * m[i] + (1.0F - beta1) * g;
+            v[i] = beta2 * v[i] + (1.0F - beta2) * g * g;
+            const float m_hat = m[i] / beta1_corr;
+            const float v_hat = v[i] / beta2_corr;
+            parameters[i] -= learning_rate * m_hat / (std::sqrt(v_hat) + epsilon);
+        }
+    });
     return Status::success();
 }
 
