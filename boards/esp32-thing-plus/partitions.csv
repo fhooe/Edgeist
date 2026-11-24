@@ -1,0 +1,10 @@
+# Flash layout of the SparkFun Thing Plus ESP32 WROOM (16 MiB).
+# The application with model, weights and samples in its read-only data: 3 MiB. The ESP32 maps
+# at most 4 MiB of flash data at a time, the application's and the checkpoint partition's
+# together. "edgeist" holds the checkpoint slots of the Edgeist application
+# (board_storage_region(); a data partition of a subtype ESP-IDF leaves to applications).
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000
+phy_init, data, phy,     0xf000,   0x1000
+factory,  app,  factory, 0x10000,  0x300000
+edgeist,  data, 0x40,    0x310000, 0x100000
