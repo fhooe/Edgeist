@@ -66,8 +66,9 @@ edgeist_firmware(). */
 /* The lwIP heap is an ordinary static array placed by the linker. (It used to be pinned to
    0x20084000 with LWIP_RAM_HEAP_POINTER, where nothing kept other data from overlapping it.) */
 
-/* UDP: DHCP, echo, address announcement, test status lines, and one spare. */
-#define MEMP_NUM_UDP_PCB 5
+/* UDP: DHCP, echo, address announcement, test status lines, commands to the application,
+   datagrams between boards (the samples of a sensor node), and one spare. */
+#define MEMP_NUM_UDP_PCB 7
 
 /* MEMP_NUM_TCP_PCB: the number of simultaneously active TCP
    connections. A node of a cluster holds one to every other node (lwip_tcp), and the echo

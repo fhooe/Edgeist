@@ -62,6 +62,8 @@ typedef struct {
 
 static void* g_commands; /* filled by the service task, emptied by edgeist_net_command() */
 static int g_reply_socket = -1; /* used by the application task only */
+static int g_datagram_socket = -1; /* edgeist_net_datagram_*(): used by the application task only */
+static uint16_t g_datagram_port;
 static struct sockaddr_in g_reply_to;
 static int g_have_sender;
 static uint32_t g_echo_datagrams;
@@ -535,4 +537,67 @@ void edgeist_net_reply(const void* data, size_t length)
     if (g_reply_socket >= 0) {
         (void)sendto(g_reply_socket, data, length, 0, (const struct sockaddr*)&g_reply_to, sizeof(g_reply_to));
     }
+}
+
+/* --- Datagrams between boards (edgeist_net.h) --------------------------------------------------------------- */
+
+/* The socket of the application task for edgeist_net_datagram_*(): bound to `port`, or to any
+ * port (0) for a board that only sends. The datagrams that wait are in its buffer of the stack. */
+int edgeist_net_datagram_open(uint16_t port, void* storage, size_t storage_bytes)
+{
+    (void)storage;
+    (void)storage_bytes;
+    if (port == 0U) {
+        return -1;
+    }
+    if (g_datagram_socket >= 0 && g_datagram_port != 0U) {
+        return g_datagram_port == port ? 0 : -1;
+    }
+    const int fd = open_udp(port, 0);
+    if (fd < 0) {
+        return -1;
+    }
+    if (g_datagram_socket >= 0) {
+        close(g_datagram_socket); /* was opened for sending only */
+    }
+    g_datagram_socket = fd;
+    g_datagram_port = port;
+    return 0;
+}
+
+size_t edgeist_net_datagram_receive(void* data, size_t size, uint8_t sender[4])
+{
+    if (g_datagram_socket < 0 || g_datagram_port == 0U || data == NULL || size == 0U) {
+        return 0U;
+    }
+    struct sockaddr_in from;
+    memset(&from, 0, sizeof(from));
+    socklen_t from_length = sizeof(from);
+    const ssize_t received = recvfrom(g_datagram_socket, data, size, MSG_DONTWAIT, (struct sockaddr*)&from, &from_length);
+    if (received <= 0) {
+        return 0U;
+    }
+    if (sender != NULL) {
+        memcpy(sender, &from.sin_addr.s_addr, 4); /* network byte order: most significant byte first */
+    }
+    return (size_t)received;
+}
+
+int edgeist_net_datagram_send(const uint8_t address[4], uint16_t port, const void* data, size_t length)
+{
+    if (address == NULL || data == NULL || port == 0U || length == 0U || length > EDGEIST_NET_DATAGRAM_BYTES || !edgeist_net_ready()) {
+        return -1;
+    }
+    if (g_datagram_socket < 0) {
+        g_datagram_socket = open_udp(0U, 0);
+        if (g_datagram_socket < 0) {
+            return -1;
+        }
+    }
+    struct sockaddr_in to;
+    memset(&to, 0, sizeof(to));
+    to.sin_family = AF_INET;
+    to.sin_port = htons(port);
+    memcpy(&to.sin_addr.s_addr, address, 4);
+    return sendto(g_datagram_socket, data, length, 0, (const struct sockaddr*)&to, sizeof(to)) == (ssize_t)length ? 0 : -1;
 }

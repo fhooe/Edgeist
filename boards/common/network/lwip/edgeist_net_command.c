@@ -1,7 +1,9 @@
 /* Commands for the application over UDP (edgeist_net.h: edgeist_net_command(),
  * edgeist_net_reply()) on lwIP's raw API: a datagram to EDGEIST_BOARD_COMMAND_PORT is one line;
- * up to COMMAND_QUEUE lines wait, with their sender, until the application takes them. Runs from
- * edgeist_net_poll() like the rest of the lwIP variant, so nothing here needs a lock. */
+ * up to COMMAND_QUEUE lines wait, with their sender, until the application takes them. Below
+ * them the datagrams between boards (edgeist_net_datagram_*()): they wait in the storage the
+ * application gives. Runs from edgeist_net_poll() like the rest of the lwIP variant, so nothing
+ * here needs a lock. */
 #include "edgeist_net_command.h"
 
 #include <string.h>
@@ -97,4 +99,110 @@ void edgeist_net_reply(const void* data, size_t length)
     (void)pbuf_take(p, data, (u16_t)length);
     (void)udp_sendto(g_pcb, p, &g_reply_address, g_reply_port);
     pbuf_free(p);
+}
+
+/* --- Datagrams between boards (edgeist_net.h) ------------------------------------------------- */
+
+/* One slot of the application's storage: EDGEIST_NET_DATAGRAM_SLOT_BYTES. */
+typedef struct {
+    uint8_t sender[4];
+    uint16_t length;
+    uint16_t reserved;
+    uint8_t data[EDGEIST_NET_DATAGRAM_BYTES];
+} datagram_t;
+
+_Static_assert(sizeof(datagram_t) == EDGEIST_NET_DATAGRAM_SLOT_BYTES, "a datagram slot is EDGEIST_NET_DATAGRAM_SLOT_BYTES");
+
+static struct udp_pcb* g_datagram_pcb; /* bound to g_datagram_port, or to no port for a board that only sends */
+static uint16_t g_datagram_port;
+static datagram_t* g_datagrams;
+static unsigned g_datagram_slots;
+static unsigned g_datagram_head;
+static unsigned g_datagram_used;
+
+static void datagram_received(void* arg, struct udp_pcb* pcb, struct pbuf* p, const ip_addr_t* address, u16_t port)
+{
+    (void)arg;
+    (void)pcb;
+    (void)port;
+    if (p == NULL) {
+        return;
+    }
+    if (g_datagram_used < g_datagram_slots && p->tot_len <= EDGEIST_NET_DATAGRAM_BYTES) {
+        datagram_t* datagram = &g_datagrams[(g_datagram_head + g_datagram_used) % g_datagram_slots];
+        datagram->length = p->tot_len;
+        (void)pbuf_copy_partial(p, datagram->data, p->tot_len, 0);
+        const u32_t from = ip4_addr_get_u32(ip_2_ip4(address)); /* network byte order */
+        memcpy(datagram->sender, &from, 4);
+        ++g_datagram_used;
+    }
+    pbuf_free(p);
+}
+
+int edgeist_net_datagram_open(uint16_t port, void* storage, size_t storage_bytes)
+{
+    if (port == 0U) {
+        return -1;
+    }
+    if (g_datagram_port != 0U) {
+        return g_datagram_port == port ? 0 : -1;
+    }
+    /* The storage of an application is aligned for its own types; a slot needs no more than 2. */
+    if (storage == NULL || storage_bytes < sizeof(datagram_t) || ((uintptr_t)storage % _Alignof(datagram_t)) != 0U) {
+        return -1;
+    }
+    struct udp_pcb* pcb = g_datagram_pcb != NULL ? g_datagram_pcb : udp_new_ip_type(IPADDR_TYPE_V4);
+    if (pcb == NULL || udp_bind(pcb, IP4_ADDR_ANY, port) != ERR_OK) {
+        if (pcb != NULL && pcb != g_datagram_pcb) {
+            udp_remove(pcb);
+        }
+        return -1;
+    }
+    g_datagrams = (datagram_t*)storage;
+    g_datagram_slots = (unsigned)(storage_bytes / sizeof(datagram_t));
+    g_datagram_head = 0U;
+    g_datagram_used = 0U;
+    udp_recv(pcb, datagram_received, NULL);
+    g_datagram_pcb = pcb;
+    g_datagram_port = port;
+    return 0;
+}
+
+size_t edgeist_net_datagram_receive(void* data, size_t size, uint8_t sender[4])
+{
+    if (g_datagram_used == 0U || data == NULL || size == 0U) {
+        return 0U;
+    }
+    const datagram_t* datagram = &g_datagrams[g_datagram_head];
+    g_datagram_head = (g_datagram_head + 1U) % g_datagram_slots;
+    --g_datagram_used;
+    const size_t length = datagram->length < size ? datagram->length : size;
+    memcpy(data, datagram->data, length);
+    if (sender != NULL) {
+        memcpy(sender, datagram->sender, 4);
+    }
+    return length;
+}
+
+int edgeist_net_datagram_send(const uint8_t address[4], uint16_t port, const void* data, size_t length)
+{
+    if (address == NULL || data == NULL || port == 0U || length == 0U || length > EDGEIST_NET_DATAGRAM_BYTES || !edgeist_net_ready()) {
+        return -1;
+    }
+    if (g_datagram_pcb == NULL) {
+        g_datagram_pcb = udp_new_ip_type(IPADDR_TYPE_V4);
+        if (g_datagram_pcb == NULL) {
+            return -1;
+        }
+    }
+    struct pbuf* p = pbuf_alloc(PBUF_TRANSPORT, (u16_t)length, PBUF_RAM);
+    if (p == NULL) {
+        return -1;
+    }
+    (void)pbuf_take(p, data, (u16_t)length);
+    ip_addr_t to;
+    IP_ADDR4(&to, address[0], address[1], address[2], address[3]);
+    const err_t sent = udp_sendto(g_datagram_pcb, p, &to, port);
+    pbuf_free(p);
+    return sent == ERR_OK ? 0 : -1;
 }

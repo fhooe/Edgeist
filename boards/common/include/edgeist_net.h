@@ -114,6 +114,32 @@ size_t edgeist_net_command(char* line, size_t size);
  * edgeist_net_command() returned, to its address and port. Nothing before the first command. */
 void edgeist_net_reply(const void* data, size_t length);
 
+/* Datagrams between boards, for data that one board sends to another one as it comes: the sensor
+ * application of a board that only collects samples sends each of them to the board that
+ * processes them (boards/common/app/sensor_streams.hpp says what is in such a datagram). One
+ * UDP port per board; a datagram holds up to EDGEIST_NET_DATAGRAM_BYTES. Call these functions
+ * from one task, the application's.
+ *
+ * edgeist_net_datagram_open() listens on UDP `port`. The lwIP variant without an RTOS keeps the
+ * datagrams that wait in `storage` (each takes EDGEIST_NET_DATAGRAM_SLOT_BYTES; at least one
+ * slot): what arrives while all slots are taken is dropped. The variants with sockets keep them
+ * in the socket buffer of their IP stack and do not use `storage` (NULL and 0 will do). Returns
+ * 0 (also if this port is open already), or -1: port 0, no network in this build, another port
+ * open already, too little storage, or the port could not be opened.
+ *
+ * edgeist_net_datagram_receive() copies the oldest datagram that waits into `data` (cut at
+ * `size`) and returns its length, 0 if none waits; `sender` (may be NULL) gets its IPv4 address.
+ *
+ * edgeist_net_datagram_send() sends `length` bytes (at most EDGEIST_NET_DATAGRAM_BYTES) as one
+ * datagram to `port` of the board at `address`; it needs no open port. Returns 0, or -1 if the
+ * network is not ready or the datagram could not be handed to the stack. Nothing tells the
+ * sender whether it arrived. */
+#define EDGEIST_NET_DATAGRAM_BYTES 160U /* a sample of 16 channels with their scales takes 152 */
+#define EDGEIST_NET_DATAGRAM_SLOT_BYTES (EDGEIST_NET_DATAGRAM_BYTES + 8U)
+int edgeist_net_datagram_open(uint16_t port, void* storage, size_t storage_bytes);
+size_t edgeist_net_datagram_receive(void* data, size_t size, uint8_t sender[4]);
+int edgeist_net_datagram_send(const uint8_t address[4], uint16_t port, const void* data, size_t length);
+
 /* A stream: one TCP port whose clients all get the messages the application hands over, for data
  * that programs on the network follow as it comes (the camera application sends every classified
  * frame; boards/common/tools/camera_stream.py receives them). Up to EDGEIST_NET_STREAM_CLIENTS

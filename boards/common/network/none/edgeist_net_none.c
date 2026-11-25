@@ -73,6 +73,31 @@ void edgeist_net_status(const char* text)
     board_status_line(text);
 }
 
+int edgeist_net_datagram_open(uint16_t port, void* storage, size_t storage_bytes)
+{
+    (void)port;
+    (void)storage;
+    (void)storage_bytes;
+    return -1;
+}
+
+size_t edgeist_net_datagram_receive(void* data, size_t size, uint8_t sender[4])
+{
+    (void)data;
+    (void)size;
+    (void)sender;
+    return 0U;
+}
+
+int edgeist_net_datagram_send(const uint8_t address[4], uint16_t port, const void* data, size_t length)
+{
+    (void)address;
+    (void)port;
+    (void)data;
+    (void)length;
+    return -1;
+}
+
 int edgeist_net_stream_open(const char* name, uint16_t port)
 {
     (void)name;
