@@ -663,6 +663,79 @@ void test_single_node_cluster_and_partial_sync()
     }
 }
 
+void test_weights_from_outside_reach_every_node()
+{
+    // After a training the factory weights again, on every node and without a reset of a board:
+    // what `forget` of the sensor application does in a cluster.
+    const auto setup = setup_for(kMlp, edgeist::OptimizerKind::Sgd, 0.05F);
+    const auto single = run_single_device_training(setup);
+    {
+        Cluster cluster(kMlp, make_training_config(setup), { 0, 2, 4 });
+        const auto factory = cluster.sram_floats(0);
+        cluster.start();
+        EXPECT_OK(cluster.coordinator.start_session());
+        (void)run_distributed_training(cluster, setup);
+        EXPECT_OK(cluster.coordinator.sync_weights());
+        for (std::size_t node = 0; node < 3; ++node) {
+            expect_vectors_close(cluster.sram_floats(node), single.final_trainable, 0.0, "trained image of node " + std::to_string(node));
+        }
+        auto& device = *cluster.devices[0];
+        std::memcpy(device.sram.data(), device.factory.data(), device.sram.size());
+        EXPECT_OK(cluster.coordinator.push_trainable(0, device.sram.size()));
+        for (std::size_t node = 0; node < 3; ++node) {
+            expect_vectors_close(cluster.sram_floats(node), factory, 0.0, "factory image of node " + std::to_string(node));
+        }
+        // A commit keeps them: it collects from every worker the blocks that worker owns.
+        EXPECT_OK(cluster.coordinator.commit());
+        for (std::size_t node = 0; node < 3; ++node) {
+            expect_vectors_close(floats_from_bytes(cluster.committed_image(node)), factory, 0.0, "factory checkpoint of node " + std::to_string(node));
+        }
+        // The model computes with them again: training from here gives what a fresh device gives.
+        const auto again = run_distributed_training(cluster, setup);
+        expect_vectors_close(again.losses, single.losses, 0.0, "losses after the factory weights came back");
+        EXPECT_CODE(cluster.coordinator.push_trainable(1, device.sram.size()), edgeist::ErrorCode::OutOfBounds);
+        EXPECT_CODE(cluster.coordinator.push_trainable(device.sram.size() + 1U, 0), edgeist::ErrorCode::OutOfBounds);
+        EXPECT_OK(cluster.coordinator.push_trainable(device.sram.size(), 0));
+        EXPECT_OK(cluster.coordinator.end_session());
+    }
+    {
+        // Without sync_full_image a worker gets its own window only; what it holds of the other
+        // nodes' parameters is not kept current and stays as it was.
+        Cluster cluster(kMlp, make_training_config(setup), { 0, 2, 4 });
+        cluster.node_config.sync_full_image = false;
+        auto& device = *cluster.devices[0];
+        EXPECT_OK(cluster.init_runtime(0, make_training_config(setup)));
+        EXPECT_OK(cluster.coordinator.init(device.transport, device.runtime, ByteSpan(device.sram.data(), device.sram.size()), cluster.node_config,
+            device.arena, &device.checkpoints));
+        cluster.start();
+        EXPECT_OK(cluster.coordinator.start_session());
+        // Other weights in node 0's image: every value one more than the factory's.
+        auto changed = cluster.sram_floats(0);
+        for (auto& value : changed) {
+            value += 1.0F;
+        }
+        std::memcpy(device.sram.data(), changed.data(), device.sram.size());
+        EXPECT_OK(cluster.coordinator.push_trainable(0, device.sram.size()));
+        const auto factory = floats_from_bytes(device.factory);
+        for (std::size_t node = 1; node < 3; ++node) {
+            const auto image = cluster.sram_floats(node);
+            std::size_t written = 0;
+            std::size_t kept = 0;
+            for (std::size_t i = 0; i < image.size(); ++i) {
+                written += image[i] == changed[i] ? 1U : 0U;
+                kept += image[i] == factory[i] ? 1U : 0U;
+            }
+            EXPECT_TRUE(written > 0U); // its window
+            EXPECT_TRUE(kept > 0U); // the windows of the others
+            EXPECT_EQ(written + kept, image.size());
+        }
+        // Read back from the nodes that own them, the windows give the image that was written.
+        EXPECT_OK(cluster.coordinator.sync_weights());
+        expect_vectors_close(cluster.sram_floats(0), changed, 0.0, "the image collected from the windows");
+        EXPECT_OK(cluster.coordinator.end_session());
+    }
+}
+
 void test_weight_sync_between_nodes_with_different_buffer_sizes()
 {
     // Node 0 owns a wide layer (large activations, 4816 bytes of parameters); node 1 only
@@ -968,6 +1041,7 @@ int main()
 #if EDGEIST_ENABLE_TRAINING
     RUN_TEST(test_distributed_training_matches_single_device_and_python);
     RUN_TEST(test_single_node_cluster_and_partial_sync);
+    RUN_TEST(test_weights_from_outside_reach_every_node);
     RUN_TEST(test_weight_sync_between_nodes_with_different_buffer_sizes);
     RUN_TEST(test_corrupted_frame_aborts_the_batch_and_training_recovers);
     RUN_TEST(test_node_failure_mid_batch_keeps_committed_weights);

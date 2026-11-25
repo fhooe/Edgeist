@@ -170,6 +170,13 @@ public:
     // coordinator with a partition image reads the trained parameters of the other nodes,
     // piece by piece and without a copy of the complete image. Needs a session.
     [[nodiscard]] auto read_trainable(std::size_t offset, ByteSpan destination) noexcept -> Status;
+    // Writes the bytes [offset, offset + bytes) of this node's trainable image to the workers
+    // whose images hold them: to every worker with NodeConfig::sync_full_image, else to the
+    // worker in whose window they lie. This is for parameters that did not come from this
+    // session's training: the factory weights again, or weights a tool put into this node's
+    // image. Needs a session and the complete trainable image on this node (InvalidArgument with
+    // a partition image). The optimizer state of the nodes stays as it is.
+    [[nodiscard]] auto push_trainable(std::size_t offset, std::size_t bytes) noexcept -> Status;
     // Bytes of the complete trainable image of the model.
     [[nodiscard]] auto complete_trainable_bytes() const noexcept -> std::size_t { return complete_trainable_bytes_; }
     // A two-phase commit: all nodes switch to the new checkpoint generation or none does.

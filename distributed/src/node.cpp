@@ -422,6 +422,38 @@ auto Coordinator::read_trainable(std::size_t offset, ByteSpan destination) noexc
     return make_status(ErrorCode::InvalidArgument, "the range of read_trainable lies in no window of the partition table");
 }
 
+auto Coordinator::push_trainable(std::size_t offset, std::size_t bytes) noexcept -> Status
+{
+    EDGEIST_RETURN_IF_ERROR(require_ready());
+    if (partial_image_) {
+        return make_status(ErrorCode::InvalidArgument, "this node holds a partition image: it has no parameters of the other nodes to write");
+    }
+    if (offset > complete_trainable_bytes_ || bytes > complete_trainable_bytes_ - offset) {
+        return make_status(ErrorCode::OutOfBounds, "weight range outside the complete trainable image");
+    }
+    if (!config_.sync_full_image && !windows_known_) {
+        return make_status(ErrorCode::InvalidArgument,
+            "the trainable image is not stored in the order of the layers: the nodes have no windows to write to (use sync_full_image)");
+    }
+    for (NodeIndex worker = 1; worker < count_; ++worker) {
+        std::size_t first = offset;
+        std::size_t last = offset + bytes;
+        if (!config_.sync_full_image) {
+            // A worker keeps only its own window current: the part of the range that lies in it.
+            first = std::max(first, window_offsets_[worker]);
+            last = std::min(last, window_offsets_[worker] + window_bytes_[worker]);
+        }
+        if (first >= last) {
+            continue;
+        }
+        const auto status = push_range(worker, first, last - first);
+        if (!status.ok()) {
+            return fail(status);
+        }
+    }
+    return Status::success();
+}
+
 auto Coordinator::start_session() noexcept -> Status
 {
     if (!initialized_) {
