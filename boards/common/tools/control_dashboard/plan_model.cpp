@@ -245,6 +245,19 @@ auto describe(const Model& m) -> int
             first = false;
         }
     }
+    // The blocks of the trainable image, layer by layer (weights, then bias): what a node that runs
+    // these layers trains, at these offsets of the complete image.
+    os << "], \"blocks\": [";
+    edgeist::PartitionRange whole;
+    if (edgeist::describe_partition(info, edgeist::PartitionConfig { 0U, static_cast<std::uint32_t>(info.layers.size()) }, whole).ok()) {
+        std::size_t cursor = 0;
+        edgeist::ParameterBlock block;
+        bool first_block = true;
+        while (edgeist::next_parameter_block(info, whole, cursor, block)) {
+            os << (first_block ? "" : ", ") << "{\"layer\": " << block.layer << ", \"offset\": " << block.offset << ", \"bytes\": " << block.bytes << "}";
+            first_block = false;
+        }
+    }
     os << "], \"host_max_align\": " << alignof(std::max_align_t) << ", \"board_max_align\": " << kBoardMaxAlign << "}\n";
     std::cout << os.str();
     return 0;

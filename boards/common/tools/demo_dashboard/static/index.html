@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edgeist Demos</title>
+<!-- The look of the control dashboard (its stylesheet, served by this server), and what this page adds. -->
+<link rel="stylesheet" href="control.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Edgeist Demos</h1>
+  <span class="sub" id="profile-title"></span>
+  <span class="dirty" id="dirty" hidden title="The profile has changes that are not saved">●</span>
+  <span class="spacer"></span>
+  <span class="pill" id="deploy-pill" hidden></span>
+  <span class="pill" id="check-pill"></span>
+  <div class="menu">
+    <button class="menu-button" id="menu-button" aria-haspopup="true" aria-expanded="false">Profiles ▾</button>
+    <div class="menu-list" id="menu-list" hidden>
+      <button data-action="new-profile">New profile</button>
+      <button data-action="open-menu">Open…</button>
+      <hr>
+      <button data-action="save">Save <span class="hint">Ctrl+S</span></button>
+      <button data-action="save-as">Save as…</button>
+      <hr>
+      <button data-action="download">Download as JSON</button>
+      <button data-action="upload">Load from a JSON file…</button>
+      <hr>
+      <button data-action="delete-profile">Delete this saved profile…</button>
+    </div>
+  </div>
+</header>
+<div class="banner" id="banner" hidden></div>
+<main>
+  <section id="nodes"><h2>Boards</h2><div id="nodes-body"></div></section>
+  <div class="right">
+    <section id="open-panel" hidden><h2>Open a profile <button class="close" data-action="close-open">×</button></h2><div id="open-body"></div></section>
+    <section><h2>Profile</h2><div id="profile-body"></div></section>
+    <section><h2>Data sources <span class="note">boards with sensors: where the samples come from</span></h2><div id="sources-body"></div></section>
+    <section><h2>Model <span class="note">what it gets of a window, its classes, its layers</span></h2><div id="model-body"></div></section>
+    <section><h2>Processing nodes <span class="note">the boards that run the model, and the layers of each</span></h2><div id="nodes-table"></div></section>
+    <section><h2>Data sinks <span class="note">where the result is shown</span></h2><div id="sinks-body"></div></section>
+    <section><h2>Checks</h2><div id="checks-body"></div></section>
+    <section><h2>Deploy <span class="note">build the firmware of every board and flash it</span></h2><div id="deploy-body"></div></section>
+    <section><h2>Training <span class="note">the boards learn; this page tells them the class that is shown</span></h2><div id="live-body"></div></section>
+    <section><h2>Weights <span class="note">what the nodes learned: read it, keep it, flash it</span></h2><div id="weights-body"></div></section>
+  </div>
+</main>
+<input type="file" id="profile-file" accept=".json,application/json" hidden>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+{
+  "format": "edgeist-demo-profile",
+  "version": 1,
+  "name": "S1 rebuilt: two boards send raw values, three boards compute",
+  "notes": "The CodeCell C6 and the PSOC Edge E84 AI Kit only collect: each sends the six channels of its motion sensor, sample by sample. The NUCLEO-F767ZI takes both, builds a window for each of them and leads the NUCLEO-H563ZI and the FRDM-MCXN947 through one model divided among the three. Each sensor board is classified on its own (fusion: separate); set fusion to fused and define a model for 24 inputs to get one class for the pair.",
+  "application": "sensors",
+  "lab": "examples/train_compare/lab_mixed.json",
+  "sources": [
+    {
+      "board": "c6",
+      "kind": "codecell-c6",
+      "channels": [
+        "accel_x",
+        "accel_y",
+        "accel_z",
+        "gyro_x",
+        "gyro_y",
+        "gyro_z"
+      ]
+    },
+    {
+      "board": "psoc",
+      "kind": "psoc-edge-e84-ai",
+      "channels": [
+        "accel_x",
+        "accel_y",
+        "accel_z",
+        "gyro_x",
+        "gyro_y",
+        "gyro_z"
+      ]
+    }
+  ],
+  "fusion": "separate",
+  "input": {
+    "kind": "statistics",
+    "window": 25,
+    "rate_hz": 25
+  },
+  "classes": [
+    "Ruhe",
+    "Kippen",
+    "Schütteln"
+  ],
+  "model": {
+    "path": "examples/gestures/motion6"
+  },
+  "nodes": [
+    {
+      "board": "f767",
+      "kind": "nucleo-f767zi",
+      "first": 0,
+      "last": 1
+    },
+    {
+      "board": "h563",
+      "kind": "nucleo-h563zi",
+      "first": 1,
+      "last": 2
+    },
+    {
+      "board": "mcxn",
+      "kind": "frdm-mcxn947",
+      "first": 2,
+      "last": 4
+    }
+  ],
+  "training": {
+    "mode": "full",
+    "frozen_prefix": 0,
+    "optimizer": "sgd",
+    "learning_rate": 0.2,
+    "batch": 5,
+    "bptt_window": 0,
+    "clip_norm": 0.0,
+    "rehearsal": true
+  },
+  "sinks": [
+    {
+      "board": "mcb",
+      "kind": "mcbstm32f200"
+    },
+    {
+      "board": "heltec",
+      "kind": "heltec-wifi-kit-8"
+    }
+  ],
+  "session": {
+    "teach_seconds": 15,
+    "check_seconds": 8,
+    "countdown_seconds": 3
+  }
+}

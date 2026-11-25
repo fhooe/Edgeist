@@ -1,0 +1,384 @@
+# Edgeist demo dashboard
+
+A web page on which a demonstration is put together, put on the boards and run:
+
+```text
+ data sources            processing nodes                    data sinks
+ boards with sensors ──► one model, its layers divided  ──►  boards with a display,
+ (their own samples,     among one or more boards; they      which show the status lines
+ or raw values sent      infer, train and keep the weights   of the network; this page,
+ to the head)                                                always
+```
+
+Such a configuration is a **profile**. A profile names the boards with sensors and which of their
+channels are used, the model (defined on the page, loaded, or kept after a training), the boards
+that run the model and the layers of each, the boards that show the result, and how the training
+runs. It is saved, opened again, changed and saved under another name. The gesture showcase
+([`examples/gestures`](../../../../examples/gestures/README.md), S1 of the roadmap) is shipped as
+three profiles: on one board, split over two, and rebuilt with two boards that only send raw
+values and three boards that compute.
+
+The boards do the computing. The PC builds and flashes, tells the head which class is being shown
+(a click on *Teach*), and reads what the boards answer; it computes nothing of the model, also not
+for the initial training.
+
+It stands beside the showcase dashboard (`../edgeist_dashboard.py`, port 8090, a running
+showcase) and the control dashboard ([`../control_dashboard`](../control_dashboard/README.md),
+port 8091, tests of the lab), looks like them, and uses the control dashboard's parts for the lab
+(lab files, announcements, USB) and for the memory plans (`edgeist-plan-model`).
+
+## Start
+
+```bash
+python3 boards/common/tools/demo_dashboard/demo_dashboard.py          # then open http://127.0.0.1:8092
+```
+
+| Option | Default | |
+| --- | --- | --- |
+| `--port` | 8092 | HTTP port (the other dashboards have 8090 and 8091; all three can run at once) |
+| `--bind` | 127.0.0.1 | 0.0.0.0 serves the network too |
+| `--data` | `build/demo_dashboard` | folder of the saved profiles, the models and the builds |
+| `--lab` | `examples/train_compare/lab_mixed.json` | lab file with the boards (repeatable) |
+| `--host-build` | `build/host-release` | host build whose runtime library the planner is built against |
+| `--no-listen` | | do not listen for the announcements and status lines of the boards |
+
+It needs the host build of the repository (`cmake --preset host-release && cmake --build --preset
+host-release`), Python 3 with NumPy and a C++20 compiler, as the control dashboard does. The page
+has no external resources; the server is the standard library. In this repository
+`.claude/launch.json` has it as `edgeist-demo-dashboard`.
+
+Looking and checking touch no board: the dashboard listens for announcements (UDP 7007) and
+status lines (UDP 7010). *Build only* touches none either. *Build and flash* flashes after a
+confirmation; a session and *Collect from the nodes* talk to the command port of the boards
+(UDP 7012).
+
+## The page
+
+* **Boards** (left): this PC (a sink, always) and the boards of the lab file: online (their
+  announcement), on a USB port, or neither (folded into *Not available now*), each with its job
+  in the profile (*source*, *head*, *worker*, *sink*) and the sensors it has.
+* **Profile**: name and notes. The *Profiles* menu: new, open (the shipped ones and the saved
+  ones), save, save as, download as JSON, load from a JSON file, delete (moved to the trash
+  folder). Ctrl+S saves. A shipped profile is a starting point: it is saved under `--data`, never
+  written back.
+* **Data sources**: the boards with sensors, each with its sensors and their channels to tick
+  (the parts and channels come from `boards/<board>/board/sensors.c`, see `catalog.py`). A source
+  that is node 0 is read by the head itself; every other source sends its raw values to the head
+  and runs no model. With several sources: *fused* (their channels side by side are one window,
+  with one class) or *separate* (one window per source, each classified by the same model; the
+  sources then need the same number of channels).
+* **Model**: what the model gets of a window (*statistics*: mean and standard deviation of every
+  channel; *samples*: every value in time order), the window and the rate, the names of the
+  classes, and the model: *Define a model…* (an MLP, a convolution over time, a GRU or an LSTM,
+  sized for the sources and the classes of the profile), a model of the store, one of the
+  repository, or its two files. The layers are drawn with the node that runs each.
+* **Processing nodes**: the boards that run the model, in node order, with the layers of each
+  (on the valid cuts of the model; *Divide evenly*), the RAM its part needs against what the board
+  has, and whether the board can keep the trained weights. Below it the training: which layers
+  are trained, optimizer, learning rate, micro batch, BPTT window, gradient clipping, rehearsal.
+* **Data sinks**: the boards with a display. Their default firmware shows the status lines of
+  the network, whatever sent them.
+* **Checks**: every error, warning and note as a sentence with its numbers, and for every board
+  what is built for it (its job, its address, the settings of its firmware).
+* **Deploy**: *Build only*, *Build and flash…*, *Stop*; the state of every board and the log.
+* **Training**: *Connect to the head*, then what every stream is recognised as (class,
+  probability, the last windows), the sources and what arrived of them, a button per class to
+  teach it and to check it, *Guided session* (every class taught, every class checked, saved),
+  *Save*, *Forget*, the results, the loss of the micro batches, the status lines of the network as
+  the displays show them, and what the other nodes and the sources say of themselves.
+* **Weights**: *Collect from the nodes* reads the weights and biases from every node and keeps
+  them as a model of the store; the table says what every block holds. Weights in the store can
+  become the profile's model, or be flashed onto the nodes at once.
+
+## A profile
+
+```json
+{
+  "format": "edgeist-demo-profile", "version": 1,
+  "name": "S1 rebuilt: two boards send raw values, three boards compute", "notes": "",
+  "application": "sensors",
+  "lab": "examples/train_compare/lab_mixed.json",
+  "sources": [
+    {"board": "c6", "kind": "codecell-c6", "channels": ["accel_x", "accel_y", "accel_z", "gyro_x", "gyro_y", "gyro_z"]},
+    {"board": "psoc", "kind": "psoc-edge-e84-ai", "channels": ["accel_x", "accel_y", "accel_z", "gyro_x", "gyro_y", "gyro_z"]}
+  ],
+  "fusion": "separate",
+  "input": {"kind": "statistics", "window": 25, "rate_hz": 25},
+  "classes": ["Ruhe", "Kippen", "Schütteln"],
+  "model": {"path": "examples/gestures/motion6"},
+  "nodes": [
+    {"board": "f767", "kind": "nucleo-f767zi", "first": 0, "last": 1},
+    {"board": "h563", "kind": "nucleo-h563zi", "first": 1, "last": 2},
+    {"board": "mcxn", "kind": "frdm-mcxn947", "first": 2, "last": 4}
+  ],
+  "training": {"mode": "full", "frozen_prefix": 0, "optimizer": "sgd", "learning_rate": 0.2, "batch": 5,
+               "bptt_window": 0, "clip_norm": 0.0, "rehearsal": true},
+  "sinks": [{"board": "mcb", "kind": "mcbstm32f200"}, {"board": "heltec", "kind": "heltec-wifi-kit-8"}],
+  "session": {"teach_seconds": 15, "check_seconds": 8, "countdown_seconds": 3}
+}
+```
+
+| Field | |
+| --- | --- |
+| `sources` | boards with sensors by their name in the lab file, in the order their channels have in the model input; `channels` names the channels that are used |
+| `fusion` | several sources: `fused` or `separate` |
+| `input` | `kind`: `statistics` (2 × channels model inputs) or `samples` (window × channels); `window` in samples, `rate_hz` |
+| `classes` | the names of the classes; the model has as many outputs |
+| `model` | `id`: a model of the store (`<data>/models/<id>`); in a shipped profile `path`, a directory of the repository with `model.hex` and `model_trainable.hex`, which the dashboard takes into its store |
+| `nodes` | the boards that run the model, in node order (node 0 is the head), each with its layers `[first, last)` |
+| `training.mode` | `full` (every layer), `frozen_prefix` (from layer `frozen_prefix` on), `last_layer`, `inference` (the firmware is built without training) |
+| `training` | `optimizer` (`sgd`, `momentum`, `adam`), `learning_rate`, `batch` (windows per optimizer step), `bptt_window` (time steps the backward pass covers in LSTM and GRU layers), `clip_norm` (largest norm of a micro batch's gradient, 0: not limited), `rehearsal` (keep windows of every taught class and train them along) |
+| `sinks` | boards with a display |
+| `session` | the times of a teaching session on the page |
+
+A board has one job. The head may read its own sensors (it is then a source too); a worker and a
+sink cannot be sources. `profiles.py` holds the format, `profile_checks.py` the rules.
+
+The shipped profiles (`examples/gestures/profiles`):
+
+| Profile | Sources | Nodes | |
+| --- | --- | --- | --- |
+| `s1_c6.json` | CodeCell C6, 8 channels | CodeCell C6, every layer | the showcase as `examples/gestures/prepare.py` builds it |
+| `s1_c6_psoc_split.json` | CodeCell C6, 8 channels | CodeCell C6 [0, 2), PSOC Edge E84 AI Kit [2, 4) | one model over two boards on WLAN |
+| `s1_raw_three_nodes.json` | CodeCell C6 and PSOC kit, 6 motion channels each, raw, separate | NUCLEO-F767ZI [0, 1), NUCLEO-H563ZI [1, 2), FRDM-MCXN947 [2, 4) | the sensor boards only collect, three boards compute |
+
+## What a board runs
+
+Every board of a profile except a sink runs the sensor application (`EDGEIST_BOARD_APP=sensors`,
+[`examples/sensors/README.md`](../../../../examples/sensors/README.md)), built for its job:
+
+| Job | Firmware | Address |
+| --- | --- | --- |
+| *alone*: the only node | the model, on the samples of its own sensors, of sources, or of both | DHCP; the address of the lab file when sources send to it |
+| *head*: node 0 of several | takes the samples, builds the windows, runs its layers and leads the workers through every inference and every training step (`edgeist/distributed/node.hpp`) | its address of the lab file |
+| *worker*: another node | its layers, for the head; it trains and keeps their weights | its address of the lab file |
+| *source* | `EDGEIST_BOARD_SENSOR_ROLE=source`: reads its sensors and sends every sample to the head (UDP 7014); no model | DHCP |
+| *sink* | its default firmware, which shows the status lines (UDP 7010) on its display | DHCP |
+
+A changed profile reaches the boards by building and flashing, as in the control dashboard: job,
+partners, division and model are settings of a firmware build (*Checks* lists them for every
+board). `deploy.py` does it, from the page or by hand:
+
+```bash
+python3 boards/common/tools/demo_dashboard/deploy.py --profile examples/gestures/profiles/s1_raw_three_nodes.json --build-only
+python3 boards/common/tools/demo_dashboard/deploy.py --profile build/demo_dashboard/profiles/<file>.json
+```
+
+1. **Profile and model.** The profile is checked as the page checks it; an error stops the run.
+   The memory of every node's layers is planned with `edgeist-plan-model`, and its arena is sized
+   from that plan (plus 15 % and 2 KiB, as `cluster_test.py` sizes it).
+2. **Builds**, one directory per board and job (`<data>/builds/<board>-node`, `-source`,
+   `-sink`), with the build and flash functions of `examples/train_compare/cluster_test.py`.
+   A firmware that does not fit its board fails here. *Build only* ends here.
+3. **Boards.** Nobody else may answer on the addresses of the nodes (`net_addresses.py`); no
+   other program may use the boards. The head is flashed first (a head of an earlier profile
+   that still ran would take the new workers into its cluster), then the workers, then the
+   sources. Then every board is asked with `info` until it runs its part of the profile (its
+   job, its node number, the model's fingerprint) and the head has its session with the workers.
+4. **Weights.** Unless *keep the weights the nodes hold* is ticked, the head takes the weights of
+   the flashed firmware on every node (`forget`) and saves them (`save`), so that a checkpoint
+   of an earlier training of the same model is not what the nodes start with.
+
+A run's folder, `<data>/deploys/<time>-<profile>/`, holds `state.json` (what the page shows),
+`deploy.log`, the profile as it ran and the log of every configure, build and flash.
+
+## Training, and keeping the weights
+
+A session (`link.py`, class `Session`) talks to the head only. *Teach* sends `label <k>` for the
+time of the step and `label off` at its end; while the label stands, the head trains every new
+window with class *k* through all nodes, and one kept window of every other class along with it.
+*Check* counts in how many windows the class is recognised. *Save* is `save`: on one board a
+checkpoint, in a cluster a two-phase commit on every node. After a reset or a power cycle every
+node loads its checkpoint, and the head finds the same generation on all of them when it starts
+its session. Retraining is the same session later: the weights are those of the last checkpoint.
+The kept windows are in the head's RAM; after a reset, *kept* shows 0 for every class, and a
+class that is to stay should be shown again briefly before another one is taught.
+
+**Where the weights cannot be kept.** A node keeps its checkpoints in a flash region of its
+board (two slots), and every node of a cluster holds the complete trainable image. The page
+compares the image with a slot of every node while the profile is configured
+(`profile_checks.checkpoint_capacity()`: half of the `CHECKPOINT` region of the board's linker
+script, or of the `edgeist` partition, minus 128 bytes) and says so:
+
+> Node 1 (h563) cannot keep the trained weights: a checkpoint slot of the board holds 65,408
+> bytes, the trainable image has 78,860.
+
+The profile still runs: such a node starts with the weights of its firmware and says
+`persistent=0`, the model is trained on the nodes as before, in their RAM, and `save` is refused
+with the reason. What was learned is then kept by the **Weights** menu:
+
+* *Collect from the nodes* asks every node for the blocks of the trainable image that its layers
+  train (`weights <offset> <bytes>`, at most 448 bytes per answer), checks them against the
+  CRC-32 the node reports (`info`: `crc=`) and puts the image together. It is stored as a model
+  whose model image is the profile's and whose weights are the collected ones; the table shows
+  every block (weights and bias of each layer: how many values, their range, how many bytes
+  changed since the flash).
+* *Flash the nodes…* builds every node with such weights as the weights of its firmware and
+  flashes it: the nodes start from them again.
+
+Collecting works on every profile; where the nodes keep their weights it is a copy on the PC.
+
+## Defining a model
+
+`models.py` writes the files with the exporter's graph builder (`nmcm_common`,
+[`doc/exporter.md`](../../../../doc/exporter.md)) and NumPy; PyTorch is not needed. The weights
+are random, drawn like PyTorch's defaults from a seed: the same definition gives the same files.
+
+| Kind | Layers | Input |
+| --- | --- | --- |
+| `mlp` | `Linear`, `ReLU`, …, `Linear`, `Softmax`; the widths of the hidden layers | statistics or samples |
+| `conv` | `Conv2d(1, filters, kernel × channels, stride)` over time across all channels, `ReLU`, the mean over time, `Linear`, `Softmax` | samples |
+| `gru`, `lstm` | one recurrent layer over the samples of the window, `Linear` on its last state, `Softmax` | samples; training needs a BPTT window |
+
+How fast each kind learns the three movements of the showcase, with the teaching of the firmware
+and movements made by a program (`tests/test_sensor_teaching.cpp` describes them; 50 sessions
+each, 15 s per class unless said, share of the windows of each movement that got its class):
+
+| Model | Training | still | tilted | shaken | Sessions with every class at 90 % or more |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `mlp` 16 hidden, statistics | SGD 0.2 | 100 % | 100 % | 100 % | **50 of 50** |
+| `conv` 8 filters, kernel 5, stride 2 | SGD 0.2, clip 1.0 | 100 % | 82 % | 74 % | 26 of 50 |
+| `conv`, the same | SGD 0.2, no clipping | 100 % | 87 % | 79 % | 20 of 50 |
+| `gru` 12 hidden | Adam 0.05, clip 1.0, BPTT 25 | 100 % | 100 % | 69 % | 25 of 50 |
+| `lstm` 16 hidden, 30 s per class | SGD 0.5, clip 1.0, BPTT 25 | 96 % | 100 % | 86 % | 35 of 50 |
+| `mlp` 16 hidden, samples (`examples/sensors`) | SGD 0.05 | 100 % | 100 % | 37 % | 0 of 50 |
+
+The models that read the samples themselves learn lying still and tilting, and shaking in about
+half of the sessions; the statistics of a window say it at once. The page proposes the training
+settings of the table when a model of a kind is created. These are movements made by a program,
+and the search over settings was short: two optimizers and five learning rates per kind.
+
+## Where every number comes from
+
+| On the page | Comes from |
+| --- | --- |
+| Sensors and channels of a board | the tables of `boards/<board>/board/sensors.c`, read from the file (`catalog.py`); the part behind a table is `catalog.PARTS` |
+| RAM of a node | the control dashboard's rule and budgets (`../control_dashboard/README.md`): arena from `edgeist-plan-model` plus 15 % and 2 KiB, the trainable image (complete on every node), the tables; plus what the sensor application holds besides (`profile_checks.APPLICATION_RAM`: 26 KiB for the windows, the model input and a reply; on the head the kept windows and 1.7 KiB per source that sends its samples) against `cluster_test.py`'s budget of the board |
+| Trained weights: keeps them or not | `profile_checks.checkpoint_capacity()`, above; once a node runs, the `capacity=` and `persistent=` of its `info` |
+| Layers, cuts, blocks of a model | `edgeist-plan-model describe` (`../control_dashboard/plan_model.cpp`), which reads the model with the runtime |
+| The simulated sessions | the table above; `SUGGESTED_TRAINING` in `models.py` |
+
+The budgets are those of the control dashboard, measured with the `train_compare` node firmware;
+what really decides is the link step of a build: a firmware that does not fit fails to build.
+
+## Checked on the boards (2026-11-25)
+
+The lab that day: NUCLEO-F767ZI, NUCLEO-H563ZI and FRDM-MCXN947 on the switch, CodeCell C6 and
+PSOC Edge E84 AI Kit in the WLAN of the bridge. The two display boards were not in the network,
+and nobody moved the sensor boards: what was run is what boards lying on the table can show.
+
+| Profile | Deploy | What ran |
+| --- | --- | --- |
+| `s1_c6.json` | 76 s (60 s the build) | one class taught for 5 s, recognised; `save`; weights collected (1,292 bytes, the CRC of the board) |
+| `s1_c6_psoc_split.json` | 57 s for both | a window through both boards over WLAN in 9.6 ms (median); a class taught for 7 s, loss 0.15, recognised with 86 %; generation 9 committed on both; collected 1,088 bytes from the C6 and 204 from the kit |
+| `s1_raw_three_nodes.json` | 70 s for five boards | both sources alive at the head: of 13,498 samples of the C6 42 lost (most while the head started), of 11,482 of the kit none; a window of each source through the three nodes in 0.64 ms; a guided session from the page (three classes, 62 to 64 windows each, checked, saved as generation 3 on the three nodes); `label 0 c6` taught the windows of one source only; collected 832, 0 and 204 bytes |
+| the same boards with *fused* sources (one window of 12 channels, a model of 24 inputs defined on the page) | 5 boards | one stream; a window through the three nodes in 0.56 ms; a class taught for 8 s (loss 1.20 to 0.83), recognised in 5 of 5 windows, saved |
+| a saved profile of these five boards, the head and then a worker reset through their probes | | the session back 4.4 s and 3.7 s after the reset; the weights (the CRCs of every node) and the checkpoint generation as before; both sources classified as the class taught last |
+| an MLP of 78,860 bytes on NUCLEO-F767ZI and NUCLEO-H563ZI, the C6 as source | 3 boards | the page said that the H563 cannot keep the weights (slot 65,408 bytes); the H563 ran with `persistent=0` (its firmware: 65,456); taught for 6 s; `save` refused with the reason; collected 77,312 and 1,548 bytes; the nodes flashed with them; collected again: the same CRCs |
+| the same, the H563 reset through its probe | | the head lost the session, had it back 3 s after the reset, every node on the weights of its firmware, and classified again |
+| a `conv` and a `gru` model of the form on the CodeCell C6 | | a window in 4.3 ms and in 27 to 31 ms (no FPU); a class taught for 10 s: loss 1.28 to 0.84 and 1.26 to 0.04; recognised in 5 of 5 windows; saved |
+
+Found on the way: the PSOC kit as a source sent nothing, because lwIP had no UDP control block
+left for the datagrams while DHCP held one (`MEMP_NUM_UDP_PCB` was 5, now 7); a cluster with a
+node that keeps no checkpoints could not recover after a reset of that node, because going back
+to the last checkpoint is refused there (the head now gives every node the weights of its
+firmware in that case); and a profile flashed over another one with the same boards did not
+come up: the new workers had joined the head of the earlier profile, which was flashed last and
+restarted without a word on its streams. The head is flashed first now, it sends its workers a
+frame at least once a second, and a worker that hears nothing from its head for 8 s brings its
+streams up again.
+
+**Not checked**: the look of the displays (MCBSTM32F200, Heltec WiFi Kit 8) with these profiles;
+a session with movements done by a hand; other boards as nodes or sources (the Raspberry Pi, the
+NUCLEO-N657X0-Q from RAM, the ESP32 boards, the Sipeed M0S Dock build, are not flashed from this
+page yet); the head reading its own sensors and taking a source besides (`local,psoc:6`: built
+and checked by the tests, not run).
+
+## Tests
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s boards/common/tools/demo_dashboard/tests -v
+```
+
+59 tests, none of which touches a board or builds a firmware:
+
+* `test_profiles.py`: the sensor catalogue against the board sources; the profile format (the
+  shipped profiles, the normal form, what is refused), what a profile means, the files.
+* `test_models.py`: the definitions; every kind becomes a model the runtime reads; the store.
+* `test_checks.py`: where a board keeps its checkpoints; the shipped profiles fit their boards;
+  what is built for each board; every finding; a node that cannot keep the weights.
+* `test_link.py`: the answers of the boards; commands among the lines of a stream; weights
+  collected from three nodes, with a node of another profile, a node that is taught meanwhile
+  and a node that is gone; the steps of a session against a stand-in board
+  (`tests/helpers.py`, `FakeNode`: a UDP port of the loopback interface that answers as the
+  sensor application does).
+* `test_api.py`: the server through its HTTP API: a shipped profile opened, rebuilt and saved
+  under a new name; models defined, loaded and downloaded; a session and the collecting of the
+  weights against the stand-in board; what is refused; the parts of `deploy.py` that touch no
+  board.
+
+The tests need the host build and NumPy and are skipped where one is missing. The firmware side
+is tested with the runtime on the PC (`tests/test_sensor_streams.cpp`,
+`tests/test_sensor_teaching.cpp`, `tests/test_distributed.cpp`) and on the boards (above).
+
+## Files of the dashboard
+
+```text
+build/demo_dashboard/               (--data)
+  profiles/<name>.json              a saved profile
+  models/<id>/model.hex             a model, its trainable image (model_trainable.hex) and
+  models/<id>/meta.json             where it came from: defined, uploaded, repository, collected
+  builds/<board>-<job>/             the firmware builds, one per board and job
+  builds/labels/<crc>.txt           the names of the classes as a firmware embeds them
+  deploys/<time>-<profile>/         a run of deploy.py
+  trash/                            deleted profiles
+```
+
+| File | |
+| --- | --- |
+| `demo_dashboard.py` | the server: the API below, the page in `static/` |
+| `profiles.py` | the profile format and the files |
+| `catalog.py` | the sensors of the boards, read from their sources |
+| `models.py` | defining a model, the model store |
+| `profile_checks.py` | the checks, the checkpoint slot of a board, the settings of every build |
+| `deploy.py` | builds and flashes a profile |
+| `link.py` | the command port of a board, collecting the weights, a session |
+
+## API
+
+| Request | |
+| --- | --- |
+| `GET /api/state` | the boards (availability, sensors, checkpoint slot), this PC, the status lines, a running deploy |
+| `POST /api/check` | `{"profile"}`: findings, the numbers of the nodes, `persistent`, the builds |
+| `POST /api/divide` | `{"profile"}`: its layers divided evenly over its nodes |
+| `GET /api/profiles`, `GET`/`DELETE /api/profiles/<file>`, `POST /api/profiles` | shipped (`?example=1`) and saved profiles (`POST`: `{"profile", "file", "overwrite"}`) |
+| `GET /api/models`, `GET /api/models/<id>`, `GET /api/models/<id>/model.hex` | the store; one model with its description and the weights that belong to it; its files |
+| `POST /api/models/define` | `{"definition", "profile"}`: a model for the sources, the input and the classes of the profile, with proposed training settings |
+| `POST /api/models`, `POST /api/models/import`, `GET /api/repo-models` | a model by its two files (base64), or by a path of the repository |
+| `POST /api/deploys` | `{"file", "build_only", "sinks", "keep_weights", "only", "model"}`; flashing also needs `"confirm": true` |
+| `GET /api/deploys`, `GET /api/deploys/<id>`, `POST /api/deploys/<id>/stop` | the runs; one with its state and the end of its log |
+| `POST /api/live/open`, `GET /api/live`, `POST /api/live/close` | a session with the head of a profile; what it recognises, its steps, the other nodes |
+| `POST /api/live/steps` | `{"steps": [{"kind": "teach"\|"check"\|"save"\|"forget", "class", "seconds", "stream"}]}`, `{"guided": true}` or `{"stop": true}` |
+| `POST /api/weights/collect` | `{"profile"}`: reads the weights from the nodes and stores them as a model |
+
+## Limits of this version
+
+* A profile is a firmware build per board: a change of job, partners, division or model means
+  building and flashing (about a minute for five boards once they were built). Changing it at
+  run time would need a firmware that takes its model and its job over the network.
+* Every node holds the complete model and the complete trainable image (complete images), so
+  the smallest node limits the model, in flash, in RAM and in its checkpoint slot. Partition
+  images, with which `train_compare` runs models larger than a board, are not used here.
+* One application: sensors. The camera application and the default application are not profiles.
+* One session at a time, and one program per head: the head answers a stream (`watch`) to the
+  sender of its last command, so `examples/gestures/run.py` or `sensor_teach.py` beside an open
+  session take its stream away.
+* A source sends 25 datagrams per second without acknowledgement; a lost one is a sample the head
+  repeats. Sources and head each run on their own clock; the head takes one sample of each
+  source per tick, repeats the newest when none waits and leaves one out when more than three
+  wait.
+* Sinks are not addressed: every display shows every status line of its network. Two
+  demonstrations in one network share the displays.
+* The kept windows are not part of a checkpoint.
+* The sensor application trains with the cross entropy of probabilities: a model must end in
+  `Softmax`.

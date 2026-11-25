@@ -66,6 +66,8 @@ jobs:
         run: python3 -m unittest discover -s boards/common/tools/control_dashboard/tests
       - name: Gesture showcase tests
         run: python3 -m unittest discover -s examples/gestures/tests
+      - name: Demo dashboard tests
+        run: python3 -m unittest discover -s boards/common/tools/demo_dashboard/tests
 
   # Cross builds of the firmware of the Arm boards. They also prove that the Edgeist libraries
   # build for a microcontroller without exceptions and RTTI.

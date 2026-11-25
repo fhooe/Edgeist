@@ -1,0 +1,303 @@
+"""The dashboard through its HTTP API, as the page uses it: profiles, models, checks, a session, the weights.
+
+The server runs in this process on a port of the loopback interface with a folder of its own; a
+stand-in board (helpers.FakeNode) is the head of a session. No firmware is built and no board is
+touched: what a deploy does on the boards is not a unit test.
+"""
+
+import argparse
+import base64
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+import helpers
+import demo_dashboard
+import deploy
+import link
+import profiles
+from helpers import FakeNode
+
+C6_MAC = "cc:ba:97:00:00:c6"  # the "mac" of the CodeCell C6 in the lab file
+
+
+@unittest.skipUnless(helpers.have_exporter(), "NumPy and nmcm/common are needed to write a model")
+class Api(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if helpers.planner() is None:
+            raise unittest.SkipTest("the host build (build/host-release) is needed")
+        cls.directory = tempfile.TemporaryDirectory()
+        arguments = argparse.Namespace(data=cls.directory.name, lab=[helpers.LAB], host_build=helpers.HOST_BUILD)
+        cls.dashboard = demo_dashboard.Dashboard(arguments)
+        handler = type("Handler", (demo_dashboard.Handler,), {"dashboard": cls.dashboard})
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        threading.Thread(target=cls.dashboard.poll_nodes, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.dashboard.close_session()
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.directory.cleanup()
+
+    def call(self, path, body=None, method=None, raw=False):
+        request = urllib.request.Request(self.base + path, data=json.dumps(body).encode("utf-8") if body is not None else None, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                data = response.read()
+                return data if raw else json.loads(data)
+        except urllib.error.HTTPError as error:
+            return {"http": error.code, **json.loads(error.read() or b"{}")}
+
+    def example(self, file="s1_c6.json"):
+        return self.call(f"/api/profiles/{file}?example=1")["profile"]
+
+    def test_the_boards_with_what_a_profile_needs_of_them(self):
+        state = self.call("/api/state")
+        boards = {board["name"]: board for board in state["boards"]}
+        self.assertEqual([sensor["part"] for sensor in boards["c6"]["sensors"]], ["BNO085", "VCNL4040"])
+        self.assertEqual(boards["h563"]["sensors"], [])
+        self.assertEqual(boards["h563"]["checkpoint"]["bytes"], 64 * 1024 - 128)
+        self.assertEqual(boards["f767"]["address"], "10.42.1.241")
+        self.assertTrue(boards["mcb"]["monitor"])
+        self.assertEqual(state["defaults"]["format"], profiles.FORMAT)
+        self.assertEqual(state["limits"]["sources"], 4)
+        self.assertIn("conv/samples", state["suggested_training"])
+        self.assertIsNone(state["deploy"])
+
+    def test_a_shipped_profile_is_opened_changed_and_saved_under_a_new_name(self):
+        listing = self.call("/api/profiles")
+        self.assertGreaterEqual(len(listing["examples"]), 3)
+        profile = self.example("s1_c6_psoc_split.json")
+        self.assertRegex(profile["model"]["id"], profiles.MODEL_ID)  # its model came into the store
+        check = self.call("/api/check", {"profile": profile})
+        self.assertEqual(check["errors"], 0)
+        self.assertEqual([(build["board"], build["job"]) for build in check["builds"]], [("c6", "head"), ("psoc", "worker"), ("mcb", "sink"), ("heltec", "sink")])
+
+        # The rebuild of the request: the PSOC kit leaves the nodes and becomes a source, three other boards compute.
+        profile["name"] = "My rebuild"
+        profile["nodes"] = [{"board": name, "kind": "", "first": 0, "last": 0} for name in ("f767", "h563", "mcxn")]
+        profile["sources"] = [{"board": name, "kind": "", "channels": ["accel_x", "accel_y", "accel_z", "gyro_x", "gyro_y", "gyro_z"]} for name in ("c6", "psoc")]
+        profile["fusion"] = "separate"
+        check = self.call("/api/check", {"profile": profile})
+        self.assertIn("model_inputs", [finding["kind"] for finding in check["findings"]])  # the old model took 16 inputs
+        made = self.call("/api/models/define", {"definition": {"kind": "mlp", "hidden": [16]}, "profile": profile})
+        self.assertEqual(made["model"]["description"]["inputs"], 12)
+        profile["model"] = {"id": made["model"]["id"]}
+        profile = self.call("/api/divide", {"profile": profile})["profile"]
+        self.assertEqual([(node["first"], node["last"]) for node in profile["nodes"]], [(0, 1), (1, 3), (3, 4)])
+        check = self.call("/api/check", {"profile": profile})
+        self.assertEqual((check["errors"], check["persistent"]), (0, True))
+        self.assertEqual([(build["board"], build["job"]) for build in check["builds"]][:5],
+                         [("f767", "head"), ("h563", "worker"), ("mcxn", "worker"), ("c6", "source"), ("psoc", "source")])
+
+        saved = self.call("/api/profiles", {"profile": profile})
+        self.assertEqual(saved["file"], "My_rebuild.json")
+        self.assertEqual(self.call("/api/profiles/My_rebuild.json")["profile"]["nodes"][2]["board"], "mcxn")
+        self.assertIn("My_rebuild.json", [entry["file"] for entry in self.call("/api/profiles")["saved"]])
+        self.assertEqual(self.call("/api/profiles", {"profile": profile, "file": "My_rebuild.json", "overwrite": False})["http"], 400)
+        self.assertIn("trash", self.call("/api/profiles/My_rebuild.json", method="DELETE")["moved_to"])
+        self.assertEqual(self.call("/api/profiles/My_rebuild.json")["http"], 400)
+
+    def test_models_defined_loaded_and_downloaded(self):
+        profile = self.example()
+        conv = self.call("/api/models/define", {"definition": {"kind": "conv"}, "profile": profile})
+        self.assertEqual(conv["http"], 400)  # a convolution reads the samples
+        profile["input"]["kind"] = "samples"
+        conv = self.call("/api/models/define", {"definition": {"kind": "conv", "filters": 4}, "profile": profile})
+        self.assertEqual((conv["model"]["description"]["inputs"], conv["suggested_training"]["clip_norm"]), (200, 1.0))
+        identifier = conv["model"]["id"]
+        self.assertIn(identifier, [model["id"] for model in self.call("/api/models")])
+        meta = self.call(f"/api/models/{identifier}")
+        self.assertEqual(meta["definition"]["filters"], 4)
+        self.assertEqual([entry["id"] for entry in meta["related"]], [identifier])
+        model = self.call(f"/api/models/{identifier}/model.hex", raw=True)
+        trainable = self.call(f"/api/models/{identifier}/model_trainable.hex", raw=True)
+        self.assertEqual(len(trainable), meta["description"]["trainable_bytes"])
+        self.assertEqual(self.call(f"/api/models/{identifier}/other.bin")["http"], 400)
+
+        # The same two files given to the page: the same model. Other weights: a model beside it.
+        uploaded = self.call("/api/models", {"name": "again", "model": base64.b64encode(model).decode(), "trainable": base64.b64encode(trainable).decode()})
+        self.assertEqual(uploaded["id"], identifier)
+        other = self.call("/api/models", {"name": "other weights", "model": base64.b64encode(model).decode(),
+                                          "trainable": base64.b64encode(bytes(byte ^ 1 for byte in trainable)).decode()})
+        self.assertEqual(other["origin"], {"kind": "uploaded"})
+        self.assertEqual(len(self.call(f"/api/models/{identifier}")["related"]), 2)
+        self.assertEqual(self.call("/api/models", {"name": "junk", "model": "!!", "trainable": "!!"})["http"], 400)
+        self.assertEqual(self.call("/api/models", {"name": "junk", "model": base64.b64encode(b"junk").decode(), "trainable": base64.b64encode(b"junk").decode()})["http"], 400)
+
+        paths = [entry["path"] for entry in self.call("/api/repo-models")]
+        self.assertIn("examples/gestures/codecell_c6", paths)
+        self.assertEqual(self.call("/api/models/import", {"path": "examples/gestures/motion6"})["description"]["inputs"], 12)
+        self.assertEqual(self.call("/api/models/import", {"path": "../.."})["http"], 400)
+
+    def test_what_is_refused(self):
+        self.assertEqual(self.call("/api/check", {"profile": {"format": "something"}})["http"], 400)
+        self.assertEqual(self.call("/api/nothing")["http"], 404)
+        self.assertEqual(self.call("/api/profiles/..%2Fx.json")["http"], 400)
+        profile = self.example()
+        saved = self.call("/api/profiles", {"profile": profile, "file": "to_deploy.json"})
+        self.assertIn("confirmation", self.call("/api/deploys", {"file": saved["file"]})["error"])  # flashing needs "confirm": true
+        self.assertEqual(self.call("/api/deploys", {"file": "never_saved.json", "build_only": True})["http"], 400)
+        profile["classes"].append("Drehen")  # the model has three outputs
+        self.call("/api/profiles", {"profile": profile, "file": "broken.json"})
+        self.assertIn("errors", self.call("/api/deploys", {"file": "broken.json", "build_only": True})["error"])
+        self.assertEqual(self.call("/api/deploys"), [])
+        self.assertEqual(self.call("/api/live/steps", {"guided": True})["http"], 400)  # no session
+        self.assertFalse(self.call("/api/live")["open"])
+
+    def test_the_page_and_its_stylesheets(self):
+        self.assertIn(b"<title>Edgeist Demos</title>", self.call("/", raw=True))
+        self.assertIn(b"renderLive", self.call("/app.js", raw=True))
+        self.assertIn(b"--panel", self.call("/control.css", raw=True))  # the control dashboard's, served from its folder
+        for path in ("/../demo_dashboard.py", "/%2e%2e/profiles.py", "/missing.js"):
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(self.base + path, timeout=10)
+
+    def test_a_session_with_the_head_and_its_weights(self):
+        profile = self.example()
+        meta = self.call(f"/api/models/{profile['model']['id']}")
+        factory = self.call(f"/api/models/{meta['id']}/model_trainable.hex", raw=True)
+        node = FakeNode(model=meta["id"].split("-")[0], factory=factory, blocks=[(block["offset"], block["bytes"]) for block in meta["description"]["blocks"]])
+        port = link.COMMAND_PORT
+        link.COMMAND_PORT = node.port
+        try:
+            self.assertIn("not in the network", self.call("/api/live/open", {"profile": profile})["error"])
+            # The board announces itself (as the dashboard hears it on UDP 7007).
+            with self.dashboard.lab.lock:
+                self.dashboard.lab.announced[C6_MAC] = {"board": "CODECELL-C6", "ip": "127.0.0.1", "mac": C6_MAC, "via": "dhcp", "link": "wlan",
+                                                        "first_seen": time.time(), "last_seen": time.time() + 3600, "count": 3}
+            self.assertEqual(self.call("/api/live/open", {"profile": profile}), {"address": "127.0.0.1"})
+            end = time.monotonic() + 8
+            live = self.call("/api/live")
+            while time.monotonic() < end and not (live["session"]["info"] and live["session"]["streams"]):
+                time.sleep(0.05)
+                live = self.call("/api/live")
+            self.assertEqual((live["profile"], live["classes"], live["matches"]["problems"]), (profile["name"], profile["classes"], []))
+            self.assertEqual(live["session"]["info"]["role"], "alone")
+
+            # One class taught and checked with the times the page has now, then saved.
+            queued = self.call("/api/live/steps", {"steps": [{"kind": "teach", "class": 1}, {"kind": "check", "class": 1}, {"kind": "save"}],
+                                                   "session": {"teach_seconds": 1, "check_seconds": 1, "countdown_seconds": 0}})
+            self.assertEqual(queued, {"queued": 3})
+            end = time.monotonic() + 15
+            while time.monotonic() < end and self.call("/api/live")["session"]["busy"]:
+                time.sleep(0.05)
+            results = self.call("/api/live")["session"]["results"]
+            self.assertEqual([result["kind"] for result in results], ["teach", "check", "save"])
+            self.assertGreater(results[0]["windows"], 5)
+            self.assertEqual(results[1]["right"], results[1]["windows"])
+            self.assertEqual(results[2]["answer"], "ok saved generation 1")
+            self.assertEqual(self.call("/api/live/steps", {"steps": [{"kind": "teach", "class": 9}]})["http"], 400)
+            self.assertEqual(self.call("/api/live/steps", {"steps": [{"kind": "dance"}]})["http"], 400)
+
+            # What it learned, read from the board and kept as a model beside the one that was flashed.
+            collected = self.call("/api/weights/collect", {"profile": profile})
+            self.assertFalse(collected["same_as_flashed"])
+            self.assertEqual(collected["model"]["parent"], meta["id"])
+            self.assertEqual(collected["model"]["origin"]["kind"], "collected")
+            self.assertEqual(collected["model"]["id"].split("-")[0], meta["id"].split("-")[0])
+            self.assertEqual([(block["layer"], block["part"], block["count"]) for block in collected["blocks"]],
+                             [(0, "weights", 256), (0, "bias", 16), (2, "weights", 48), (2, "bias", 3)])
+            self.assertGreater(collected["blocks"][0]["changed"], 0)
+            self.assertEqual(collected["nodes"][0]["generation"], 1)
+            self.assertTrue(collected["persistent"])
+            trained = self.call(f"/api/models/{collected['model']['id']}/model_trainable.hex", raw=True)
+            self.assertEqual(trained, bytes(node.weights))
+            self.assertEqual(len(self.call(f"/api/models/{meta['id']}")["related"]), 2)
+            # A deploy with these weights is a deploy of the same model image; other models are refused.
+            self.call("/api/profiles", {"profile": profile, "file": "session.json"})
+            other = self.call("/api/models/import", {"path": "examples/gestures/motion6"})
+            self.assertIn("another model", self.call("/api/deploys", {"file": "session.json", "build_only": True, "model": other["id"]})["error"])
+
+            # Another profile on the same board: the page says that the board runs something else.
+            wrong = json.loads(json.dumps(profile))
+            wrong["classes"] = ["a", "b"]
+            self.call("/api/live/open", {"profile": wrong})
+            end = time.monotonic() + 8
+            live = self.call("/api/live")
+            while time.monotonic() < end and not live["session"]["info"]:
+                time.sleep(0.05)
+                live = self.call("/api/live")
+            self.assertIn("the board knows 3 classes, the profile 2", live["matches"]["problems"])
+            self.assertEqual(self.call("/api/live/close", {}), {"closed": True})
+            self.assertFalse(self.call("/api/live")["open"])
+        finally:
+            link.COMMAND_PORT = port
+            self.dashboard.close_session()
+            node.close()
+            with self.dashboard.lab.lock:
+                self.dashboard.lab.announced.pop(C6_MAC, None)
+
+
+class Deploy(unittest.TestCase):
+    """The parts of deploy.py that touch no board."""
+
+    def test_what_a_board_must_say_once_it_runs_its_build(self):
+        head = {"job": "head", "node": 0, "settings": {}}
+        self.assertEqual(deploy.expected_info(head, "1afd1a12-538d5d95"), {"role": "head", "node": 0, "model": "1afd1a12"})
+        source = {"job": "source", "node": None, "settings": {"EDGEIST_BOARD_SENSOR_NAME": "psoc"}}
+        self.assertEqual(deploy.expected_info(source, "1afd1a12-538d5d95"), {"role": "source", "name": "psoc"})
+        self.assertTrue(deploy.matches({"role": "head", "node": 0, "model": "1afd1a12", "generation": 4}, deploy.expected_info(head, "1afd1a12-538d5d95")))
+        self.assertFalse(deploy.matches({"role": "head", "node": 0, "model": "e11100cf"}, deploy.expected_info(head, "1afd1a12-538d5d95")))  # the old firmware
+        self.assertFalse(deploy.matches({"role": "alone", "node": 0, "model": "1afd1a12"}, deploy.expected_info(head, "1afd1a12-538d5d95")))
+
+    def test_where_a_board_with_a_lease_is(self):
+        c6 = {"name": "c6", "board": "codecell-c6", "mac": C6_MAC}
+        seen = [{"board": "CODECELL-C6", "ip": "10.42.1.9", "mac": C6_MAC}, {"board": "CODECELL-C6", "ip": "10.42.1.77", "mac": "cc:ba:97:00:00:01"},
+                {"board": "KIT_PSE84_AI", "ip": "10.42.1.54", "mac": "b0:65:3a:00:00:84"}]
+        self.assertEqual(deploy.announced_address(c6, seen), "10.42.1.9")
+        self.assertIsNone(deploy.announced_address(c6, seen[1:]))  # another board of its kind is not it
+        self.assertEqual(deploy.announced_address({"name": "psoc", "board": "psoc-edge-e84-ai"}, seen), "10.42.1.54")  # the only one of its kind
+        self.assertIsNone(deploy.announced_address({"name": "c6", "board": "codecell-c6"}, seen))  # two of a kind and no MAC to tell them apart
+
+    def test_the_names_of_the_classes_as_a_file(self):
+        with tempfile.TemporaryDirectory() as data:
+            path = deploy.labels_file(data, ["Ruhe", "Kippen", "Schütteln"])
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "Ruhe\nKippen\nSchütteln\n")
+            self.assertEqual(deploy.labels_file(data, ["Ruhe", "Kippen", "Schütteln"]), path)  # the same names: the same file
+            self.assertNotEqual(deploy.labels_file(data, ["Ruhe", "Kippen"]), path)
+
+    def test_a_run_whose_process_is_gone(self):
+        with tempfile.TemporaryDirectory() as data:
+            deploys = demo_dashboard.Deploys(data, helpers.HOST_BUILD)
+            self.assertEqual((deploys.list(), deploys.active()), ([], None))
+            run = os.path.join(deploys.directory, "20261125-120000-test")
+            os.makedirs(run)
+            with open(os.path.join(run, "state.json"), "w", encoding="utf-8") as handle:
+                json.dump({"profile": "test", "phase": "flashing", "pid": 2 ** 22 - 5, "boards": []}, handle)
+            self.assertEqual(deploys.state("20261125-120000-test")["phase"], "lost")
+            self.assertIsNone(deploys.active())
+            with open(os.path.join(run, "state.json"), "w", encoding="utf-8") as handle:
+                json.dump({"profile": "test", "phase": "done", "pid": 1, "boards": []}, handle)
+            self.assertEqual([(entry["id"], entry["phase"]) for entry in deploys.list()], [("20261125-120000-test", "done")])
+            for bad in ("../x", ".hidden", "nothing"):
+                with self.assertRaises(profiles.ProfileError):
+                    deploys.state(bad)
+
+    @unittest.skipUnless(helpers.have_exporter(), "NumPy and nmcm/common are needed")
+    def test_a_profile_is_made_ready_as_the_page_checks_it(self):
+        if helpers.planner() is None:
+            self.skipTest("the host build (build/host-release) is needed")
+        with tempfile.TemporaryDirectory() as data, open(os.path.join(helpers.EXAMPLES, "s1_raw_three_nodes.json"), encoding="utf-8") as handle:
+            profile = profiles.validate(json.load(handle))
+            ready = deploy.prepare(profile, data, helpers.LAB, helpers.HOST_BUILD)
+            self.assertEqual(ready["check"]["errors"], 0)
+            self.assertTrue(ready["check"]["persistent"])
+            self.assertEqual(len(ready["plan"]["nodes"]), 3)
+            self.assertTrue(all(os.path.exists(path) for path in ready["files"]))
+            self.assertEqual(ready["meta"]["origin"]["path"], "examples/gestures/motion6")
+
+
+if __name__ == "__main__":
+    unittest.main()

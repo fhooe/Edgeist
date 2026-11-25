@@ -1,0 +1,71 @@
+{
+  "format": "edgeist-demo-profile",
+  "version": 1,
+  "name": "S1: gestures on the CodeCell C6",
+  "notes": "Showcase S1 as examples/gestures/prepare.py builds it: the CodeCell C6 reads its sensors, runs the whole model and learns three movements; the displays show the class.",
+  "application": "sensors",
+  "lab": "examples/train_compare/lab_mixed.json",
+  "sources": [
+    {
+      "board": "c6",
+      "kind": "codecell-c6",
+      "channels": [
+        "accel_x",
+        "accel_y",
+        "accel_z",
+        "gyro_x",
+        "gyro_y",
+        "gyro_z",
+        "light",
+        "proximity"
+      ]
+    }
+  ],
+  "fusion": "fused",
+  "input": {
+    "kind": "statistics",
+    "window": 25,
+    "rate_hz": 25
+  },
+  "classes": [
+    "Ruhe",
+    "Kippen",
+    "Schütteln"
+  ],
+  "model": {
+    "path": "examples/gestures/codecell_c6"
+  },
+  "nodes": [
+    {
+      "board": "c6",
+      "kind": "codecell-c6",
+      "first": 0,
+      "last": 4
+    }
+  ],
+  "training": {
+    "mode": "full",
+    "frozen_prefix": 0,
+    "optimizer": "sgd",
+    "learning_rate": 0.2,
+    "batch": 5,
+    "bptt_window": 0,
+    "clip_norm": 0.0,
+    "rehearsal": true
+  },
+  "sinks": [
+    {
+      "board": "mcb",
+      "kind": "mcbstm32f200"
+    },
+    {
+      "board": "heltec",
+      "kind": "heltec-wifi-kit-8"
+    }
+  ],
+  "session": {
+    "teach_seconds": 15,
+    "check_seconds": 8,
+    "countdown_seconds": 3
+  }
+}
