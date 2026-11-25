@@ -226,6 +226,19 @@ add_test(NAME edgeist_golden_end_to_end_check COMMAND ${Python3_EXECUTABLE} -B $
 edgeist_add_test(edgeist_board_budget_tests test_board_budget.cpp)
 target_compile_definitions(edgeist_board_budget_tests PRIVATE EDGEIST_SOURCE_DIR="${EDGEIST_TEST_SOURCE_DIR}")
 
+# The sensor application's model input and teaching (boards/common/app/sensor_window.hpp): three
+# movements taught one after the other, with the models of examples/gestures and examples/sensors,
+# on samples the test makes itself.
+edgeist_add_test(edgeist_sensor_teaching_tests test_sensor_teaching.cpp)
+target_include_directories(edgeist_sensor_teaching_tests PRIVATE ${PROJECT_SOURCE_DIR}/boards/common/app)
+target_compile_definitions(edgeist_sensor_teaching_tests PRIVATE EDGEIST_SOURCE_DIR="${EDGEIST_TEST_SOURCE_DIR}")
+# The session of the gesture showcase (examples/gestures/run.py) against a stand-in board on the
+# loopback interface. On the PC only: a cross build runs test programs on its board, not scripts.
+if(NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME edgeist_gestures_python_tests
+        COMMAND ${Python3_EXECUTABLE} -B -m unittest discover -s ${PROJECT_SOURCE_DIR}/examples/gestures/tests -p "test_*.py")
+endif()
+
 # Legacy parity (doc/testing.md): layout-2 models, written by tools/make_legacy_models.py, are
 # executed by the probe; tests/legacy_parity_digests.txt holds what the runtime of commit
 # c31c625 computed for them, and tests/legacy_parity_changes.txt the results that differ on
