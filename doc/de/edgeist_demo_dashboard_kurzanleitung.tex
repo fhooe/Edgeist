@@ -216,8 +216,9 @@ oder Fehler (rot); die Sätze dazu stehen unter \ui{Checks}. Im Abschnitt \ui{De
 \begin{itemize}
   \item \ui{Build only} baut die Firmware jedes Boards und fasst kein Board an: gut, um zu sehen, ob
         alles auf die Boards passt.
-  \item \ui{Build and flash\ldots} baut, fragt nach (welche Boards geflasht werden), flasht und wartet,
-        bis jedes Board seinen Teil ausführt. Im Labor: \textbf{45 bis 62\,s für drei Boards}.
+  \item \ui{Build and flash\ldots} baut, fragt in einem Dialog der Seite nach (welche Boards geflasht
+        werden und was mit den Gewichten der Knoten geschieht), flasht und wartet, bis jedes Board
+        seinen Teil ausführt. Im Labor: \textbf{45 bis 62\,s für drei Boards}, 37\,s für zwei.
   \item \ui{Stop} bricht einen laufenden Deploy ab und ist nur währenddessen aktiv.
   \item Das Profil wird dabei von selbst gespeichert (ein neues unter seinem Namen, ein geändertes
         in seine Datei). Die Zeile unter den Knöpfen sagt, wer eine Firmware bekommt.
@@ -253,6 +254,51 @@ Im Labor (Boards lagen still): drei Klassen in je 10\,s mit 20 bis 21 Fenstern a
 Verlust der ersten Klasse fiel von 1{,}20 auf 0{,}43, gespeichert als neue Checkpoint-Generation auf
 beiden Knoten; ein Fenster lief in 0{,}3\,ms durch beide Knoten. \emph{Mit einer Hand bewegt wurde das
 Board dabei nicht; wie gut drei Bewegungen getrennt werden, zeigt erst eine solche Sitzung.}
+
+\subsection*{Was schon aufgezeichnet ist}\label{sec:aufgezeichnet}
+Unter den Knöpfen der Klassen steht \ui{Recorded so far}: was den Knoten bisher beigebracht wurde.
+Eine \textbf{Messung} ist eine Klasse, die für ihre Zeit gezeigt wurde: ein \ui{Teach}, oder eine
+Klasse der geführten Sitzung. Der Kopfknoten zählt jede Messung selbst: ihre Dauer nach seiner Uhr,
+die \textbf{Samples} seiner Sensoren in dieser Zeit (25 je Sekunde), die \textbf{Fenster}, mit denen
+das Modell trainiert wurde, und je Kanal Mittelwert, Standardabweichung, kleinsten und größten Wert.
+Die Seite holt diese Zahlen nach jeder Klasse ab und führt darüber Buch. Messwerte selbst kommen
+dabei nicht auf den PC.
+
+\bild[0.80\linewidth]{09_aufgezeichnet.png}{Fünf Messungen mit dem CodeCell~C6 als Kopfknoten und dem PSOC-Kit als Worker (25.11.2026): die Kacheln, der Anteil jeder Klasse, die Dauer jeder Messung. Blass: noch nicht gespeichert.}
+
+\begin{itemize}
+  \item \textbf{Kacheln:} Zahl der Messungen, der Samples und der Fenster, die Zeit aller Messungen,
+        die längste und die kürzeste Messung (mit Nummer und Klasse), die mittlere Dauer.
+  \item \ui{Every class}: je Klasse ein Balken für ihren Anteil an den Samples. So fällt auf, wenn
+        eine Klasse viel kürzer gezeigt wurde als die anderen.
+  \item \ui{Every measurement}: je Messung ein Balken in der Reihenfolge der Aufnahme, so hoch wie
+        sie lang war; die gestrichelte Linie ist der Mittelwert. Blasse Balken sind noch nicht
+        gespeichert. \ui{As a list} zeigt dieselben Messungen als Tabelle.
+  \item \ui{The channels}: jeder Kanal auf einer eigenen Achse (die Einheiten sind verschieden),
+        darauf je Klasse die Spannweite (dünn), Mittelwert $\pm$ Abweichung (dick) und der Mittelwert
+        (Punkt). Liegen zwei Klassen auf einem Kanal auseinander, kann das Modell sie an ihm
+        unterscheiden. \ui{As numbers} zeigt die Werte als Tabelle.
+\end{itemize}
+
+\bild[0.80\linewidth]{10_kanaele.png}{Die Kanäle derselben fünf Messungen. Zum Test lag das Board bei allen drei Klassen still, deshalb liegen die Klassen auf jedem Kanal übereinander; nur das Licht änderte sich während der letzten Messung.}
+
+Das Buch folgt den Gewichten auf den Knoten: \ui{Save} markiert die Messungen als gespeichert.
+Startet der Kopfknoten neu, bevor gespeichert wurde, nimmt die Seite die ungespeicherten Messungen
+wieder heraus, denn was er aus ihnen gelernt hatte, ist mit seinem RAM verloren. \ui{Forget\ldots}
+und ein Deploy ohne \ui{keep the weights the nodes hold} leeren das Buch, \ui{Empty the
+book\ldots} tut es von Hand. Die Ansicht steht auch da, wenn keine Sitzung verbunden ist.
+
+Im Labor zählte der Kopfknoten für Messungen von 6, 4, 8, 5 und 15\,s Dauer 151, 101, 200, 125 und
+375 Samples und 12, 9, 17, 10 und 31 Fenster. Nach einem Flashen ohne \ui{Save} standen die fünf
+Messungen nicht mehr im Buch, mit dem Grund dazu. \emph{Eine Sitzung mit Handbewegungen in dieser
+Ansicht steht noch aus.}
+
+\begin{hinweis}[Ältere Firmware auf dem Kopfknoten]
+Steht dort \enquote{The firmware of the head does not count its measurements}, läuft auf dem
+Kopfknoten noch eine Firmware von vor dieser Ansicht: einmal \ui{Build and flash\ldots}. Wer die
+gelernten Gewichte behalten will, drückt vorher \ui{Save} und hakt beim Flashen \ui{keep the
+weights the nodes hold} an.
+\end{hinweis}
 
 \subsection*{Schritt 9: Gewichte einsammeln und zurückbringen}
 \ui{Weights}~$\to$~\ui{Collect from the nodes} liest von jedem Knoten die Gewichte und Bias
@@ -363,8 +409,9 @@ das \textbf{Heltec} im Labor-WLAN auf seinem OLED, das \textbf{MCBSTM32F200} auf
 dreifacher Schriftgröße, sobald sein Ethernet-Kabel steckte. Mit zwei weiteren Ergebnissen vom PC
 (\code{net_status.py --result 93 --stream pc1 --keep 300 Kippen}, ebenso \code{pc2}) zeigten
 beide drei Zeilen, eine je Strom: das MCB in doppelter Schriftgröße, das Heltec in seiner kleinen
-Schrift (ebenfalls angesehen und bestätigt). Ohne Netz zeigt ein Display-Board keine Klasse (das
-MCB dann nur seine Kopfzeile); diesen Zustand hat noch niemand angesehen.
+Schrift (ebenfalls angesehen und bestätigt). Sendet kein Board eine Klasse, zeigt ein Display-Board
+keine (das MCB dann nur seine Kopfzeile, das Heltec \enquote{Edgeist}): mit dem C6 ohne Strom
+ausprobiert und bestätigt.
 \end{merke}
 
 \section{Wenn etwas nicht geht}\label{sec:fehler}
@@ -380,6 +427,13 @@ Nur \ui{Build and flash\ldots} ist grau &
   Ein Board des Profils ist nicht verbunden (\enquote{\ldots: not connected now}) oder nur im Netz,
   aber nicht an USB dieses PCs: anschließen oder aus dem Profil nehmen. \ui{Build only} geht trotzdem. \\
 \ui{Stop} ist grau & So gedacht: es läuft kein Deploy. \\
+\ui{Build and flash\ldots} reagiert nicht, obwohl der Knopf aktiv ist &
+  Die Seite ist älter als der 25.11.2026 abends: Sie fragte mit dem Dialog des Browsers nach, und
+  ein in ein Programm eingebauter Browser (etwa der der Claude-App) zeigt ihn nicht an und antwortet
+  sofort mit \enquote{Abbrechen}. Seite neu laden: Sie fragt jetzt in einem eigenen Dialog. \\
+Unter \ui{Recorded so far} fehlen die Kanäle &
+  Der Kopfknoten hat eine ältere Firmware (Hinweis im Abschnitt~\ref{sec:aufgezeichnet}): einmal
+  \ui{Build and flash\ldots}. \\
 Ein Board fehlt in einer Auswahlliste &
   Es ist nicht verbunden (USB und Netz prüfen; links unter \ui{Not available now}), es hat keine
   Sensoren (bei den Quellen), oder es hat schon eine Aufgabe im Profil. \\
@@ -408,6 +462,7 @@ Eine Bewegung wird nicht erkannt &
 \pfad{examples/gestures/profiles/} & die mitgelieferten Profile (Showcase S1 in drei Formen) \\
 \pfad{build/demo_dashboard/models/} & definierte, geladene und eingesammelte Modelle \\
 \pfad{build/demo_dashboard/deploys/} & je Deploy ein Ordner mit Protokoll und Build-Ausgaben \\
+\pfad{build/demo_dashboard/recordings/} & das Buch der Messungen, je Kopfknoten und Modell eine Datei \\
 \pfad{boards/common/tools/demo_dashboard/README.md} & alles Weitere: Profilformat, API, Messwerte, Grenzen \\
 \bottomrule
 \end{tabularx}

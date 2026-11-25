@@ -123,7 +123,7 @@ Werkzeuge & Drei Dashboards (Showcase-Ansicht auf Port 8090, Steuerung auf Port 
   Demo-Profile auf Port 8092), ein Clustertest, der alle Boards baut, flasht und mit dem PC
   vergleicht, Labordateien. \\
 Tests & 103 Tests in fünf Presets (92 ohne Training), Vergleich mit einem zweiten
-  Rechenmodell in Python; fünf Python-Suiten (305, 112, 58, 21 und 76 Tests). \\
+  Rechenmodell in Python; fünf Python-Suiten (305, 112, 58, 21 und 94 Tests). \\
 \bottomrule
 \end{xltabular}
 
@@ -163,6 +163,11 @@ in 8,0 statt 19,2\,ms und weicht dabei um höchstens einen Quantisierungsschritt
         Klasse, keine Statuszeilen. Die Host-Suite hat 103 Tests (92 ohne Training), die fünfte
         Python-Suite 76; eine Kurzanleitung liegt bei
         (\pfad{doc/de/edgeist_demo_dashboard_kurzanleitung.pdf}).
+  \item Zweiter Nachtrag vom selben Tag: Der Kopfknoten zählt jede Messung selbst (Dauer,
+        Samples, Fenster, je Kanal Mittelwert und Abweichung), und der Abschnitt \emph{Training}
+        des Demo-Dashboards zeigt als Zahlen und Bilder, was bisher angelernt wurde. \emph{Build
+        and flash} fragt in einem eigenen Dialog der Seite; mit dem Dialog des Browsers tat der
+        Knopf in einem eingebauten Browser nichts. Die fünfte Python-Suite hat 94 Tests.
 \end{itemize}
 
 Nicht geprüft: Läufe auf den Boards, außer denen für den Showcase S1. Die übrigen Messwerte von
@@ -885,7 +890,8 @@ Werkzeuge in Python &
         Vorführungen als Profile aus Datenquellen (Boards mit Sensoren), Verarbeitungsknoten
         (ein Modell, nach Schichten geteilt) und Datensenken (Displays); Modell definieren,
         laden und nach dem Training behalten; bauen und flashen; Anlernen mit einem Knopf je
-        Klasse; Gewichte von den Knoten einsammeln.
+        Klasse, mit dem Stand des Angelernten als Zahlen und Bilder (Messungen, Samples,
+        Fenster, Kanäle); Gewichte von den Knoten einsammeln.
   \item \textbf{Auf den Boards}: die erkannte Klasse auf dem TFT des MCBSTM32F200 und dem OLED
         des Heltec (bis zum 25.11.2026 ein Protokoll der Statuszeilen); die Kamerabilder mit
         ihren Vorhersagen als Video.
@@ -938,8 +944,9 @@ V4 & Der Weg eines Samples durch den Cluster &
 V5 & Anlernen im Browser &
   Signal oder Bild in Echtzeit, die Vorhersage, ein Knopf je Klasse (\code{label <k>}),
   daneben \code{save} und \code{forget}. Ersetzt für eine Vorführung
-  \pfad{sensor_teach.py}. Für die Sensoranwendung seit dem 25.11.2026 im Demo-Dashboard;
-  offen sind das Signal als Kurve und die Kameraanwendung. \\
+  \pfad{sensor_teach.py}. Für die Sensoranwendung seit dem 25.11.2026 im Demo-Dashboard,
+  mit der Statistik der angelernten Messungen; offen sind das Signal als Kurve und die
+  Kameraanwendung. \\
 V6 & Speicher als Bild &
   Die Puffer der Arena und die Bereiche des Flash (Modell, Trainable-Abbild, Checkpoint A und
   B) je Knoten: zeigt, warum eine Aufteilung nicht passt. \\

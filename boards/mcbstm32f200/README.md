@@ -108,8 +108,9 @@ beside the one of the C6 (`net_status.py --result 93 --stream pc1 --keep 300 Kip
 with `Schütteln`): the display showed three rows, `Ruhe 45 %`, `pc1: Kippen 93 %` and
 `pc2: Schütteln 71 %`, twice the size of the font (read from the RAM again, confirmed by a look).
 15 s after the last of the two the RAM held the class of the C6 alone again, three times the size
-of the font: a result that is not repeated leaves the display. Not looked at: rows in the size
-of the font (longer than 20 characters), the display without a class.
+of the font: a result that is not repeated leaves the display. With no board sending a class
+(the C6 without power) the display went to its state without one, the header alone (tried by its
+user later that day). Not looked at: rows in the size of the font (longer than 20 characters).
 
 ## Ethernet driver
 

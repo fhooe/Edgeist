@@ -1093,5 +1093,75 @@ angeschlossene. Ein Modell ließ sich als eine von vier Arten mit wenigen Zahlen
         das Heltec in seiner kleinen Schrift; an beiden angesehen und bestätigt. 15~Sekunden nach
         dem letzten der beiden stand im RAM des MCB wieder die eine Klasse in dreifacher
         Schriftgröße.
-  \item[Offen] Auf beiden Displays der Zustand ohne Klasse.
+        Ohne ein Board, das eine Klasse sendet (das C6 ohne Strom), gingen beide Displays in ihren
+        Zustand ohne Klasse (später am selben Tag von ihrem Nutzer ausprobiert und bestätigt).
+  \item[Offen] Am MCB Zeilen mit mehr als 20~Zeichen (kleine Schrift).
+\end{description}
+
+\section{Demo-Dashboard: was angelernt wurde; \emph{Build and flash} im eingebauten Browser (25.11.2026)}\label{sec:aufgezeichnet}
+
+\subsection*{Vorher}
+
+\emph{Build and flash\ldots} tat im Browser der Claude-App, in dem die Seite benutzt wurde, gar
+nichts: keine Meldung, kein Deploy; \emph{Build only} lief. Im Abschnitt \emph{Training} standen
+die Ergebnisse der letzten Schritte (Fenster je Schritt, Verlust), aber nirgends, wie viel den
+Knoten insgesamt beigebracht wurde, wie lang die Messungen waren und was die Kanäle dabei maßen.
+
+\subsection*{Nachher}
+
+\begin{description}
+  \item[Ursache und Korrektur] Die Seite fragte vor dem Flashen mit \code{confirm()} des Browsers
+        nach. Ein in ein Programm eingebauter Browser zeigt diesen Dialog nicht an und antwortet
+        sofort mit \enquote{Abbrechen}: Der Knopf tat dann nichts. Dasselbe galt für
+        \emph{Forget\ldots}, \emph{Flash the nodes\ldots}, \emph{Save as\ldots}, das Löschen eines
+        Profils und das Verlassen ungespeicherter Änderungen. Die Seite fragt jetzt in einem
+        eigenen Dialog (\code{ask()} in \pfad{static/app.js}), wie das Control-Dashboard. Die
+        Frage vor dem Flashen nennt die Boards mit ihren Aufgaben und sagt, was mit den Gewichten
+        der Knoten geschieht. Unbemerkt geblieben war der Fehler, weil die Deploys dieser Seite
+        bis dahin über ihre API oder aus einem Skript gestartet worden waren, das \code{confirm()}
+        ersetzte.
+  \item[Klicks gehen nicht mehr verloren] Ein Abschnitt wird neu gezeichnet, wenn sich sein
+        Inhalt ändert; dabei werden seine Knöpfe ersetzt, und der Abschnitt \emph{Training}
+        ändert sich mit jedem Fenster des Kopfknotens. Ein Klick, der auf einem Knopf gedrückt und
+        auf seinem Nachfolger losgelassen wird, ist keiner. Solange eine Maustaste gedrückt ist,
+        zeichnet die Seite nichts neu und holt es beim Loslassen nach.
+  \item[Der Kopfknoten zählt jede Messung] Eine Messung ist, was der Kopfknoten aufnimmt,
+        während ihm eine Klasse gezeigt wird (von \code{label <k>} bis \code{label off}): ihre
+        Dauer nach seiner Uhr, die Samples jedes angelernten Stroms, die Fenster, mit denen das
+        Modell trainiert wurde (und die mittrainierten behaltenen Fenster der anderen Klassen),
+        und je Kanal Mittelwert, Standardabweichung, kleinster und größter Wert in der Einheit
+        des Kanals (\code{ChannelStatistic} in \pfad{boards/common/app/sensor\_window.hpp}:
+        laufender Mittelwert und laufende Abweichungsquadrate, damit eine lange Messung in einem
+        \code{float} keine Stellen verliert; 368~Byte RAM). Neuer Befehl der Sensoranwendung:
+        \code{measured} und \code{measured mean|dev|min|max [<strom>]}.
+  \item[Das Buch eines Trainings] Nach jeder angelernten Klasse holt die Sitzung diese Zahlen ab
+        und schreibt sie in ein Buch auf dem PC (\pfad{recordings.py},
+        \pfad{<data>/recordings/<kopf>-<modell>.json}; eines je Kopfknoten und Modell). Messwerte
+        selbst kommen nicht auf den PC. Das Buch folgt den Gewichten: \emph{Save} markiert die
+        Messungen als gespeichert; startet der Kopfknoten neu (er zählt seine Optimiererschritte
+        wieder von~0), verlassen die ungespeicherten das Buch; \emph{Forget} und ein Deploy, der
+        die Knoten mit den Werksgewichten starten lässt, leeren es.
+  \item[Die Ansicht] \emph{Recorded so far} im Abschnitt \emph{Training}, mit oder ohne
+        Verbindung: Kacheln (Messungen, Samples, Fenster, Gesamtzeit, längste und kürzeste
+        Messung, mittlere Dauer), je Klasse ein Balken für ihren Anteil an den Samples, je Messung
+        ein Balken in der Reihenfolge der Aufnahme (blass: noch nicht gespeichert; gestrichelt:
+        der Mittelwert) und je Kanal auf eigener Achse Spannweite, Mittelwert und Abweichung
+        jeder Klasse; beide Bilder auch als Tabelle.
+  \item[Ältere Firmware] Ein Kopfknoten, der \code{measured} nicht kennt, wird vom PC gezählt
+        (Zeit zwischen den Befehlen, Fenster aus dem Strom, Samples als Zeit mal Rate), ohne
+        Kanäle; die Seite sagt es und rät zu einem Deploy.
+  \item[Tests] \pfad{tests/test\_sensor\_teaching.cpp} (ein Kanal einer Messung; 60\,000 Samples
+        um 1013\,hPa behalten ihre Abweichung von 0{,}036\,hPa); die Suite des Dashboards hat
+        94~Tests (\pfad{test\_recordings.py} neu; die Buchführung der Sitzung, das Buch über die
+        API). Die Firmware der Sensoranwendung baut ohne Warnung: allein, ohne Training, als
+        Quelle, als Kopf und als Worker.
+  \item[An den Boards] CodeCell~C6 als Kopf, PSOC-Kit als Worker, über WLAN: \emph{Build and
+        flash\ldots} im Browser der Claude-App gedrückt, Dialog, Deploy in 37~Sekunden; mit
+        \emph{keep the weights the nodes hold} nach \emph{Save} dieselben Prüfsummen auf beiden
+        Knoten vor und nach dem Flashen. Fünf Messungen von 4 bis 15~Sekunden, vom Kopfknoten
+        gezählt (151, 101, 200, 125 und 375 Samples; 12, 9, 17, 10 und 31 Fenster) und von der
+        Seite gezeichnet; nach einem Flashen ohne \emph{Save} standen sie nicht mehr im Buch.
+        Das Board lag dabei still.
+  \item[Offen] Eine Sitzung mit Handbewegungen in dieser Ansicht; mehrere Ströme; das Zählen
+        durch den PC an einem Board mit älterer Firmware.
 \end{description}

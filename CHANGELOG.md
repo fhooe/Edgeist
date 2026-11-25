@@ -8,6 +8,67 @@ versioned separately.
 
 ## Unreleased
 
+### The demo dashboard counts what was taught; *Build and flash…* works in an embedded browser (2026-11-25)
+
+- **Fixed: *Build and flash…* did nothing** in the browser pane of the Claude desktop app, where
+  the page was used: no message, no deploy, while *Build only* worked. The page asked with the
+  browser's `confirm()`, and that browser answers `confirm()` and `prompt()` with "cancel" at
+  once without showing anything. The same held for *Forget…*, *Flash the nodes…*, *Save as…*,
+  deleting a profile and leaving unsaved changes. The page now asks in a dialog of its own
+  (`ask()` in `static/app.js`, `<dialog id="ask-dialog">`), as the control dashboard does. The
+  question of *Build and flash…* names the boards with their jobs and says what happens to the
+  weights the nodes hold: the factory weights of the new firmware, or, with *keep the weights
+  the nodes hold*, their last checkpoint. Why it went unnoticed: the deploys of this page had
+  been started through its API, or from a script that replaced `confirm()`; no test pressed the
+  button in that browser. Pressed there now: the dialog, then the deploy (two boards, 37 s).
+- **Fixed: a click could get lost.** A section of the page is drawn again when its content
+  changes, which replaces its buttons, and the Training section changes with every window of the
+  head: a click that was pressed on a button and released on its replacement was no click. The
+  page draws nothing while a mouse button is down and catches up on release.
+- **New: the sensor application counts every measurement** (`boards/common/app/app_sensors.cpp`).
+  A measurement is what the head took while one class was taught, from `label <k>` to `label
+  off`: its length by the head's clock, the samples of every taught stream, the windows the model
+  was trained with (and the kept windows of the other classes trained along), and of every
+  channel the mean, the standard deviation, the smallest and the largest sample in the unit of
+  the channel (`ChannelStatistic` in `sensor_window.hpp`: running mean and squared differences,
+  so a long measurement keeps its digits in a float; 368 bytes of RAM for a head with its own
+  sensors). New command: `measured` (the measurement that is open or was closed last), and
+  `measured mean|dev|min|max [<stream>]` (one statistic of every channel). A worker and a source
+  do not have it. `label <k>` sent twice for the same class leaves the open measurement as it is.
+  `boards/common/tools/sensor_teach.py <board> measured` prints the measurement with its four
+  statistics.
+- **New: the Training section of the demo dashboard shows what was recorded so far.** After
+  every class it had taught, the session asks the head for the measurement and writes it into a
+  **book** on the PC (`recordings.py`, `<data>/recordings/<head>-<model image>.json`: one per
+  head and model, whatever profile was open). The page draws the book, connected or not: tiles
+  (measurements, samples, windows, total time, the longest and the shortest measurement, the mean
+  length), a bar for every class, a bar for every measurement in the order they were taken (pale
+  while not saved, a dashed line at the mean), and for every channel on an axis of its own the
+  range, the mean and the deviation of every class; both pictures also as tables. The book
+  follows the weights: *Save* marks the measurements as saved; a head that starts again (it
+  counts its optimizer steps from 0) loses the ones that were not; *Forget* and a deploy that
+  starts the nodes from the factory weights empty it; *Empty the book…* does so by hand. With a
+  firmware that does not know `measured` the PC counts instead (time, windows from the stream,
+  samples as time times rate) and the page says that the channels need a deploy.
+- **API**: `GET /api/live` and `POST /api/check` carry `recorded` (the summary of the book);
+  `POST /api/recorded/clear`. The session's state says whether the head counts
+  (`counts_measurements`).
+- **Tests**: `tests/test_sensor_teaching.cpp` (a channel of a measurement; a measurement of
+  60,000 samples near 1013 hPa keeps its deviation of 0.036 hPa); the dashboard's suite has 94 tests
+  (`test_recordings.py` new; the session's bookkeeping in `test_link.py`; the book through the
+  API and a deploy that empties it in `test_api.py`). The stand-in board of these tests counts
+  measurements as the firmware does.
+- **Run on the boards on 2026-11-25** (CodeCell C6 as head, PSOC Edge kit as worker, WLAN): five
+  measurements of 4 to 15 s counted by the head (151, 101, 200, 125 and 375 samples at 25 per
+  second; 12, 9, 17, 10 and 31 windows) and drawn by the page, the board lying still; the nodes
+  flashed again without saving: the five measurements left the book with the reason. The weights
+  the nodes held before these tests were saved first and are what the nodes run again (the same
+  CRC-32 on both). Firmware built without a warning: the sensor application alone, without
+  training, as a source, as a head and as a worker (FRDM-MCXN947, NUCLEO-H563ZI, PSOC Edge,
+  CodeCell C6). Not checked: a session with movements done by a hand in this view; several
+  streams (their channels are told apart by the stream in the tests only); the PC counting for a
+  head that does not, on a board.
+
 ### The displays show the recognised class only; the demo dashboard gets a layer editor (2026-11-25)
 
 - **Changed behaviour: a board with a display shows the class a model recognises, and nothing
@@ -45,7 +106,9 @@ versioned separately.
     `pc2` with `Schütteln`): both displays showed three rows, `Ruhe 45 %`, `pc1: Kippen 93 %`
     and `pc2: Schütteln 71 %`, the MCBSTM32F200 twice the size of the font, the Heltec in its
     small font (confirmed by a look at both); 15 s after the last of the two the RAM of the
-    MCBSTM32F200 held the one class in large letters again. Before that, without the boards:
+    MCBSTM32F200 held the one class in large letters again. With no board sending a class (the
+    C6 without power) both displays went to their state without one; their user tried it later that
+    day and confirmed it. Before that, without the boards:
     both build without a warning (MCBSTM32F200: 129,688 of 131,072 bytes of RAM), the head's
     results were read in the network (every 2.4 s from a cluster of two boards), a CodeCell C6
     with the new firmware printed a status line and kept a result out of its status lines, and

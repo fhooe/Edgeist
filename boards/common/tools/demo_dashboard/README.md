@@ -93,11 +93,19 @@ confirmation; a session and *Collect from the nodes* talk to the command port of
   deploy takes the profile as the page shows it: it is saved first, in its file, or under a name
   made from the profile's name when it was never saved. The buttons are there whenever the checks
   have no error; *Build and flash…* also needs every board that gets a firmware to be connected,
-  and says which one is not. *Stop* is for a deploy that is running.
+  and says which one is not. *Stop* is for a deploy that is running. Before it touches a board,
+  *Build and flash…* asks: the boards with their jobs, and what happens to the weights the nodes
+  hold. Every question of the page is a dialog of the page itself (`ask()` in `static/app.js`),
+  not the browser's `confirm()` or `prompt()`: a browser that is built into another program may
+  answer those with "cancel" at once without showing anything, and then the button does nothing
+  (below, *The questions of the page*).
 * **Training**: *Connect to the head*, then what every stream is recognised as (class,
   probability, the last windows), the sources and what arrived of them, a button per class to
   teach it and to check it, *Guided session* (every class taught, every class checked, saved),
-  *Save*, *Forget*, the results, the loss of the micro batches, what a display of the network
+  *Save*, *Forget*, **what was recorded so far** (how many measurements, samples and windows, how
+  long the longest and the shortest measurement were, every class with its share, every
+  measurement as a bar, and the mean and the deviation of every channel as a picture; below, *What
+  was taught*), the results, the loss of the micro batches, what a display of the network
   shows at the moment, the status lines of the network (sources, cluster, the steps of a session;
   the displays do not show them), and what the other nodes and the sources say of themselves.
 * **Weights**: *Collect from the nodes* reads the weights and biases from every node and keeps
@@ -234,6 +242,76 @@ with the reason. What was learned is then kept by the **Weights** menu:
 
 Collecting works on every profile; where the nodes keep their weights it is a copy on the PC.
 
+## What was taught: the book of a training
+
+The boards learn, and nothing of their samples reaches this PC. What the page shows under
+*Recorded so far* is counted by the head and kept in a book on the PC.
+
+A **measurement** is what the head took while one class was shown to it: from `label <k>` to
+`label off`, so one press of *Teach* (or one class of a guided session). The head counts it
+itself (`boards/common/app/app_sensors.cpp`):
+
+| Of a measurement | Counted how |
+| --- | --- |
+| its length | the head's clock between the two commands (a step of 15 s is 15.0 s, whatever the network did to the commands) |
+| its **samples** | one per tick of the head's clock and taught stream: what its sensors (or its sources) delivered while the class was shown, 25 per second in the shipped profiles |
+| its **windows** | the windows of the taught class that went through the training, one every half window; beside them the kept windows of the other classes that were trained along (rehearsal) |
+| every channel | the mean, the standard deviation, the smallest and the largest of its samples, in the unit of the channel (running mean and squared differences, so that a long measurement keeps its digits in a float) |
+
+After every class it had taught, the session asks the head (`measured`, then `measured
+mean|dev|min|max <stream>` for every taught stream: five short answers) and writes the measurement
+into the book, with the names and units of the channels (the head knows those of its own
+sensors; those of a source that sends its samples come from the profile). The numbers are the
+head's, so a lost datagram does not change them.
+
+**The book** (`recordings.py`) is one file per head board and model image,
+`<data>/recordings/<head>-<image>.json`: it describes what the weights on the nodes have seen,
+whatever profile was open. So it follows the weights:
+
+* *Save* marks the measurements so far as saved (they survive a reset of the nodes).
+* A head that starts again loses what it learned since the last checkpoint. The session sees it
+  (the head counts its optimizer steps from 0 again) and takes the measurements that were not
+  saved out of the book; with a head that cannot keep its weights, all of them.
+* *Forget*, and a deploy that lets the nodes start from the factory weights of their firmware
+  (without *keep the weights the nodes hold*), empty the book. A deploy of weights that were
+  collected after a training leaves it: those weights hold what the book says.
+* *Empty the book…* does it by hand; the weights on the nodes stay.
+
+The page draws the book whether a session is open or not:
+
+* **Tiles**: measurements, samples, windows, the time of all measurements, the longest and the
+  shortest measurement (with its number and class) and the mean length with its deviation.
+* **Every class**: a bar for its share of the samples, with its samples, windows, measurements
+  and time; a class that was not taught yet is listed with "nothing yet".
+* **Every measurement**: one bar each in the order they were taken, as high as it was long, in
+  the colour of its class, pale while it is not saved; the dashed line is the mean length. *As a
+  list* gives the table (when, class, length, samples, windows, loss, saved).
+* **The channels**: every channel on an axis of its own (their units differ), and on it every
+  class: from its smallest to its largest sample (thin line), its mean minus and plus its
+  deviation (thick), its mean (dot). The deviations and means of several measurements of a class
+  are pooled over all their samples. Where two classes lie apart on a channel, the model can tell
+  them apart by it. *As numbers* gives the table.
+
+A head with a firmware that does not know `measured` (built before 2026-11-25) still gets its
+measurements written down: the PC then counts them (the time between its two commands, the
+windows the head reported in its stream, the samples as time times rate), marks them *counted by
+this PC*, and the page says that the channels need the profile deployed once.
+
+## The questions of the page
+
+*Build and flash…*, *Forget…*, *Flash the nodes…*, deleting a profile, leaving unsaved changes,
+*Save as…* and *Empty the book…* ask before they act. Until 2026-11-25 they asked with the
+browser's `confirm()` and `prompt()`. The browser pane of the Claude desktop app (and other
+browsers built into a program) answers those at once with "cancel" and shows nothing:
+*Build and flash…* then did nothing at all, without a word, while *Build only*, which does not
+ask, worked. The page now asks in a dialog of its own (`<dialog id="ask-dialog">`, `ask()`), as
+the control dashboard does; it answers on *OK*, *Cancel*, Enter and Escape.
+
+A second thing that made buttons unreliable: a section is drawn again when its content changes,
+which replaces its buttons, and the Training section changes with every window of the head. A
+click whose press and release fall on two different elements is no click. The page therefore
+draws nothing while a mouse button is down (`render()`), and catches up on release.
+
 ## Defining a model: the layer editor
 
 A model is a list of layers, and every layer has its own settings. *Define a model…* starts with
@@ -362,6 +440,10 @@ nodes; no display).
 | What the head sends for the displays | read on UDP 7010: `class<TAB><TAB>Kippen<TAB>36` every 2.4 s (63 of them in the run), and besides them only status lines (`Quelle c6: sendet`, the steps of the session); the page showed `Kippen` and `36 %` as a display would |
 | A status line and a result sent from the PC to the CodeCell C6 (its console prints status lines) | `Status: Testzeile vom PC` printed, the result not: it went to the table of results |
 | The shipped `s1_c6.json`, opened and flashed without saving it first | saved under its name, the C6 running the showcase again 80 s later |
+| *Build and flash…* pressed in the browser pane of the Claude desktop app, where it had done nothing: the page's own dialog, then the deploy (C6 as head, PSOC kit as worker) | the dialog names both boards and what happens to their weights; flashed in 37 s, both run their part. Again with *keep the weights the nodes hold*, after *Save*: the CRCs of both nodes the same before and after (38 s) |
+| Four classes taught for 6, 4, 8 and 5 s (API), one for 15 s (*Teach 15 s* pressed), C6 as head with the PSOC kit, the board lying still | the head counted 151, 101, 200, 125 and 375 samples (25 per second), 12, 9, 17, 10 and 31 windows, lengths of 6.032, 4.062, 8.064, 5.001 and 15.015 s, and of every channel its statistics (`accel_z` 8.73 ± 0.02 m/s2, `gyro_x` 0.00 ± 0.014 rad/s, `light` between 322 and 401 lux); the page drew them |
+| The nodes flashed again without saving these five | the session saw the head count from 0 and took the five measurements out of the book, with the reason |
+| A head with the firmware flashed before this change (no `measured`) | the session saw that the head does not count (`counts_measurements` false); what the PC then counts instead, and what the page says, are tested with the stand-in board only |
 | The two display boards, flashed as the sinks of that profile (`"sinks": true`, only these two) | built and flashed in 64 s; the Heltec WiFi Kit 8 found its OLED, joined the WLAN and showed the class the C6 sent (its user confirmed it); the MCBSTM32F200 found its display controller and, once its Ethernet cable was plugged in, showed the same class in letters three times the size of the font (confirmed too) |
 | Two results sent from the PC for five minutes beside the one the C6 sends itself (`net_status.py --result 93 --stream pc1 --keep 300 Kippen`, and `pc2` with `Schütteln`, 71) | both displays showed three rows, `Ruhe 45 %`, `pc1: Kippen 93 %` and `pc2: Schütteln 71 %`: the MCBSTM32F200 twice the size of the font (read from its RAM), the Heltec in its small font; the dashboard's state held the same rows (`display.rows`); confirmed by a look at both displays. 15 s after the last of the two the MCBSTM32F200 was back at the one class in large letters (its RAM) |
 
@@ -375,9 +457,9 @@ restarted without a word on its streams. The head is flashed first now, it sends
 frame at least once a second, and a worker that hears nothing from its head for 8 s brings its
 streams up again.
 
-**Not checked**: on the two displays the state without a class and rows too long for the
-large letters; the rows and the large letters are tested on the PC
-(`tests/test_display_results.cpp`);
+**Not checked**: on the two displays rows too long for the large letters (the state without a
+class was tried by their user later that day, with the C6 without power); the rows and the large
+letters are tested on the PC (`tests/test_display_results.cpp`);
 a session with movements done by a hand; other boards as nodes or sources (the Raspberry Pi, the
 NUCLEO-N657X0-Q from RAM, the ESP32 boards, the Sipeed M0S Dock build, are not flashed from this
 page yet); the head reading its own sensors and taking a source besides (`local,psoc:6`: built
@@ -389,7 +471,7 @@ and checked by the tests, not run).
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s boards/common/tools/demo_dashboard/tests -v
 ```
 
-76 tests, none of which touches a board, builds a firmware or sends into the network:
+94 tests, none of which touches a board, builds a firmware or sends into the network:
 
 * `test_profiles.py`: the sensor catalogue against the board sources; the profile format (the
   shipped profiles, the normal form, what is refused), what a profile means, the files.
@@ -405,15 +487,20 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s boards/common/tools/de
   collected from three nodes, with a node of another profile, a node that is taught meanwhile
   and a node that is gone; the steps of a session against a stand-in board
   (`tests/helpers.py`, `FakeNode`: a UDP port of the loopback interface that answers as the
-  sensor application does).
+  sensor application does); what a session writes down of every class it taught (the head's
+  numbers, the channels with the names of the profile, a measurement from before the session, a
+  firmware that does not count, a book that outlives the session and a head that starts again).
+* `test_recordings.py`: the book: measurements of a channel pooled, what the page draws, the
+  summary following the file, saved measurements and a head that starts again, forgetting.
 * `test_api.py`: the server through its HTTP API: a shipped profile opened, rebuilt and saved
   under a new name; models defined, loaded and downloaded; a model layer by layer (preview,
   what is refused, its layers back for a change); a deploy that takes the profile the page shows
   (saved first, the same profile found again, nothing saved when it has errors, flashing refused
   while a board is not connected); what the displays show; a session and the collecting of the
   weights against the stand-in board; what is refused; several requests on one connection (a
-  body the server has no use for must not be taken for the next request); the parts of
-  `deploy.py` that touch no board.
+  body the server has no use for must not be taken for the next request); the book of a session
+  (in the live state, in the checks of a profile, emptied by hand); the parts of `deploy.py`
+  that touch no board (also: when a deploy empties the book).
 
 The tests need the host build and NumPy and are skipped where one is missing. The firmware side
 is tested with the runtime on the PC (`tests/test_sensor_streams.cpp`,
@@ -430,6 +517,7 @@ build/demo_dashboard/               (--data)
   builds/<board>-<job>/             the firmware builds, one per board and job
   builds/labels/<crc>.txt           the names of the classes as a firmware embeds them
   deploys/<time>-<profile>/         a run of deploy.py
+  recordings/<head>-<image>.json    the book of what a head was taught with a model
   trash/                            deleted profiles
 ```
 
@@ -442,13 +530,14 @@ build/demo_dashboard/               (--data)
 | `profile_checks.py` | the checks, the checkpoint slot of a board, the settings of every build |
 | `deploy.py` | builds and flashes a profile |
 | `link.py` | the command port of a board, collecting the weights, a session |
+| `recordings.py` | the book of a training: the measurements, and what the page draws of them |
 
 ## API
 
 | Request | |
 | --- | --- |
 | `GET /api/state` | the boards (connected or not, sensors, checkpoint slot), this PC, the status lines, what the displays show (`display`), the layer types of the editor with their defaults, a running deploy |
-| `POST /api/check` | `{"profile"}`: findings, the numbers of the nodes, `persistent`, the builds, `connected` (the boards of the profile that are missing or cannot be flashed from here) |
+| `POST /api/check` | `{"profile"}`: findings, the numbers of the nodes, `persistent`, the builds, `connected` (the boards of the profile that are missing or cannot be flashed from here), `recorded` (the book of its head and model) |
 | `POST /api/divide` | `{"profile"}`: its layers divided evenly over its nodes |
 | `GET /api/profiles`, `GET`/`DELETE /api/profiles/<file>`, `POST /api/profiles` | shipped (`?example=1`) and saved profiles (`POST`: `{"profile", "file", "overwrite"}`) |
 | `GET /api/models`, `GET /api/models/<id>`, `GET /api/models/<id>/model.hex` | the store; one model with its description and the weights that belong to it; its files |
@@ -457,7 +546,8 @@ build/demo_dashboard/               (--data)
 | `POST /api/models`, `POST /api/models/import`, `GET /api/repo-models` | a model by its two files (base64), or by a path of the repository |
 | `POST /api/deploys` | `{"profile", "file", "build_only", "sinks", "keep_weights", "only", "model"}`: the profile is saved first (in `file`, or under a name made from its own) and the answer names the file; without `profile` the saved `file` is taken. Flashing also needs `"confirm": true` and every board connected |
 | `GET /api/deploys`, `GET /api/deploys/<id>`, `POST /api/deploys/<id>/stop` | the runs; one with its state and the end of its log |
-| `POST /api/live/open`, `GET /api/live`, `POST /api/live/close` | a session with the head of a profile; what it recognises, its steps, the other nodes |
+| `POST /api/live/open`, `GET /api/live`, `POST /api/live/close` | a session with the head of a profile; what it recognises, its steps, the other nodes, and `recorded`: the book (totals, `longest`, `shortest`, `classes` and `channels` with mean, `dev`, `min`, `max`, the `list` of the measurements) |
+| `POST /api/recorded/clear` | `{"profile"}`: empties the book of its head and model; the nodes are not touched |
 | `POST /api/live/steps` | `{"steps": [{"kind": "teach"\|"check"\|"save"\|"forget", "class", "seconds", "stream"}]}`, `{"guided": true}` or `{"stop": true}` |
 | `POST /api/weights/collect` | `{"profile"}`: reads the weights from the nodes and stores them as a model |
 
@@ -483,5 +573,10 @@ build/demo_dashboard/               (--data)
 * The displays show the class and its probability, nothing else: not what is being taught, not
   the state of the cluster. That is on this page.
 * The kept windows are not part of a checkpoint.
+* The book counts what was taught through this page. A class taught with another tool
+  (`sensor_teach.py`) is in the weights and not in the book; the head keeps the numbers of its
+  last measurement only, and loses them with a reset.
+* The channels of a measurement are statistics, not samples: the page cannot show a signal over
+  time. (`record on` streams every sample of the first stream; the page does not use it.)
 * The sensor application trains with the cross entropy of probabilities: a model must end in
   `Softmax`.

@@ -796,7 +796,9 @@ $T record --time 30 --out daten.csv
   \item[Befehle] über den neuen Befehlskanal der Netzwerkschicht (UDP-Port 7012,
         \code{edgeist_net_command()}, Antwort an den Absender): \code{info}, \code{watch on|off},
         \code{label <k>|off}, \code{save}, \code{forget}, \code{record on|off}; seit dem
-        25.11.2026 auch \code{weights <offset> <bytes>} (auf jedem Knoten) und \code{sources}.
+        25.11.2026 auch \code{weights <offset> <bytes>} (auf jedem Knoten), \code{sources} und
+        \code{measured} (was der Kopfknoten von der letzten angelernten Klasse gezählt hat:
+        Dauer, Samples, Fenster und je Kanal Mittelwert, Abweichung, Minimum und Maximum).
   \item[Startmodell] \pfad{examples/sensors/model.hex}: MLP mit 200 Eingängen (25 Schritte
         $\times$ 8 Kanäle), 16 versteckten Einheiten und 3 Klassen mit zufälligen Werksgewichten.
         Was die Klassen bedeuten, bestimmt allein das Anlernen.
@@ -926,7 +928,8 @@ viel Heap frei ist und wie viel davon Datenspeicher.
         Kopfzeile; am Display abgelesen. Die Anzeige der Klasse in großer Schrift, die es seitdem
         allein gibt: am 25.11.2026 geflasht, das OLED zeigte die Klasse eines CodeCell C6 im
         selben WLAN (am Board angesehen), mit zwei weiteren Ergebnissen vom PC drei Ströme als
-        drei Zeilen in kleiner Schrift (ebenfalls angesehen); die Ruheanzeige ist nicht angesehen.
+        drei Zeilen in kleiner Schrift (ebenfalls angesehen); ohne ein Board, das eine Klasse
+        sendet, die Ruheanzeige (später am selben Tag von ihrem Nutzer ausprobiert).
   \item \textbf{Cluster mit dem PC, Heltec als Worker:} das sechsschichtige Modell von
         \code{examples/mnist_tiny/make_model.py --hidden 16}, Knoten~0 und~2 auf dem PC, Knoten~1 auf
         dem Heltec mit den Schichten [3,\,5) über WLAN: 5~Epochen in 0,5--0,7\,s, Checkpoint auf

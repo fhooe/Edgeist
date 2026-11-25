@@ -117,8 +117,9 @@ of the network recognise, and nothing else**.
   afternoon, with two results sent from the PC beside the one of the C6
   (`net_status.py --result 93 --stream pc1 --keep 300 Kippen`, and `pc2` with `Schütteln`): the
   OLED showed three rows in its small font, `Ruhe 45 %`, `pc1: Kippen 93 %` and
-  `pc2: Schütteln 71 %` (confirmed by a look; three rows do not fit in double size). Not looked
-  at: the idle screen.
+  `pc2: Schütteln 71 %` (confirmed by a look; three rows do not fit in double size). With no
+  board sending a class (the C6 without power) it went to its idle screen (tried by its user
+  later that day).
 
 ## Memory: the data RAM decides
 
