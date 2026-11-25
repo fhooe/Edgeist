@@ -41,10 +41,12 @@
 //                   save); the kept windows go as well
 //   sources         what arrived of every source, and what was lost or left out
 //   record on|off   every sample of the first stream as one line of text, for data sets on the PC
-// A change of the predicted class goes to the console and as a status line into the network
-// ("Sensoren: Kippen 93 %", with several streams "<stream>: Kippen 93 %"): the boards with a
-// display show it. The names of the classes are the lines of the embedded labels file
-// (EDGEIST_BOARD_LABELS); a class without a name is "Klasse <k>".
+// The predicted class of every stream goes into the network as a result (edgeist_net_result()): when
+// it changes, and again every two seconds. The boards with a display show it, "Kippen" and "93 %",
+// with several streams "<stream>: Kippen 93 %", and nothing else. A change also goes to the console.
+// What happens to the sources and to the cluster are status lines (edgeist_net_status()): the
+// dashboards list them, the displays do not show them. The names of the classes are the lines of
+// the embedded labels file (EDGEIST_BOARD_LABELS); a class without a name is "Klasse <k>".
 //
 // The model, its factory weights and the checkpoints are handled as in the default application;
 // the windows, the SRAM copy of the weights and the arena are static. Nothing here throws.
@@ -63,6 +65,7 @@
 #include "edgeist_board.h"
 #include "edgeist_board_config.h"
 #include "edgeist_net.h"
+#include "edgeist_results.h"
 #include "edgeist_sensors.h"
 #include "sensor_streams.hpp"
 
@@ -352,6 +355,7 @@ struct Stream {
     std::size_t head { 0 }; // ring position of the next sample
     std::size_t filled { 0 };
     std::size_t last_class { kMaxClasses };
+    std::uint32_t reported_ms { 0 }; // when its class last went to the displays
 };
 
 struct App {
@@ -436,7 +440,7 @@ auto append_label(std::size_t& used, const App& app, std::size_t k) noexcept -> 
     }
 }
 
-// A status line for the displays of the network.
+// A status line into the network: the dashboards list it.
 auto status_line(const char* subject, const char* text) noexcept -> void
 {
     std::array<char, 64> line {};
@@ -634,17 +638,20 @@ auto run_window(App& app, std::size_t index) noexcept -> void
         }
         reply(used);
     }
-    if (best != stream.last_class) {
+    // The class for the displays of the network: when it changes, and again every two seconds (a
+    // display forgets a result it does not hear of, and a broadcast may get lost).
+    const std::uint32_t now = board_millis();
+    const bool changed = best != stream.last_class;
+    if (changed || now - stream.reported_ms >= EDGEIST_RESULT_REPEAT_MS) {
         stream.last_class = best;
-        // Short enough for a row of the smallest display (25 characters, names of up to 9).
+        stream.reported_ms = now;
+        if (changed) {
+            std::printf("Sensors: %s%sclass %lu (window %lu)\r\n", app.stream_count > 1U ? stream.name.data() : "", app.stream_count > 1U ? ": " : "",
+                static_cast<unsigned long>(best), static_cast<unsigned long>(app.windows));
+        }
         std::size_t used = 0;
-        append_text(used, app.stream_count > 1U ? stream.name.data() : "Sensoren");
-        append_text(used, ": ");
-        append_label(used, app, best);
-        append(used, " %lu %%", per_cent(scores[best]));
-        std::printf("Sensors: %s%sclass %lu (window %lu)\r\n", app.stream_count > 1U ? stream.name.data() : "", app.stream_count > 1U ? ": " : "",
-            static_cast<unsigned long>(best), static_cast<unsigned long>(app.windows));
-        edgeist_net_status(g_line.data());
+        append_label(used, app, best); // the name of the class, in g_line
+        edgeist_net_result(app.stream_count > 1U ? stream.name.data() : "", g_line.data(), static_cast<unsigned>(per_cent(scores[best])));
     }
 #if EDGEIST_ENABLE_TRAINING
     if (taught) {

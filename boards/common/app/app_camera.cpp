@@ -20,7 +20,8 @@
 //   forget          the factory weights again (the checkpoints stay until the next save)
 //   snapshot        the model input of the newest frame as a PPM file on the board (its path is
 //                   the answer): what the model sees
-// A change of the best class goes to the console and as a status line into the network.
+// The best class goes into the network as a result (edgeist_net_result()): when it changes, and again
+// every two seconds; the boards with a display show it. A change also goes to the console.
 //
 // Every classified frame also goes to the clients of the stream (edgeist_net_stream_*(): TCP port
 // EDGEIST_BOARD_STREAM_PORT, boards/common/tools/camera_stream.py), what the model saw, as one line
@@ -51,6 +52,7 @@
 #include "edgeist_board_config.h"
 #include "edgeist_camera.h"
 #include "edgeist_net.h"
+#include "edgeist_results.h"
 #include "retraining.hpp" // source_name()
 
 extern "C" {
@@ -179,6 +181,7 @@ struct App {
     std::uint64_t time_us { 0 }; // of the classifications since the last timing line
     std::uint32_t last_us { 0 };
     std::size_t last_class { static_cast<std::size_t>(-1) };
+    std::uint32_t reported_ms { 0 }; // when the class last went to the displays
     int label { -1 }; // class the frames are trained with; -1: none
     bool watch { false };
     std::uint32_t batch { 0 }; // frames in the open micro batch
@@ -381,10 +384,14 @@ auto classify(App& app) noexcept -> void
         }
         g_line.reply();
     }
-    if (best[0] != app.last_class) {
+    const std::uint32_t now = board_millis();
+    const bool changed = best[0] != app.last_class;
+    if (changed || now - app.reported_ms >= EDGEIST_RESULT_REPEAT_MS) {
+        app.reported_ms = now;
+        edgeist_net_result("", label_of(app, best[0]), static_cast<unsigned>(app.scores[best[0]] * 100.0F + 0.5F));
+    }
+    if (changed) {
         app.last_class = best[0];
-        g_line.clear().text("Kamera: ").text(label_of(app, best[0])).text(" (p ").milli(app.scores[best[0]]).text(")");
-        edgeist_net_status(g_line.c_str());
         g_line.clear();
         for (std::size_t i = 0; i < shown; ++i) {
             g_line.text(i == 0U ? "" : ", ").text(label_of(app, best[i])).text(" ").milli(app.scores[best[i]]);

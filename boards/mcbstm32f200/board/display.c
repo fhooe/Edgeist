@@ -1,4 +1,4 @@
-/* Keil MCBSTM32F200: colour display as a text log (display.h). Written for this board, on the
+/* Keil MCBSTM32F200: colour display as a text display (display.h). Written for this board, on the
  * registers of the FSMC and of the Himax HX8347-D controller; the power-on sequence of the
  * controller follows the one Keil's board support uses for this panel (AMPIRE
  * AM240320L8TNQW00H). */
@@ -29,9 +29,10 @@
 volatile uint16_t display_controller_id;
 
 static int g_ready;
-static char g_lines[DISPLAY_LOG_LINES][DISPLAY_COLUMNS + 1]; /* Latin-1 */
+static char g_lines[DISPLAY_LOG_LINES][DISPLAY_COLUMNS + 1]; /* Latin-1: the log, or the rows of display_rows() */
 static uint16_t g_colors[DISPLAY_LOG_LINES];
 static unsigned g_used;
+static unsigned g_scale; /* of the rows display_rows() drew last; 0: none yet */
 
 /* --- Bus ------------------------------------------------------------------------------------- */
 
@@ -158,6 +159,24 @@ static void draw_cell(unsigned x, unsigned y, uint8_t code, uint16_t foreground,
         const uint8_t bits = rows[row];
         for (unsigned column = 0; column < FONT8X13_WIDTH; ++column) {
             LCD_DATA = (bits & (0x80U >> column)) != 0U ? foreground : background;
+        }
+    }
+}
+
+/* A character `scale` times as large: every pixel of its cell as a square of scale x scale. */
+static void draw_cell_scaled(unsigned x, unsigned y, uint8_t code, unsigned scale, uint16_t foreground, uint16_t background)
+{
+    const uint8_t* rows = font8x13_cell(code);
+    window(x, y, FONT8X13_WIDTH * scale, FONT8X13_HEIGHT * scale);
+    for (unsigned row = 0; row < FONT8X13_HEIGHT; ++row) {
+        const uint8_t bits = rows[row];
+        for (unsigned repeat = 0; repeat < scale; ++repeat) {
+            for (unsigned column = 0; column < FONT8X13_WIDTH; ++column) {
+                const uint16_t color = (bits & (0x80U >> column)) != 0U ? foreground : background;
+                for (unsigned wide = 0; wide < scale; ++wide) {
+                    LCD_DATA = color;
+                }
+            }
         }
     }
 }
@@ -294,4 +313,58 @@ void display_log(const char* text)
         at += take;
         first = 0;
     } while (at < length);
+}
+
+/* Rows in large letters: where they start below the header, and the gap between two of them. */
+#define ROWS_Y (LOG_Y + 6U)
+#define ROWS_GAP 4U
+
+void display_rows(const char* const* rows, size_t count)
+{
+    if (!g_ready) {
+        return;
+    }
+    if (count > DISPLAY_ROWS) {
+        count = DISPLAY_ROWS;
+    }
+    char converted[DISPLAY_ROWS][DISPLAY_COLUMNS + 1];
+    size_t longest = 0;
+    for (size_t i = 0; i < count; ++i) {
+        to_latin1(rows[i], converted[i], sizeof(converted[i]));
+        const size_t length = strlen(converted[i]);
+        longest = length > longest ? length : longest;
+    }
+    /* 5 rows of 39 pixels or 7 rows of 26, each with its gap, fit below the header. */
+    const unsigned scale = count <= 5U && longest <= DISPLAY_COLUMNS / 3U ? 3U : count <= 7U && longest <= DISPLAY_COLUMNS / 2U ? 2U : 1U;
+    if (scale != g_scale) {
+        /* Other letters: everything below the header is drawn again. */
+        fill(0, LOG_Y, WIDTH, HEIGHT - LOG_Y, BLACK);
+        g_scale = scale;
+        g_used = 0;
+    }
+    const unsigned columns = DISPLAY_COLUMNS / scale;
+    const unsigned pitch = FONT8X13_HEIGHT * scale + (scale > 1U ? ROWS_GAP : 0U);
+    const unsigned top = scale > 1U ? ROWS_Y : LOG_Y;
+    for (unsigned i = 0; i < DISPLAY_ROWS; ++i) {
+        char text[DISPLAY_COLUMNS + 1]; /* what the row shows: cut at its width */
+        strncpy(text, i < count ? converted[i] : "", columns);
+        text[columns] = '\0';
+        if (i < g_used && strcmp(g_lines[i], text) == 0) {
+            continue; /* this row shows it already */
+        }
+        if (i >= count && i >= g_used) {
+            break; /* nothing was here, nothing comes */
+        }
+        const unsigned y = top + i * pitch;
+        unsigned column = 0;
+        for (; text[column] != '\0'; ++column) {
+            draw_cell_scaled(column * FONT8X13_WIDTH * scale, y, (uint8_t)text[column], scale, WHITE, BLACK);
+        }
+        /* The rest of the row, where longer text may have been. */
+        if (column < columns) {
+            fill(column * FONT8X13_WIDTH * scale, y, (columns - column) * FONT8X13_WIDTH * scale, FONT8X13_HEIGHT * scale, BLACK);
+        }
+        strcpy(g_lines[i], text);
+    }
+    g_used = (unsigned)count;
 }

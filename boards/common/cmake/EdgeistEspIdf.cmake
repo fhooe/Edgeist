@@ -95,6 +95,7 @@ macro(edgeist_espidf_firmware)
         SRCS
             ${_common}/firmware/main_espidf.c
             ${_common}/firmware/board_status.c
+            ${_common}/firmware/edgeist_results.c
             ${_common}/network/sockets/edgeist_net_services.c
             ${_common}/network/sockets/edgeist_net_stream.c
             ${_common}/network/sockets/edgeist_net_cluster.cpp

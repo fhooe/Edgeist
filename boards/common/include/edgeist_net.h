@@ -95,13 +95,25 @@ unsigned edgeist_net_interface_count(void);
  * such interface. */
 int edgeist_net_interface(unsigned index, edgeist_net_interface_t* info);
 
-/* One line of test status (UTF-8, at most 120 bytes are sent): goes to this board's own
- * board_status_line() and, on every interface that is ready, as a UDP broadcast to
- * EDGEIST_BOARD_STATUS_PORT. Every board listens there and passes what it receives to
- * board_status_line(); the MCBSTM32F200 and the Heltec WiFi Kit 8 show the lines on their
- * displays, the ESP32 boards print them on the console, the other boards ignore them.
- * boards/common/tools/net_status.py sends such lines from the laptop. */
+/* One line of status (UTF-8, at most 120 bytes are sent): what a test or an application is
+ * doing. It goes to this board's own board_status_line() and, on every interface that is ready,
+ * as a UDP broadcast to EDGEIST_BOARD_STATUS_PORT. Every board listens there and passes what it
+ * receives to board_status_line(): the ESP32 boards and the boards with a display print the
+ * lines on their console, the other boards ignore them. The displays do not show them (unless a
+ * board is built with EDGEIST_BOARD_DISPLAY=status): a display is for edgeist_net_result().
+ * boards/common/tools/net_status.py sends such lines from the laptop, and the dashboards list
+ * them. */
 void edgeist_net_status(const char* text);
+
+/* What a model recognised: the class `label` with a probability of `per_cent` (0 to 100), as the
+ * result of `stream` ("" when the board has one stream; else the name of the stream, such as the
+ * sensor node the samples come from). It goes to this board's own display and, as a UDP
+ * broadcast to EDGEIST_BOARD_STATUS_PORT, to the displays of the network (the MCBSTM32F200, the
+ * Heltec WiFi Kit 8): they show the newest result of every stream and nothing else
+ * (edgeist_results.h has the line and the rows). Call it when the class of a stream changes and
+ * again every EDGEIST_RESULT_REPEAT_MS: a display forgets a result it did not hear of for
+ * EDGEIST_RESULT_TIMEOUT_MS, and a broadcast may get lost. */
+void edgeist_net_result(const char* stream, const char* label, unsigned per_cent);
 
 /* Commands for the application: one line of text per UDP datagram to EDGEIST_BOARD_COMMAND_PORT
  * (7012; 0 turns it off), sent to this board (boards/common/tools/sensor_teach.py, or any script).

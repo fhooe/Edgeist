@@ -35,6 +35,7 @@
 #include "edgeist_board.h"
 #include "edgeist_board_config.h"
 #include "edgeist_net.h"
+#include "edgeist_results.h"
 #include "edgeist_net_sockets.h"
 
 #define ANNOUNCE_INTERVAL_MS 5000U
@@ -291,9 +292,22 @@ static int own_address(uint32_t address)
     return 0;
 }
 
-/* One datagram may hold several lines; at most STATUS_MAX_BYTES are used. The board's own status
- * lines come back where the stack delivers a broadcast to its own sockets (Linux): edgeist_net_status()
- * has shown them already. */
+/* A result (edgeist_results.h) goes into the table of results, which the application's task writes
+ * too (edgeist_net_result()): the lock of the status lines keeps them apart. 1: `line` was one. */
+static int result_line(const char* line, uint32_t sender)
+{
+    if (strncmp(line, EDGEIST_RESULT_PREFIX, sizeof(EDGEIST_RESULT_PREFIX) - 1U) != 0) {
+        return 0;
+    }
+    edgeist_net_os_lock(g_status_lock);
+    const int taken = edgeist_display_line(line, sender, board_millis());
+    edgeist_net_os_unlock(g_status_lock);
+    return taken;
+}
+
+/* One datagram may hold several lines; at most STATUS_MAX_BYTES are used. The board's own lines
+ * come back where the stack delivers a broadcast to its own sockets (Linux): edgeist_net_status()
+ * and edgeist_net_result() have shown them already. */
 static void receive_status(int fd, uint8_t* buffer)
 {
     struct sockaddr_in sender;
@@ -309,7 +323,7 @@ static void receive_status(int fd, uint8_t* buffer)
         if (*c == '\n' || *c == '\r' || *c == '\0') {
             const char end = *c;
             *c = '\0';
-            if (c != start) {
+            if (c != start && !result_line(start, sender.sin_addr.s_addr)) {
                 board_status_line(start);
             }
             if (end == '\0') {
@@ -408,6 +422,9 @@ static void service_task(void* argument)
         const uint32_t now = board_millis();
         edgeist_net_wlan_step(now);
         address_step(announcer, now, &announce_timer);
+        edgeist_net_os_lock(g_status_lock);
+        edgeist_display_tick(now); /* results that were not heard of leave the displays */
+        edgeist_net_os_unlock(g_status_lock);
         if (now - echo_timer >= ECHO_REPORT_INTERVAL_MS) {
             echo_timer = now;
             if (g_echo_datagrams != echo_reported[0] || g_echo_bytes != echo_reported[1]) {
@@ -485,22 +502,46 @@ int edgeist_net_interface(unsigned index, edgeist_net_interface_t* info)
     return 0;
 }
 
+/* A line as a broadcast to the status port; call with the lock of the status lines held. */
+static void broadcast_line(const char* text)
+{
+    size_t length = strlen(text);
+    if (length > STATUS_MAX_BYTES) {
+        length = STATUS_MAX_BYTES;
+    }
+    if (g_status_socket < 0) {
+        g_status_socket = open_udp(0U, 1);
+    }
+    if (g_status_socket >= 0) {
+        broadcast(g_status_socket, (uint16_t)EDGEIST_BOARD_STATUS_PORT, text, length, NULL);
+    }
+}
+
 void edgeist_net_status(const char* text)
 {
     board_status_line(text);
     if (!g_started || EDGEIST_BOARD_STATUS_PORT == 0U || g_status_lock == NULL) {
         return;
     }
-    size_t length = strlen(text);
-    if (length > STATUS_MAX_BYTES) {
-        length = STATUS_MAX_BYTES;
+    edgeist_net_os_lock(g_status_lock);
+    broadcast_line(text);
+    edgeist_net_os_unlock(g_status_lock);
+}
+
+void edgeist_net_result(const char* stream, const char* label, unsigned per_cent)
+{
+    char line[EDGEIST_RESULT_LINE_BYTES];
+    if (edgeist_result_format(line, sizeof(line), stream, label, per_cent) == 0U) {
+        return;
+    }
+    if (!g_started || g_status_lock == NULL) {
+        (void)edgeist_display_line(line, 0U, board_millis()); /* no other task yet: this board's own display */
+        return;
     }
     edgeist_net_os_lock(g_status_lock);
-    if (g_status_socket < 0) {
-        g_status_socket = open_udp(0U, 1);
-    }
-    if (g_status_socket >= 0) {
-        broadcast(g_status_socket, (uint16_t)EDGEIST_BOARD_STATUS_PORT, text, length, NULL);
+    (void)edgeist_display_line(line, 0U, board_millis());
+    if (EDGEIST_BOARD_STATUS_PORT != 0U) {
+        broadcast_line(line);
     }
     edgeist_net_os_unlock(g_status_lock);
 }

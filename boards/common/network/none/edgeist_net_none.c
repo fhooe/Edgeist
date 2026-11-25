@@ -2,6 +2,7 @@
  * A cluster build needs the lwIP variant; the firmware CMake refuses the combination. */
 #include "edgeist_board.h"
 #include "edgeist_net.h"
+#include "edgeist_results.h"
 
 void edgeist_net_mac_address(uint8_t mac[6])
 {
@@ -71,6 +72,13 @@ void edgeist_net_reply(const void* data, size_t length)
 void edgeist_net_status(const char* text)
 {
     board_status_line(text);
+}
+
+void edgeist_net_result(const char* stream, const char* label, unsigned per_cent)
+{
+    /* This board's own display; what the application no longer reports leaves it with the next result. */
+    edgeist_display_tick(board_millis());
+    edgeist_display_result(stream, label, per_cent, board_millis());
 }
 
 int edgeist_net_datagram_open(uint16_t port, void* storage, size_t storage_bytes)

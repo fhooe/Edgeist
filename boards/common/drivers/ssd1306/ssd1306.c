@@ -115,6 +115,44 @@ void ssd1306_text_row(ssd1306_t* display, unsigned row, const char* text, int in
     }
 }
 
+void ssd1306_text_row2(ssd1306_t* display, unsigned row, const char* text)
+{
+    const unsigned page = row * 2U;
+    if (page + 1U >= display->pages) {
+        return;
+    }
+    uint8_t upper[SSD1306_WIDTH];
+    uint8_t lower[SSD1306_WIDTH];
+    memset(upper, 0, sizeof(upper));
+    memset(lower, 0, sizeof(lower));
+    const unsigned columns = SSD1306_WIDTH / (2U * FONT5X8_WIDTH);
+    for (unsigned column = 0; column < columns && text[column] != '\0'; ++column) {
+        const uint8_t* cell = font5x8_cell((uint8_t)text[column]);
+        for (unsigned x = 0; x < FONT5X8_WIDTH; ++x) {
+            /* A column of 8 pixels (bit 0 at the top) becomes one of 16: every bit twice. */
+            uint16_t tall = 0;
+            for (unsigned bit = 0; bit < 8U; ++bit) {
+                if ((cell[x] & (1U << bit)) != 0U) {
+                    tall |= (uint16_t)(3U << (2U * bit));
+                }
+            }
+            const unsigned at = (column * FONT5X8_WIDTH + x) * 2U;
+            upper[at] = (uint8_t)(tall & 0xFFU);
+            upper[at + 1U] = upper[at];
+            lower[at] = (uint8_t)(tall >> 8);
+            lower[at + 1U] = lower[at];
+        }
+    }
+    if (memcmp(display->frame[page], upper, sizeof(upper)) != 0) {
+        memcpy(display->frame[page], upper, sizeof(upper));
+        display->dirty |= (uint8_t)(1U << page);
+    }
+    if (memcmp(display->frame[page + 1U], lower, sizeof(lower)) != 0) {
+        memcpy(display->frame[page + 1U], lower, sizeof(lower));
+        display->dirty |= (uint8_t)(1U << (page + 1U));
+    }
+}
+
 int ssd1306_flush(ssd1306_t* display)
 {
     for (unsigned page = 0; page < display->pages; ++page) {

@@ -7,7 +7,10 @@
  * Console: no serial connection is used; printf goes to an RTT buffer that the debugger reads
  * (rtt_console.c, tools/console.py).
  * LEDs (active high, jumper J18 LED_EN installed): PG6 = OK, PG7 = no network link, PG8 = error.
- * Display (display.c): log of the test status lines of the network (board_status_line()).
+ * Display (display.c): the classes the models of the network recognise, in large letters
+ * (board_display_rows()); nothing else. Status lines go to the console. A build with
+ * EDGEIST_BOARD_DISPLAY=status (BOARD_DISPLAY_STATUS) shows a log of the status lines instead, as
+ * the board did until November 2026.
  */
 #include <stdio.h>
 
@@ -68,17 +71,35 @@ void board_init(void)
     setvbuf(stdout, NULL, _IONBF, 0);
     led_config();
     if (display_init() == 0) {
+#if BOARD_DISPLAY_STATUS
         display_header("Edgeist-Teststatus      MCBSTM32F200");
+#else
+        display_header("Edgeist: erkannte Klasse    MCBSTM32F200");
+#endif
     } else {
         printf("Display: no HX8347-D answers (identifier %04x), the status log stays off\r\n", (unsigned)display_controller_id);
     }
 }
 
+#if BOARD_DISPLAY_STATUS
 /* Status lines of this board and of the network (edgeist_board.h) go to the display. */
 void board_status_line(const char* text)
 {
     display_log(text);
 }
+#else
+/* Status lines of this board and of the network (edgeist_board.h): on the console. */
+void board_status_line(const char* text)
+{
+    printf("Status: %s\r\n", text);
+}
+
+/* What the display shows: the rows the firmware passes, the classes that are recognised. */
+void board_display_rows(const char* const* rows, size_t count)
+{
+    display_rows(rows, count);
+}
+#endif
 
 /* printf -> _write (startup/syscalls.c) -> __io_putchar -> RTT buffer. */
 int __io_putchar(int ch)

@@ -1,7 +1,7 @@
-/* Heltec WiFi Kit 8: the OLED as status display (display.h), on the common SSD1306 driver
+/* Heltec WiFi Kit 8: the OLED (display.h), on the common SSD1306 driver
  * (boards/common/drivers/ssd1306) and the I2C driver of the ESP8266 RTOS SDK, which drives the bus
- * in software. Status lines come from the network's service task and from the application: a mutex
- * keeps them apart. */
+ * in software. Rows and status lines come from the network's service task and from the
+ * application: a mutex keeps them apart. */
 #include "display.h"
 
 #include <stdio.h>
@@ -18,6 +18,8 @@
 #define I2C_PORT I2C_NUM_0
 #define I2C_TIMEOUT_TICKS pdMS_TO_TICKS(50)
 #define MAX_COLUMNS 25U /* 128 / 5 */
+#define BIG_COLUMNS 12U /* in double size */
+#define TEXT_ROWS 4U /* 32 / 8 */
 #define LOG_ROWS 3U /* below the header */
 
 static ssd1306_t g_display;
@@ -205,6 +207,40 @@ void display_log(const char* text)
     } while (at < length);
     for (unsigned i = 0; i < LOG_ROWS; ++i) {
         ssd1306_text_row(&g_display, 1U + i, i < g_used ? g_lines[i] : "", 0);
+    }
+    (void)ssd1306_flush(&g_display);
+    unlock();
+}
+
+void display_rows(const char* const* rows, size_t count)
+{
+    if (!g_ready) {
+        return;
+    }
+    if (count > TEXT_ROWS) {
+        count = TEXT_ROWS;
+    }
+    static const char* const idle[] = { "Edgeist" };
+    if (count == 0U) {
+        rows = idle;
+        count = 1U;
+    }
+    char text[TEXT_ROWS][MAX_COLUMNS + 1U];
+    size_t longest = 0;
+    for (size_t i = 0; i < count; ++i) {
+        to_latin1(rows[i], text[i], sizeof(text[i]));
+        const size_t length = strlen(text[i]);
+        longest = length > longest ? length : longest;
+    }
+    lock();
+    if (count <= TEXT_ROWS / 2U && longest <= BIG_COLUMNS) {
+        for (unsigned i = 0; i < TEXT_ROWS / 2U; ++i) {
+            ssd1306_text_row2(&g_display, i, i < count ? text[i] : "");
+        }
+    } else {
+        for (unsigned i = 0; i < TEXT_ROWS; ++i) {
+            ssd1306_text_row(&g_display, i, i < count ? text[i] : "", 0);
+        }
     }
     (void)ssd1306_flush(&g_display);
     unlock();

@@ -236,6 +236,15 @@ target_compile_definitions(edgeist_sensor_teaching_tests PRIVATE EDGEIST_SOURCE_
 # datagram of a sample, the queue between a sensor node and the board that processes its samples.
 edgeist_add_test(edgeist_sensor_streams_tests test_sensor_streams.cpp)
 target_include_directories(edgeist_sensor_streams_tests PRIVATE ${PROJECT_SOURCE_DIR}/boards/common/app)
+# What the displays of the network show (boards/common/firmware/edgeist_results.c): the line of a
+# result, the table of the newest result of every stream and its rows; and the text in double size
+# of the OLED driver that shows them (boards/common/drivers/ssd1306).
+if(CMAKE_C_COMPILER_LOADED)
+    edgeist_add_test(edgeist_display_results_tests test_display_results.cpp ${PROJECT_SOURCE_DIR}/boards/common/firmware/edgeist_results.c
+        ${PROJECT_SOURCE_DIR}/boards/common/drivers/ssd1306/ssd1306.c ${PROJECT_SOURCE_DIR}/boards/common/drivers/ssd1306/font5x8.c)
+    target_include_directories(edgeist_display_results_tests PRIVATE ${PROJECT_SOURCE_DIR}/boards/common/include
+        ${PROJECT_SOURCE_DIR}/boards/common/drivers/ssd1306 ${PROJECT_SOURCE_DIR}/boards/common/drivers/sensor_i2c)
+endif()
 # The session of the gesture showcase (examples/gestures/run.py) against a stand-in board on the
 # loopback interface. On the PC only: a cross build runs test programs on its board, not scripts.
 if(NOT CMAKE_CROSSCOMPILING)

@@ -41,17 +41,24 @@ uint32_t board_millis(void);
 
 void board_led(board_led_t led, int on);
 
-/* Optional: one line for a status display of the board (UTF-8). The firmware calls it with
- * its own events and with the status lines it receives from the network
- * (edgeist_net_status()). A board without a display need not define it: the default does
- * nothing (boards/common/firmware/board_status.c). */
+/* Optional: one line of status (UTF-8). The firmware calls it with its own events and with the
+ * status lines it receives from the network (edgeist_net_status()). A board need not define
+ * it: the default does nothing (boards/common/firmware/board_status.c). A board with a display
+ * does not show these lines unless it is built to (the boards that have one: their README);
+ * its display is for board_display_rows(). */
 void board_status_line(const char* text);
 
-/* Optional: the address of the board's primary network interface for a status display
- * ("192.168.178.57", "" while it has none). The network layer calls it whenever the address
- * changes. A board without a display need not define it: the default does nothing
- * (boards/common/firmware/board_status.c). */
+/* Optional: the address of the board's primary network interface ("192.168.178.57", "" while it
+ * has none), for a board that shows its status. The network layer calls it whenever the address
+ * changes. The default does nothing (boards/common/firmware/board_status.c). */
 void board_status_address(const char* text);
+
+/* Optional: what a display of the board shows, as `count` rows of text (UTF-8); they replace all
+ * rows shown before, and 0 rows mean there is nothing to show at present. The rows are few and
+ * short (the firmware passes the classes the models of the network recognise, edgeist_results.h):
+ * a display may use large letters when they fit. The default does nothing
+ * (boards/common/firmware/board_status.c). */
+void board_display_rows(const char* const* rows, size_t count);
 
 /* The 96-bit unique device ID of the chip (an ESP32: its factory MAC address, zero-padded). */
 void board_unique_id(uint32_t uid[3]);

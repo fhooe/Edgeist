@@ -273,6 +273,7 @@ void edgeist_net_poll(void)
         board_netif_link_check(&g_netif);
     }
     address_step(now);
+    edgeist_net_status_poll(now);
 #if EDGEIST_BOARD_ECHO_PORT != 0
     if (now - g_echo_timer >= ECHO_REPORT_INTERVAL_MS) {
         g_echo_timer = now;

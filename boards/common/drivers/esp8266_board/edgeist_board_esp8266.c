@@ -4,7 +4,7 @@
  *
  * Hardware abstraction (no Edgeist code), built into the "board" component of every ESP8266 board
  * next to its own board.c, which adds board_init(), board_name(), board_led() and, with a
- * display, board_status_line(). The partition table of the board (partitions.csv) has a data
+ * display, board_display_rows() and board_status_line(). The partition table of the board (partitions.csv) has a data
  * partition named "edgeist" in the flash window the cache maps (the first MiB, with the
  * application). */
 #include <stdio.h>

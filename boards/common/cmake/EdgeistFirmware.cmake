@@ -603,6 +603,22 @@ endmacro()
 # edgeist_linux_firmware()): the application EDGEIST_BOARD_APP selects, the defaults of the optional
 # functions of edgeist_board.h, the sensors and the camera (the board's, or none), the assets, and the
 # Edgeist libraries with the platform drivers and the cluster transport.
+# For a board with a display: what it shows. Declares the setting EDGEIST_BOARD_DISPLAY and sets
+# `out` to 1 for "status" (a log of the status lines, as until November 2026) and to 0 for
+# "results" (the default: the classes the models of the network recognise, nothing else). The
+# board's own sources read it as a compile definition of theirs; the Edgeist code does not.
+function(edgeist_display_setting out)
+    set(EDGEIST_BOARD_DISPLAY "results" CACHE STRING "What the board's display shows: 'results' (the classes the models of the network recognise) or 'status' (a log of the status lines)")
+    set_property(CACHE EDGEIST_BOARD_DISPLAY PROPERTY STRINGS results status)
+    if(EDGEIST_BOARD_DISPLAY STREQUAL "status")
+        set(${out} 1 PARENT_SCOPE)
+    elseif(EDGEIST_BOARD_DISPLAY STREQUAL "results")
+        set(${out} 0 PARENT_SCOPE)
+    else()
+        message(FATAL_ERROR "EDGEIST_BOARD_DISPLAY=${EDGEIST_BOARD_DISPLAY}: expected 'results' or 'status'")
+    endif()
+endfunction()
+
 function(_edgeist_firmware_application target)
     cmake_parse_arguments(ARG "" "PLATFORM;TRANSPORT" "SENSOR_SOURCES;CAMERA_SOURCES" ${ARGN})
     set(_common ${EDGEIST_BOARDS_COMMON_DIR})
@@ -635,7 +651,8 @@ function(_edgeist_firmware_application target)
     else()
         set(_camera_sources ${_common}/firmware/camera_none.c)
     endif()
-    target_sources(${target} PRIVATE ${_common}/firmware/board_status.c ${_sensor_sources} ${_camera_sources} ${_app_sources} ${_common}/app/assets.S)
+    target_sources(${target} PRIVATE ${_common}/firmware/board_status.c ${_common}/firmware/edgeist_results.c ${_sensor_sources} ${_camera_sources}
+        ${_app_sources} ${_common}/app/assets.S)
     target_include_directories(${target} PRIVATE
         ${_common}/app
         ${EDGEIST_ROOT_DIR}/examples/common/include # default_partitions.hpp, shared with examples/distributed_host

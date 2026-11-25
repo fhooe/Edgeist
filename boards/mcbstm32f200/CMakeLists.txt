@@ -88,3 +88,8 @@ edgeist_firmware(
         ${_board}/edgeist
     LWIP_DEFINITIONS ${_mcb_lwip_definitions}
 )
+
+# What the display shows: the classes the models of the network recognise ("results"), or a log
+# of the status lines ("status", as until November 2026).
+edgeist_display_setting(_mcb_display_status)
+set_source_files_properties(${_board}/board/board.c PROPERTIES COMPILE_DEFINITIONS "BOARD_DISPLAY_STATUS=${_mcb_display_status}")
