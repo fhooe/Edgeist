@@ -11,6 +11,14 @@
  * (QspiNorFlashDriver). Afterwards the SMIF's caches and the Cortex-M55's data cache forget what
  * they held of the changed range.
  *
+ * The SMIF must have finished a transfer before the next one starts and before its mode changes
+ * (cy_smif.h: Cy_SMIF_BusyCheck() ends every transaction; Cy_SMIF_SetMode(): no XIP access during
+ * an MMIO transaction). A blocking transfer returns when its last byte has left or filled the FIFO,
+ * which is a little earlier: wait_idle() closes the gap. Without it the firmware stopped for good
+ * in 10 of 12 commits that followed a training in the sensor application, after the header of the
+ * slot was written (found 2026-11-24; prints between the steps of the commit hid it, and commits
+ * of untrained weights went through, 3 of 3, for a reason that is not known). With it: 10 of 10.
+ *
  * Commands (S25HS512T, SPI 1-1-1): 06h write enable, 05h read status register 1 (bit 0: busy),
  * DCh erase a 256 KiB sector (4-byte address), 12h program a 256-byte page (4-byte address). */
 #include <string.h>
@@ -33,6 +41,7 @@
 #define PAGE_BYTES 256U
 #define ERASE_TIMEOUT_MS 10000U /* data sheet: at most 5.8 s for a 256 KiB sector */
 #define PROGRAM_TIMEOUT_MS 20U /* data sheet: at most 1.7 ms for a page */
+#define IDLE_TIMEOUT_MS 100U /* the SMIF finishing a transfer of a few bytes: microseconds */
 #define LAST 1U
 #define NOT_LAST 0U
 
@@ -54,14 +63,29 @@ int board_qspi_init(void)
     return 0;
 }
 
+/* Waits until the SMIF has finished its transfer (the select line is released). 0, or -1 when it
+ * stays busy for IDLE_TIMEOUT_MS. */
+static int wait_idle(void)
+{
+    const uint32_t start = board_millis();
+    while (Cy_SMIF_BusyCheck(QSPI)) {
+        if (board_millis() - start > IDLE_TIMEOUT_MS) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/* Sends a command; `last`: nothing follows it in this transaction, which is then over on return. */
 static int send_command(uint8_t command, uint32_t offset, int with_address, uint32_t last)
 {
     const uint8_t address[4] = { (uint8_t)(offset >> 24U), (uint8_t)(offset >> 16U), (uint8_t)(offset >> 8U), (uint8_t)offset };
-    return Cy_SMIF_TransmitCommand(QSPI, command, CY_SMIF_WIDTH_SINGLE, with_address ? address : NULL, with_address ? 4UL : 0UL,
-               CY_SMIF_WIDTH_SINGLE, QSPI_SELECT, last, &g_context)
-            == CY_SMIF_SUCCESS
-        ? 0
-        : -1;
+    if (Cy_SMIF_TransmitCommand(QSPI, command, CY_SMIF_WIDTH_SINGLE, with_address ? address : NULL, with_address ? 4UL : 0UL, CY_SMIF_WIDTH_SINGLE,
+            QSPI_SELECT, last, &g_context)
+        != CY_SMIF_SUCCESS) {
+        return -1;
+    }
+    return last == LAST ? wait_idle() : 0;
 }
 
 static int wait_ready(uint32_t timeout_ms)
@@ -70,7 +94,7 @@ static int wait_ready(uint32_t timeout_ms)
     for (;;) {
         uint8_t status = 0xFFU;
         if (send_command(CMD_READ_STATUS, 0U, 0, NOT_LAST) != 0
-            || Cy_SMIF_ReceiveDataBlocking(QSPI, &status, 1UL, CY_SMIF_WIDTH_SINGLE, &g_context) != CY_SMIF_SUCCESS) {
+            || Cy_SMIF_ReceiveDataBlocking(QSPI, &status, 1UL, CY_SMIF_WIDTH_SINGLE, &g_context) != CY_SMIF_SUCCESS || wait_idle() != 0) {
             return -1;
         }
         if ((status & STATUS_BUSY) == 0U) {
@@ -85,11 +109,13 @@ static int wait_ready(uint32_t timeout_ms)
 
 static void command_mode(void)
 {
+    (void)wait_idle(); /* a read of the mapped flash may still be on its way */
     Cy_SMIF_SetMode(QSPI, CY_SMIF_NORMAL);
 }
 
 static void memory_mode(uint32_t offset, uint32_t size)
 {
+    (void)wait_idle();
     Cy_SMIF_SetMode(QSPI, CY_SMIF_MEMORY);
     (void)Cy_SMIF_CacheInvalidate(QSPI, CY_SMIF_CACHE_BOTH);
     const uint32_t start = (BOARD_QSPI_BASE + offset) & ~31UL; /* whole cache lines of 32 bytes */
@@ -132,7 +158,8 @@ int board_qspi_program(uint32_t offset, const uint8_t* data, uint32_t size)
         if (result == 0) {
             result = send_command(CMD_PROGRAM_PAGE, at, 1, NOT_LAST);
         }
-        if (result == 0 && Cy_SMIF_TransmitDataBlocking(QSPI, data + done, length, CY_SMIF_WIDTH_SINGLE, &g_context) != CY_SMIF_SUCCESS) {
+        if (result == 0
+            && (Cy_SMIF_TransmitDataBlocking(QSPI, data + done, length, CY_SMIF_WIDTH_SINGLE, &g_context) != CY_SMIF_SUCCESS || wait_idle() != 0)) {
             result = -1;
         }
         if (result == 0) {
