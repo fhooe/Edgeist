@@ -9,7 +9,7 @@
 #   boards/heltec-wifi-kit-8/tools/console.py --reset               (console, 115200 8N1)
 #
 # Layout (as in every boards/<name>):
-#   board/    board_init(), the OLED as status display (edgeist_board.h); component "board"
+#   board/    board_init(), the OLED (edgeist_board.h); component "board"
 #   network/  the network interface: WLAN station (edgeist_netif_wlan.h)
 #   edgeist/  which Edgeist platform drivers this chip uses (board_platform.hpp)
 #   main/     the shared firmware: boards/common/cmake/EdgeistEspIdf.cmake

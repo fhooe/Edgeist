@@ -28,13 +28,15 @@ versioned separately.
     TFT of the MCBSTM32F200 (`display_rows()`), double size on the OLED of the Heltec
     (`ssd1306_text_row2()` in the common SSD1306 driver). Status lines go to their console
     (`board_status_line()`), the Heltec no longer shows its address.
-  - `-DEDGEIST_BOARD_DISPLAY=status` builds either board with the log of status lines it had,
-    and without results.
+  - **Removed**: the log of status lines on the displays with its code (`display_log()` of both
+    boards, the Heltec's header with its address) and the board function
+    `board_status_address()`, which only that header used; a board that defined it can drop it.
+    There is no build that brings the log back.
   - On the PC: `boards/common/tools/net_status.py --result 93 Kippen` sends a result to try a
     display; the three dashboards keep results apart from status lines and show what a display
     shows.
-  - **Not seen on a display**: neither board was in the lab. Both variants of both boards build
-    without a warning (MCBSTM32F200: 130,056 of 131,072 bytes of RAM), the head's results were
+  - **Not seen on a display**: neither board was in the lab. Both boards build without a
+    warning (MCBSTM32F200: 129,688 of 131,072 bytes of RAM), the head's results were
     read in the network (every 2.4 s from a cluster of two boards), a CodeCell C6 with the new
     firmware printed a status line and kept a result out of its status lines, and the rows and
     the double-size text are tested on the PC (`edgeist_display_results_tests`).

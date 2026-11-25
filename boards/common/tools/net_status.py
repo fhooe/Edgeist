@@ -20,10 +20,6 @@ As a module: ``send_status(text, to=None, port=7010)``, ``send_result(label, per
 ``parse_result(line)`` and ``display_rows(results)``. Text is UTF-8; at most 120 bytes of a status
 line are used by the boards. A result is the line ``class<TAB>stream<TAB>label<TAB>per cent``
 (boards/common/include/edgeist_results.h): a stream's name has up to 11 bytes, a label up to 27.
-
-A build of a display board with ``-DEDGEIST_BOARD_DISPLAY=status`` shows the status lines instead,
-as a log (lines with "PASS" in green, with "FAIL" or "Fehler" in red, lines that start with
-"Test " or "== " in yellow on the MCBSTM32F200), and no results.
 """
 import argparse
 import socket

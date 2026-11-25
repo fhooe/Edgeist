@@ -99,8 +99,8 @@ int edgeist_net_interface(unsigned index, edgeist_net_interface_t* info);
  * doing. It goes to this board's own board_status_line() and, on every interface that is ready,
  * as a UDP broadcast to EDGEIST_BOARD_STATUS_PORT. Every board listens there and passes what it
  * receives to board_status_line(): the ESP32 boards and the boards with a display print the
- * lines on their console, the other boards ignore them. The displays do not show them (unless a
- * board is built with EDGEIST_BOARD_DISPLAY=status): a display is for edgeist_net_result().
+ * lines on their console, the other boards ignore them. The displays do not show them: a
+ * display is for edgeist_net_result().
  * boards/common/tools/net_status.py sends such lines from the laptop, and the dashboards list
  * them. */
 void edgeist_net_status(const char* text);

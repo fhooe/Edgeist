@@ -67,7 +67,7 @@ NUCLEO-H563ZI (Cortex-M33), NUCLEO-F767ZI (Cortex-M7), NUCLEO-N657X0-Q (Cortex-M
 (NXP, Cortex-M33) und Keil MCBSTM32F200 (Cortex-M3 ohne FPU). Fünf sind über WLAN angebunden:
 SparkFun Thing Plus ESP32, Wemos LOLIN32 und D1 Mini ESP32 (ESP32, Xtensa LX6, die Kernel auf beiden
 Kernen), Microbots CodeCell C6 (ESP32-C6, RISC-V) und Heltec WiFi Kit~8 (ESP8266, mit
-OLED-Statusanzeige). Das elfte ist ein Linux-Board: der Raspberry Pi Zero W (ARM1176) mit seiner
+OLED). Das elfte ist ein Linux-Board: der Raspberry Pi Zero W (ARM1176) mit seiner
 Kamera, auf der torchvisions MobileNets bitgleich zum PC rechnen. Das zwölfte ist das PSOC Edge E84
 AI Kit (Infineon, Cortex-M55 mit einem sicheren Starter auf dem Cortex-M33, FreeRTOS, WLAN über
 Infineons WHD unter lwIP, 16 Sensorkanäle). Das dreizehnte, das Sipeed M0S Dock (Bouffalo BL616,
@@ -1169,7 +1169,8 @@ v4.0, GCC~8.4), mit der Netzwerkschicht der ESP32-Boards (gemeinsamer Teil
 \pfad{boards/common/network/espressif}, eigenes Backend \pfad{esp8266}) und dem neuen
 \pfad{platform/esp8266}. \textbf{Am Board (20.11.2026):} Inferenz, Retraining und Checkpoints über
 Resets mit dem kleinen Modell aus \pfad{examples/mnist_tiny}; WLAN mit DHCP, Adressmeldung, Ping,
-UDP- und TCP-Echo; das OLED als Statusanzeige wie beim MCB; Cluster mit dem PC als Worker, bitgleich
+UDP- und TCP-Echo; das OLED als Statusanzeige wie beim MCB (seit dem 25.11.2026 zeigen beide
+Displays nur noch die erkannte Klasse); Cluster mit dem PC als Worker, bitgleich
 zum PC allein. Als Koordinator eines MNIST-Modells reicht der Datenspeicher nicht.
 \end{hinweis}
 
@@ -1350,7 +1351,7 @@ RAM (176,5\,KiB statisch), 16\,MiB Flash mit 4-KiB-Sektoren, Konsole und Flashen
 USB-Seriell/JTAG-Einheit des Chips. Der \textbf{Wemos LOLIN32}: ESP32 der Revision v1.0 mit
 4\,MiB Flash und einer LED. Der \textbf{D1 Mini ESP32}: derselbe Chip in der Größe eines D1 Mini;
 mit ihm rechnen die Kernel jedes ESP32 auf beiden Kernen. Und der \textbf{Heltec WiFi Kit~8}: ESP8266 ohne FPU mit 80\,KiB
-Datenspeicher, ESP8266 RTOS SDK statt ESP-IDF, OLED als Statusanzeige. Schließlich der
+Datenspeicher, ESP8266 RTOS SDK statt ESP-IDF, ein OLED, das die erkannte Klasse zeigt. Schließlich der
 \textbf{Raspberry Pi Zero W}: ein ARM1176 mit 1\,GHz unter Linux, 512\,MiB, Checkpoints in einer Datei,
 die Kamera als Datenquelle. Und das \textbf{PSOC Edge E84 AI Kit}: Cortex-M55 mit 400\,MHz neben einem
 Cortex-M33 als sicherem Starter, 5\,MiB SoCMEM, Checkpoints im QSPI-Flash, WLAN über die WHD und lwIP,

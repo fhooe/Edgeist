@@ -191,9 +191,6 @@ static void address_step(int announcer, uint32_t now, uint32_t* announce_timer)
     for (unsigned i = 0; i < edgeist_net_iface_count; ++i) {
         edgeist_net_iface_t* iface = &edgeist_net_ifaces[i];
         if (!iface_ready(iface)) {
-            if (iface->primary && iface->reported != 0U) {
-                board_status_address("");
-            }
             iface->reported = 0U;
             continue;
         }
@@ -209,9 +206,6 @@ static void address_step(int announcer, uint32_t now, uint32_t* announce_timer)
         char status[64];
         snprintf(status, sizeof(status), "Adresse %s (%s, %s)", text, via, edgeist_net_link_name(iface->link));
         board_status_line(status);
-        if (iface->primary) {
-            board_status_address(text);
-        }
         announce_now = 1;
     }
     if (announcer < 0 || EDGEIST_BOARD_ANNOUNCE_PORT == 0U) {

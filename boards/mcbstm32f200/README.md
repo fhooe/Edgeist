@@ -18,8 +18,8 @@ the board.
 | Ethernet | DHCP, address announcement, ping 0.15 ms, UDP echo 0.48 ms, 2 MB TCP echo at 4.0 MB/s; a PHY that loses its configuration during a TCP stream is restored, the stream continues |
 | Cluster | node 4 of a five-board cluster (layers [4, 6) of the 784-16-16-10 MLP): same losses as one board, checkpoints on all boards, rejoins after its own reset; see `../README.md`, "Cluster over Ethernet" |
 | Distributed `train_compare` | node 4 of the five boards for MobileNetV1, V2 and V3-Small (the trained classifier and the layers in front of it), for the stacked LSTM and GRU and for the largest MobileNetV3-Small it can hold (width 0.285, 552 KB image, 97 % of its flash): PASS against the PC (`examples/train_compare/README.md`, section 14). Too small for width 0.35 (811 KB image): it then runs its default firmware and shows the status |
-| Display | the 2.4" TFT (HX8347-D over the FSMC) shows the class the models of the network recognise, in large letters, and nothing else; a build with `-DEDGEIST_BOARD_DISPLAY=status` shows a log of the status lines instead (UDP port 7010), see below |
-| Memory | default firmware: 130056 of 131072 bytes of RAM (heap 4 KiB since the display); measured high-water marks: stack 2.1 of 6 KiB, heap about 1 KiB |
+| Display | the 2.4" TFT (HX8347-D over the FSMC) shows the class the models of the network recognise, in large letters, and nothing else (it comes on UDP port 7010), see below |
+| Memory | default firmware: 129688 of 131072 bytes of RAM (heap 4 KiB since the display); measured high-water marks: stack 2.1 of 6 KiB, heap about 1 KiB |
 
 ## Build, flash, console
 
@@ -91,27 +91,14 @@ python3 boards/common/tools/net_status.py --result 93 --keep 20 Kippen
 Status lines (`board_status_line()`: the board's address, the progress of a test, what a
 script on the PC sends) go to the console (RTT, `tools/console.py`) as `Status: ...`.
 
-**The log of status lines, as until 2026-11-25.** A build with
-`-DEDGEIST_BOARD_DISPLAY=status` shows the status lines instead of the classes: 40 columns, a
-header line and 17 log lines; new lines push the old ones up; a long line is wrapped and
-indented by two blanks. Lines with `PASS` are green, lines with `FAIL` or `Fehler` red, lines
-that start with `Test ` or `== ` yellow. The lines come from two places, both through the board
-hook `board_status_line()`:
-
-- **UDP port 7010** (`EDGEIST_BOARD_STATUS_PORT`): every board with network listens there
-  (`boards/common/network/lwip/edgeist_net_status.c`) and hands each received line (UTF-8,
-  at most 120 bytes) to the hook. The PC sends with `boards/common/tools/net_status.py "text"`
-  (broadcast, or `--to <address>`); `examples/train_compare/cluster_test.py` sends every phase
-  of its scenarios.
-- **The firmware itself**: `edgeist_net_status(text)` calls the local hook and broadcasts the
-  line to port 7010 once the network is up. The `train_compare` coordinator reports the
-  connected cluster, the phases (`Lokal`, `Verteilt`, steps, loss, accuracy) and errors; the
-  board shows its own address and, as a node, its layers.
+Until 2026-11-25 the display was a log of these status lines (40 columns, 17 lines, `PASS` in
+green and `FAIL` in red), fed by the tests of the lab; that log and its code are gone, and the
+status lines of a test are listed by the dashboards.
 
 Without the display (another board) the hooks are empty weak functions
 (`boards/common/firmware/board_status.c`). The class display was written on 2026-11-25 without
-the board in the lab: it builds without a warning in both variants, the rows it gets are
-tested on the PC (`tests/test_display_results.cpp`), how it looks on the TFT has not been seen.
+the board in the lab: it builds without a warning, the rows it gets are tested on the PC
+(`tests/test_display_results.cpp`), how it looks on the TFT has not been seen.
 
 ## Ethernet driver
 

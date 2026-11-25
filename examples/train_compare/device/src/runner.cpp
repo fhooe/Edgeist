@@ -311,7 +311,7 @@ namespace {
             return Status::success();
         }
 
-        // One line for the status display (RunOptions::status), printf-style.
+        // One line of progress (RunOptions::status), printf-style.
         auto status(const char* format, ...) noexcept -> void
         {
             if (options_.status == nullptr) {

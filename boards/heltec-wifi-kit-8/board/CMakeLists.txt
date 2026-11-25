@@ -22,14 +22,3 @@ idf_component_register(
 )
 # The OLED has 32 pixel rows: the SSD1306 driver keeps 4 pages of display memory, not 8.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE SSD1306_MAX_PAGES=4U)
-
-# What the OLED shows: the classes the models of the network recognise ("results"), or a log of the
-# status lines with the board's address ("status", as until November 2026).
-set(EDGEIST_BOARD_DISPLAY "results" CACHE STRING "What the board's display shows: 'results' (the classes the models of the network recognise) or 'status' (a log of the status lines)")
-if(EDGEIST_BOARD_DISPLAY STREQUAL "status")
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE BOARD_DISPLAY_STATUS=1)
-elseif(EDGEIST_BOARD_DISPLAY STREQUAL "results")
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE BOARD_DISPLAY_STATUS=0)
-else()
-    message(FATAL_ERROR "EDGEIST_BOARD_DISPLAY=${EDGEIST_BOARD_DISPLAY}: expected 'results' or 'status'")
-endif()

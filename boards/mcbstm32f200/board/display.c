@@ -1,4 +1,4 @@
-/* Keil MCBSTM32F200: colour display as a text display (display.h). Written for this board, on the
+/* Keil MCBSTM32F200: colour display for rows of text in large letters (display.h). Written for this board, on the
  * registers of the FSMC and of the Himax HX8347-D controller; the power-on sequence of the
  * controller follows the one Keil's board support uses for this panel (AMPIRE
  * AM240320L8TNQW00H). */
@@ -16,23 +16,19 @@
 #define WIDTH 320U
 #define HEIGHT 240U
 #define HEADER_Y 0U
-#define LOG_Y 16U /* header, then a 3-pixel gap */
+#define BODY_Y 16U /* below the header and a 3-pixel gap */
 
 /* RGB565 */
 #define BLACK 0x0000U
 #define WHITE 0xFFFFU
-#define GREEN 0x07E0U
-#define RED 0xF800U
-#define YELLOW 0xFFE0U
 #define HEADER_BACKGROUND 0x0011U /* dark blue */
 
 volatile uint16_t display_controller_id;
 
 static int g_ready;
-static char g_lines[DISPLAY_LOG_LINES][DISPLAY_COLUMNS + 1]; /* Latin-1: the log, or the rows of display_rows() */
-static uint16_t g_colors[DISPLAY_LOG_LINES];
+static char g_rows[DISPLAY_ROWS][DISPLAY_COLUMNS + 1]; /* Latin-1: what the rows show now */
 static unsigned g_used;
-static unsigned g_scale; /* of the rows display_rows() drew last; 0: none yet */
+static unsigned g_scale; /* of the rows drawn last; 0: none yet */
 
 /* --- Bus ------------------------------------------------------------------------------------- */
 
@@ -219,47 +215,6 @@ static void to_latin1(const char* in, char* out, size_t capacity)
     out[used] = '\0';
 }
 
-static uint16_t color_of(const char* line)
-{
-    if (strstr(line, "FAIL") != NULL || strstr(line, "Fehler") != NULL) {
-        return RED;
-    }
-    if (strstr(line, "PASS") != NULL) {
-        return GREEN;
-    }
-    if (strstr(line, "Test ") == line || strstr(line, "== ") == line) {
-        return YELLOW;
-    }
-    return WHITE;
-}
-
-static void redraw_log(void)
-{
-    for (unsigned i = 0; i < DISPLAY_LOG_LINES; ++i) {
-        draw_row(LOG_Y + i * FONT8X13_HEIGHT, i < g_used ? g_lines[i] : "", i < g_used ? g_colors[i] : WHITE, BLACK);
-    }
-}
-
-static void append_row(const char* text, uint16_t color)
-{
-    if (g_used == DISPLAY_LOG_LINES) {
-        memmove(g_lines[0], g_lines[1], sizeof(g_lines[0]) * (DISPLAY_LOG_LINES - 1U));
-        memmove(&g_colors[0], &g_colors[1], sizeof(g_colors[0]) * (DISPLAY_LOG_LINES - 1U));
-        --g_used;
-        strncpy(g_lines[g_used], text, DISPLAY_COLUMNS);
-        g_lines[g_used][DISPLAY_COLUMNS] = '\0';
-        g_colors[g_used] = color;
-        ++g_used;
-        redraw_log();
-        return;
-    }
-    strncpy(g_lines[g_used], text, DISPLAY_COLUMNS);
-    g_lines[g_used][DISPLAY_COLUMNS] = '\0';
-    g_colors[g_used] = color;
-    draw_row(LOG_Y + g_used * FONT8X13_HEIGHT, g_lines[g_used], color, BLACK);
-    ++g_used;
-}
-
 /* --- display.h ----------------------------------------------------------------------------------- */
 
 int display_init(void)
@@ -290,33 +245,8 @@ void display_header(const char* text)
     draw_row(HEADER_Y, line, WHITE, HEADER_BACKGROUND);
 }
 
-void display_log(const char* text)
-{
-    if (!g_ready) {
-        return;
-    }
-    char converted[4U * DISPLAY_COLUMNS + 1U];
-    to_latin1(text, converted, sizeof(converted));
-    const uint16_t color = color_of(converted);
-    const size_t length = strlen(converted);
-    char row[DISPLAY_COLUMNS + 1];
-    size_t at = 0;
-    int first = 1;
-    do {
-        /* Continuation rows are indented by two blanks. */
-        const size_t indent = first ? 0U : 2U;
-        const size_t take = length - at < DISPLAY_COLUMNS - indent ? length - at : DISPLAY_COLUMNS - indent;
-        memset(row, ' ', indent);
-        memcpy(row + indent, converted + at, take);
-        row[indent + take] = '\0';
-        append_row(row, color);
-        at += take;
-        first = 0;
-    } while (at < length);
-}
-
 /* Rows in large letters: where they start below the header, and the gap between two of them. */
-#define ROWS_Y (LOG_Y + 6U)
+#define ROWS_Y (BODY_Y + 6U)
 #define ROWS_GAP 4U
 
 void display_rows(const char* const* rows, size_t count)
@@ -338,18 +268,18 @@ void display_rows(const char* const* rows, size_t count)
     const unsigned scale = count <= 5U && longest <= DISPLAY_COLUMNS / 3U ? 3U : count <= 7U && longest <= DISPLAY_COLUMNS / 2U ? 2U : 1U;
     if (scale != g_scale) {
         /* Other letters: everything below the header is drawn again. */
-        fill(0, LOG_Y, WIDTH, HEIGHT - LOG_Y, BLACK);
+        fill(0, BODY_Y, WIDTH, HEIGHT - BODY_Y, BLACK);
         g_scale = scale;
         g_used = 0;
     }
     const unsigned columns = DISPLAY_COLUMNS / scale;
     const unsigned pitch = FONT8X13_HEIGHT * scale + (scale > 1U ? ROWS_GAP : 0U);
-    const unsigned top = scale > 1U ? ROWS_Y : LOG_Y;
+    const unsigned top = scale > 1U ? ROWS_Y : BODY_Y;
     for (unsigned i = 0; i < DISPLAY_ROWS; ++i) {
         char text[DISPLAY_COLUMNS + 1]; /* what the row shows: cut at its width */
         strncpy(text, i < count ? converted[i] : "", columns);
         text[columns] = '\0';
-        if (i < g_used && strcmp(g_lines[i], text) == 0) {
+        if (i < g_used && strcmp(g_rows[i], text) == 0) {
             continue; /* this row shows it already */
         }
         if (i >= count && i >= g_used) {
@@ -364,7 +294,7 @@ void display_rows(const char* const* rows, size_t count)
         if (column < columns) {
             fill(column * FONT8X13_WIDTH * scale, y, (columns - column) * FONT8X13_WIDTH * scale, FONT8X13_HEIGHT * scale, BLACK);
         }
-        strcpy(g_lines[i], text);
+        strcpy(g_rows[i], text);
     }
     g_used = (unsigned)count;
 }

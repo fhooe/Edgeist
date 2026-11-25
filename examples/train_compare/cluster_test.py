@@ -61,7 +61,7 @@ known to fit its board), no board is touched and no status line is sent.
 
 Every phase is also sent as a status line into the network (UDP 7010): the dashboards list them.
 The boards with a display (MCBSTM32F200, Heltec WiFi Kit 8) show the class a model reports and no
-status lines since 2026-11-25; built with -DEDGEIST_BOARD_DISPLAY=status they log these lines.
+status lines since 2026-11-25.
 
     python3 examples/train_compare/cluster_test.py --scenario mobilenet_v1
     python3 examples/train_compare/cluster_test.py --scenario all --lab examples/train_compare/lab_5boards.json

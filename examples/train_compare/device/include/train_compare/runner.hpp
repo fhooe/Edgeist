@@ -74,8 +74,8 @@ struct Workspace {
 // no such lines, and the log of a case is the same text on every run.
 using ClockMicros = std::uint64_t (*)(void* context) noexcept;
 
-// Optional progress lines for a status display (on a board: edgeist_net_status(), shown by
-// the MCBSTM32F200): short German text, a few per run.
+// Optional progress lines (on a board: edgeist_net_status(), status lines that the dashboards
+// list): short German text, a few per run.
 using StatusLine = void (*)(void* context, const char* text) noexcept;
 
 // A distributed run: run_case() is node 0 of a cluster whose transport is connected.

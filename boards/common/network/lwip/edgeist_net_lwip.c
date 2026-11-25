@@ -193,9 +193,6 @@ static void address_step(uint32_t now)
 {
     g_ready = has_address();
     if (!g_ready) {
-        if (!ip4_addr_isany_val(g_reported_address)) {
-            board_status_address("");
-        }
         ip4_addr_set_zero(&g_reported_address);
         return;
     }
@@ -207,7 +204,6 @@ static void address_step(uint32_t now)
         char status[48];
         snprintf(status, sizeof(status), "Adresse %s (%s)", address, address_source());
         board_status_line(status);
-        board_status_address(address);
         g_announce_timer = now - ANNOUNCE_INTERVAL_MS; /* announce now */
     }
     if (EDGEIST_BOARD_ANNOUNCE_PORT != 0U && now - g_announce_timer >= ANNOUNCE_INTERVAL_MS) {

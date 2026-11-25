@@ -1,7 +1,7 @@
 /* Heltec WiFi Kit 8: the OLED (display.h), on the common SSD1306 driver
  * (boards/common/drivers/ssd1306) and the I2C driver of the ESP8266 RTOS SDK, which drives the bus
- * in software. Rows and status lines come from the network's service task and from the
- * application: a mutex keeps them apart. */
+ * in software. Rows come from the network's service task and from the application: a mutex keeps
+ * them apart. */
 #include "display.h"
 
 #include <stdio.h>
@@ -20,14 +20,11 @@
 #define MAX_COLUMNS 25U /* 128 / 5 */
 #define BIG_COLUMNS 12U /* in double size */
 #define TEXT_ROWS 4U /* 32 / 8 */
-#define LOG_ROWS 3U /* below the header */
 
 static ssd1306_t g_display;
 static SemaphoreHandle_t g_lock;
 static int g_ready;
 static int g_bus_installed;
-static char g_lines[LOG_ROWS][MAX_COLUMNS + 1U]; /* Latin-1 */
-static unsigned g_used;
 
 /* --- Bus (sensor_i2c.h) ------------------------------------------------------------------------- */
 
@@ -116,17 +113,6 @@ static void to_latin1(const char* in, char* out, size_t capacity)
     out[used] = '\0';
 }
 
-static void append_row(const char* text)
-{
-    if (g_used == LOG_ROWS) {
-        memmove(g_lines[0], g_lines[1], sizeof(g_lines[0]) * (LOG_ROWS - 1U));
-        --g_used;
-    }
-    strncpy(g_lines[g_used], text, MAX_COLUMNS);
-    g_lines[g_used][MAX_COLUMNS] = '\0';
-    ++g_used;
-}
-
 static void lock(void)
 {
     (void)xSemaphoreTake(g_lock, portMAX_DELAY);
@@ -153,63 +139,8 @@ int display_init(void)
         }
     }
     bus_stop();
-    printf("Display: no SSD1306 answers, the status display stays off\r\n");
+    printf("Display: no SSD1306 answers, the display stays off\r\n");
     return -1;
-}
-
-void display_header(const char* left, const char* right)
-{
-    if (!g_ready) {
-        return;
-    }
-    char text_left[MAX_COLUMNS + 1U];
-    char text_right[MAX_COLUMNS + 1U];
-    to_latin1(left, text_left, sizeof(text_left));
-    to_latin1(right, text_right, sizeof(text_right));
-    char row[MAX_COLUMNS + 1U];
-    memset(row, ' ', MAX_COLUMNS);
-    row[MAX_COLUMNS] = '\0';
-    const size_t left_length = strlen(text_left);
-    const size_t right_length = strlen(text_right);
-    memcpy(row, text_left, left_length);
-    if (right_length < MAX_COLUMNS) {
-        /* At the right edge; over the left text when both do not fit. */
-        memcpy(row + MAX_COLUMNS - right_length, text_right, right_length);
-    }
-    lock();
-    ssd1306_text_row(&g_display, 0U, row, 1);
-    (void)ssd1306_flush(&g_display);
-    unlock();
-}
-
-void display_log(const char* text)
-{
-    if (!g_ready) {
-        return;
-    }
-    char converted[4U * MAX_COLUMNS + 1U];
-    to_latin1(text, converted, sizeof(converted));
-    const size_t length = strlen(converted);
-    lock();
-    char row[MAX_COLUMNS + 1U];
-    size_t at = 0;
-    int first = 1;
-    do {
-        /* Continuation rows are indented by two blanks. */
-        const size_t indent = first ? 0U : 2U;
-        const size_t take = length - at < MAX_COLUMNS - indent ? length - at : MAX_COLUMNS - indent;
-        memset(row, ' ', indent);
-        memcpy(row + indent, converted + at, take);
-        row[indent + take] = '\0';
-        append_row(row);
-        at += take;
-        first = 0;
-    } while (at < length);
-    for (unsigned i = 0; i < LOG_ROWS; ++i) {
-        ssd1306_text_row(&g_display, 1U + i, i < g_used ? g_lines[i] : "", 0);
-    }
-    (void)ssd1306_flush(&g_display);
-    unlock();
 }
 
 void display_rows(const char* const* rows, size_t count)

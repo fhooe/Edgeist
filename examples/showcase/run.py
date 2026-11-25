@@ -17,7 +17,7 @@
    bit-identically on this PC and this PC with one board passed. Boards with a display
    ("monitor" in the lab file: the MCBSTM32F200, the Heltec, the two smallest) are left out
    (--with-displays: they compute too). Their displays show the class a model reports, and no
-   status lines, since 2026-11-25; built with -DEDGEIST_BOARD_DISPLAY=status they log the progress. A board whose node does not fit after all (its
+   status lines, since 2026-11-25. A board whose node does not fit after all (its
    build overflows: the default application keeps a RAM copy of the whole trainable image on every
    node) is left out, and the division is made again.
 2. Division: the frozen backbone (layers in front of the frozen prefix of showcase.json) evenly

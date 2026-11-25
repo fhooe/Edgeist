@@ -92,8 +92,7 @@ smaller display); with several streams a row each, `c6: Kippen 93 %`. A display 
 did not hear of for ten seconds. What happens to the sources and to the cluster (`Quelle c6:
 keine Daten`, `Verbund: bereit`) are status lines: the dashboards list them, the displays do not
 show them. Until 2026-11-25 the class was a status line itself (`Sensoren: Kippen 93 %`) and the
-displays showed every status line; a display board built with `-DEDGEIST_BOARD_DISPLAY=status`
-still does.
+displays showed every status line.
 
 ### What `info` says
 

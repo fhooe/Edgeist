@@ -99,18 +99,17 @@ of the network recognise, and nothing else**.
   go to the console as `Status: ...`, not to the display. `FEHLER` / `gestoppt` is shown when the
   application of this board stops with an error.
 * To try it without a model: `python3 boards/common/tools/net_status.py --result 93 --keep 20 Kippen`.
-* **The status display, as until 2026-11-25**: a build with `-DEDGEIST_BOARD_DISPLAY=status`
-  (`tools/sdk.sh -DEDGEIST_BOARD_DISPLAY=status build`) shows a header (inverse) with the board's
-  address (`board_status_address()`; "ohne Netz" without one) and below it the three newest status
-  lines of the network, long lines wrapped and continued two blanks in; no classes.
+* Until 2026-11-25 the OLED was a status display: a header with the board's address and below it
+  the three newest status lines of the network. That display and its code are gone; the address
+  is on the console and in the dashboards.
 * Hardware side: `board/display.c` on the common SSD1306 driver (`boards/common/drivers/ssd1306`:
   controller, display memory, text rows in the font's size and in double size; its font comes from
   `make_font5x8.py`). The I2C bus is the SDK's, driven in software with the interrupts off: the
   driver sends a page in pieces of 32 bytes so that the WLAN driver is not held off for long. A
   rotated panel: `OLED_ROTATE_180` in `board/board_pins.h`. When nothing answers on GPIO 4/5,
   `display.c` tries GPIO 14/12 as well (the console says which pair answered).
-* The class display was written on 2026-11-25 without the board in the lab: both variants build
-  without a warning, the rows and the double-size text are tested on the PC
+* The class display was written on 2026-11-25 without the board in the lab: it builds without a
+  warning, the rows and the double-size text are tested on the PC
   (`tests/test_display_results.cpp`), how it looks on the OLED has not been seen.
 
 ## Memory: the data RAM decides
@@ -176,9 +175,10 @@ The default application therefore runs the small MNIST model of
   again on this board. The ESP8266 has one core: no helper.
 * **WLAN:** DHCP (192.168.178.101), address announcement (`net_discover.py`: link wlan, -33 to
   -50 dBm), ping, UDP echo 100 of 100 (21 to 67 ms per round trip), TCP echo of 256 KiB at 165 KiB/s.
-* **Status display** (the display as it was until 2026-11-25, now the build with
-  `-DEDGEIST_BOARD_DISPLAY=status`): status lines from the laptop (with umlauts) and from the
-  CodeCell C6 (its class changes) shown, the address in the header; read off the display.
+* **Status display** (the display as it was until 2026-11-25; it shows the recognised class
+  since, which has not been looked at on the board): status lines from the laptop (with umlauts)
+  and from the CodeCell C6 (its class changes) shown, the address in the header; read off the
+  display.
 * **Cluster with the PC, Heltec as worker:** a 6-layer MLP of `examples/mnist_tiny/make_model.py
   --hidden 16`, nodes 0 and 2 on the PC, node 1 on the Heltec with layers [3, 5) over WLAN: 5 epochs
   in 0.5 to 0.7 s, checkpoint on all three nodes, and the coordinator's repetition in one process

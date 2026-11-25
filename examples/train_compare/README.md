@@ -1937,8 +1937,7 @@ checked.
 Every phase is sent as a status line to UDP port 7010, and the coordinator adds its own lines
 (connected cluster, steps, loss, accuracy, errors): the dashboards list them. Until 2026-11-25
 the MCBSTM32F200 and the Heltec WiFi Kit 8 showed these lines on their displays; since then a
-display shows the class a model reports and nothing else, and logs the status lines only when
-its board is built with `-DEDGEIST_BOARD_DISPLAY=status` (`boards/mcbstm32f200/README.md`,
+display shows the class a model reports and nothing else (`boards/mcbstm32f200/README.md`,
 "Display").
 
 The lab file names the boards, the first one is the coordinator. Per board: `name`, `board`

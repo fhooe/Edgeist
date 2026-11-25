@@ -675,8 +675,9 @@ zuvor), ebenso am 22.11.2026 der Heltec WiFi Kit~8 (ESP8266, Dienst-Task höchst
         der Build ab). lwIP hat sieben statt fünf UDP-Kontrollblöcke.
   \item \textbf{Displays} (seit dem 25.11.2026, Abschnitt~\ref{sec:displays-klasse}): MCBSTM32F200
         und Heltec WiFi Kit~8 zeigen nur noch die Klasse, die ein Modell im Netz erkennt, keine
-        Statuszeilen und keine Adresse; ein Board muss dafür einmal neu geflasht werden.
-        \code{-DEDGEIST_BOARD_DISPLAY=status} baut das frühere Protokoll. Die Sensor- und die
+        Statuszeilen und keine Adresse; ein Board muss dafür einmal neu geflasht werden. Das
+        frühere Protokoll gibt es nicht mehr, auch nicht die Board-Funktion
+        \code{board_status_address()}. Die Sensor- und die
         Kameraanwendung senden ihre Klasse als Ergebnis (\code{class<TAB>...}) statt als
         Statuszeile \enquote{Sensoren: \ldots} bzw. \enquote{Kamera: \ldots}: Wer diese
         Statuszeilen mitliest, liest jetzt die Ergebniszeilen.
@@ -1041,8 +1042,10 @@ angeschlossene. Ein Modell ließ sich als eine von vier Arten mit wenigen Zahlen
         \pfad{boards/common/firmware/edgeist_results.c}) und gibt die Zeilen an die neue,
         optionale Board-Funktion \code{board_display_rows()}. Ein Ergebnis, von dem zehn Sekunden
         nichts kam, verschwindet: Ein Display zeigt keine Klasse weiter, die niemand mehr erkennt.
-  \item[Bauvariante] \code{-DEDGEIST_BOARD_DISPLAY=status} baut MCB oder Heltec mit dem früheren
-        Protokoll der Statuszeilen (und ohne Ergebnisse).
+  \item[Entfernt] Das Protokoll der Statuszeilen auf den Displays mit seinem Code
+        (\code{display_log()}, die Kopfzeile des Heltec mit der Adresse) und die Board-Funktion
+        \code{board_status_address()}, die nur diese Kopfzeile versorgte. Eine Bauvariante mit
+        dem alten Protokoll gibt es nicht.
   \item[Am PC] \code{net_status.py --result 93 Kippen} sendet ein Ergebnis, um ein Display
         auszuprobieren. Die drei Dashboards trennen Ergebnisse von Statuszeilen und zeigen, was
         ein Display zeigt.
@@ -1075,7 +1078,7 @@ angeschlossene. Ein Modell ließ sich als eine von vier Arten mit wenigen Zahlen
   \item[Tests] \pfad{tests/test_display_results.cpp} (Ergebniszeile, Tabelle, Zeilen, doppelte
         Schrift des OLED-Treibers); die Suite des Dashboards hat 76 Tests. Die Host-Suite hat
         damit 103 Tests, 92 ohne Training.
-  \item[Offen] MCBSTM32F200 und Heltec waren nicht im Labor: Ihre Firmware baut in beiden
-        Varianten ohne Warnung (MCB: 130\,056 von 131\,072~Byte RAM), aber auf den Displays hat
-        die neue Anzeige noch niemand gesehen.
+  \item[Offen] MCBSTM32F200 und Heltec waren nicht im Labor: Ihre Firmware baut ohne Warnung
+        (MCB: 129\,688 von 131\,072~Byte RAM), aber auf den Displays hat die neue Anzeige noch
+        niemand gesehen.
 \end{description}

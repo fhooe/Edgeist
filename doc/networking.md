@@ -120,10 +120,9 @@ The services are the same everywhere: the address is printed and announced to th
 to port 7007 into the subnet of every ready interface, `boards/common/tools/net_discover.py`),
 UDP and TCP echo on port 7, status lines and results on UDP port 7010. A WLAN station whose association
 is lost is brought back by the layer (a new association every 2 s for as long as it takes); the
-address is kept over a short loss on every stack, so TCP streams survive it. Every new address of
-the primary interface also goes to `board_status_address()`, an optional function of
-`edgeist_board.h` (the Heltec WiFi Kit 8 shows it in the header of its OLED when it is built as a
-status display, `-DEDGEIST_BOARD_DISPLAY=status`).
+address is kept over a short loss on every stack, so TCP streams survive it. Every new address
+also goes to `board_status_line()` as a status line (`Adresse 10.42.1.24 (dhcp)`), which a board
+prints on its console if it has a use for it.
 
 **Status lines and results.** Port 7010 carries two kinds of lines of UTF-8 text, both as
 broadcasts. A *status line* says what a test or an application is doing
@@ -139,8 +138,9 @@ newest result of up to four streams, told apart by sender and stream name
 result of a stream without a name is two rows, the label and `93 %`; otherwise a row per result,
 `c6: Kippen 93 %`. A result not heard of for 10 s leaves the table. The boards with a display
 (MCBSTM32F200, Heltec WiFi Kit 8) show these rows, in large letters, and nothing else: status
-lines do not reach a display unless the board is built with `-DEDGEIST_BOARD_DISPLAY=status`,
-which shows the log of status lines the displays had until 2026-11-25, and no results.
+lines do not reach a display. (Until 2026-11-25 the displays logged every status line, and the
+Heltec showed its address in a header, which the network layer handed to a board function
+`board_status_address()`; the log, the header and that function are gone.)
 
 **Commands to the application.** `edgeist_net_command()` hands the application the command lines
 that arrive as UDP datagrams on `EDGEIST_BOARD_COMMAND_PORT` (7012; up to 4 wait), and

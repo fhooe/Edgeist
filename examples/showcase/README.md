@@ -108,7 +108,7 @@ most RAM the head, the N657; `--head` picks another.
 
 | Step | What happens |
 | --- | --- |
-| nodes | this PC is node 0; the head board is the board of the lab file (default `examples/train_compare/lab_5boards.json`) on USB with the most RAM for a node, or `--head <name>`; boards with a display (MCB, Heltec: the two smallest) are left out (`--with-displays`: they compute too; since 2026-11-25 a display shows the class a model reports and no status lines; built with `-DEDGEIST_BOARD_DISPLAY=status` it logs them as before); a board whose checkpoint slots cannot hold the head is left out |
+| nodes | this PC is node 0; the head board is the board of the lab file (default `examples/train_compare/lab_5boards.json`) on USB with the most RAM for a node, or `--head <name>`; boards with a display (MCB, Heltec: the two smallest) are left out (`--with-displays`: they compute too; since 2026-11-25 a display shows the class a model reports and no status lines); a board whose checkpoint slots cannot hold the head is left out |
 | addresses | stops when another device answers on a board's fixed address (`boards/common/tools/net_addresses.py`: ping and the kernel's ARP, at most 15 s; it names addresses nobody answers on); `--no-address-check` skips it |
 | division | the backbone `[0, 7)` on this PC (and with `--all-boards` evenly on further boards), the head `[7, 11)` on the head board |
 | dry run | the whole cluster once on this PC, one process per node: the division works, and every node's RAM is measured: the runtime's planned peak and the node's frame buffers (`Node::arena_bytes`), plus 25 % and 4 KiB, is the arena of its board |

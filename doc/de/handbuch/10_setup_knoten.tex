@@ -819,15 +819,15 @@ mehr gehen. Jede ESP-IDF-Firmware nennt beim Start den Grund (\code{Board: ..., 
 \end{hinweis}
 
 %===========================================================================================
-\section{Heltec WiFi Kit 8 (ESP8266, OLED als Statusanzeige)}\label{sec:board-heltec}
+\section{Heltec WiFi Kit 8 (ESP8266, mit OLED)}\label{sec:board-heltec}
 
 \begin{merke}[Heltec WiFi Kit 8 auf einen Blick]
 HTIT-W8266 mit \textbf{ESP8266EX}: ein Xtensa-L106-Kern mit \textbf{160\,MHz}, \textbf{ohne FPU}
 (Gleitkomma in Software, die Grundrechenarten im ROM des Chips), \textbf{80~KiB Datenspeicher} für
 alles, 4~MiB Flash (Winbond W25Q32), WLAN 802.11\,b/g/n. Micro-USB an einem CP2104
 (\pfad{/dev/ttyUSB0}, Treiber \code{cp210x} im Kernel). \textbf{0,91''-OLED} mit 128\,$\times$\,32
-Pixeln (SSD1306 an I2C, SDA GPIO~4, SCL GPIO~5, Reset GPIO~16) als \textbf{Statusanzeige wie beim
-MCBSTM32F200}. Erstes Board ohne ESP-IDF: \textbf{ESP8266 RTOS SDK v3.4} mit GCC~8.4; Verzeichnis
+Pixeln (SSD1306 an I2C, SDA GPIO~4, SCL GPIO~5, Reset GPIO~16), das wie das \textbf{Display des
+MCBSTM32F200 die erkannte Klasse zeigt}. Erstes Board ohne ESP-IDF: \textbf{ESP8266 RTOS SDK v3.4} mit GCC~8.4; Verzeichnis
 \pfad{boards/heltec-wifi-kit-8/}.
 \end{merke}
 
@@ -878,14 +878,11 @@ Netz erkennt}, wie das Display des MCB (Abschnitt~\ref{sec:displays-klasse}): be
 Namen der Klasse und darunter ihre Wahrscheinlichkeit in doppelter Schriftgröße (zwei Zeilen zu 12
 Zeichen), bei mehreren Strömen je eine Zeile in der kleinen Schrift (\enquote{c6: Kippen 93\,\%};
 vier Zeilen zu 25 Zeichen, X11-Schrift misc-fixed 5\,$\times$\,8 mit Latin-1, also mit Umlauten),
-ohne Ergebnis \enquote{Edgeist}. Statuszeilen gehen auf die Konsole (\enquote{Status: \ldots}).
-\emph{Die frühere Statusanzeige} baut \code{tools/sdk.sh -DEDGEIST_BOARD_DISPLAY=status build}: oben
-invers \enquote{Edgeist} und die Adresse des Boards (ohne Netz \enquote{ohne Netz}), darunter die
-neuesten Statuszeilen des Netzes, lange Zeilen umbrochen und um zwei Leerzeichen eingerückt: vom
-Laptop (\code{net_status.py}), von anderen Boards (der Fortschritt eines
-\code{train_compare}-Koordinators) und eigene (Adresse; \enquote{FEHLER: Anwendung gestoppt}). Die
-Adresse für die Kopfzeile meldet die Netzwerkschicht über \code{board_status_address()}, eine
-optionale Funktion in \pfad{edgeist_board.h}. Die Hardware dahinter: \pfad{board/display.c} auf dem gemeinsamen Treiber
+ohne Ergebnis \enquote{Edgeist}; stoppt die Anwendung des Boards mit einem Fehler, steht dort
+\enquote{FEHLER}. Statuszeilen und die Adresse des Boards gehen auf die Konsole
+(\enquote{Status: \ldots}). Die frühere Statusanzeige (oben die Adresse, darunter die neuesten
+Statuszeilen des Netzes) gibt es nicht mehr, ebenso wenig die Board-Funktion
+\code{board_status_address()}, die nur ihre Kopfzeile versorgte. Die Hardware dahinter: \pfad{board/display.c} auf dem gemeinsamen Treiber
 \pfad{boards/common/drivers/ssd1306}; ein verkehrt herum eingebautes Panel dreht
 \code{OLED_ROTATE_180} in \pfad{board/board_pins.h}.
 
@@ -924,10 +921,10 @@ viel Heap frei ist und wie viel davon Datenspeicher.
         von 18\,432~Byte, Stack 3\,080 von 6\,144~Byte.
   \item \textbf{WLAN:} DHCP (192.168.178.101), Meldung (\code{link=wlan rssi=-33} bis \code{-50}),
         Ping, UDP-Echo 100 von 100 bei 21--67\,ms, TCP-Echo 256~KiB mit 165~KiB/s.
-  \item \textbf{Statusanzeige} (das Display, wie es bis zum 25.11.2026 war; heute die Bauvariante
-        \code{-DEDGEIST_BOARD_DISPLAY=status}): Zeilen vom Laptop (mit Umlauten) und vom CodeCell
-        C6 (seine Klassenwechsel) angezeigt, die Adresse in der Kopfzeile; am Display abgelesen.
-        Die Anzeige der Klasse in großer Schrift ist am Board noch nicht angesehen.
+  \item \textbf{Statusanzeige} (das Display, wie es bis zum 25.11.2026 war): Zeilen vom Laptop
+        (mit Umlauten) und vom CodeCell C6 (seine Klassenwechsel) angezeigt, die Adresse in der
+        Kopfzeile; am Display abgelesen. Die Anzeige der Klasse in großer Schrift, die es seitdem
+        allein gibt, ist am Board noch nicht angesehen.
   \item \textbf{Cluster mit dem PC, Heltec als Worker:} das sechsschichtige Modell von
         \code{examples/mnist_tiny/make_model.py --hidden 16}, Knoten~0 und~2 auf dem PC, Knoten~1 auf
         dem Heltec mit den Schichten [3,\,5) über WLAN: 5~Epochen in 0,5--0,7\,s, Checkpoint auf
