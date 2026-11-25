@@ -59,6 +59,45 @@ inline auto fill_sensor_input(SensorInput mode, ConstSpan<float> ring, std::size
     }
 }
 
+// What the application keeps of one channel over a measurement (the samples it took while one
+// class was taught): how many values, their mean, their standard deviation, the smallest and the
+// largest, in the unit of the channel. The mean and the sum of the squared differences are
+// brought up to date value by value (Welford), so that a long measurement does not lose its
+// digits in a float. A value that is not a number is left out.
+struct ChannelStatistic {
+    std::uint32_t count { 0 };
+    float mean { 0.0F };
+    float squares { 0.0F }; // the sum of (value - mean)^2
+    float smallest { 0.0F };
+    float largest { 0.0F };
+
+    auto add(float value) noexcept -> void
+    {
+        if (!std::isfinite(value)) {
+            return;
+        }
+        ++count;
+        if (count == 1U) {
+            mean = value;
+            squares = 0.0F;
+            smallest = value;
+            largest = value;
+            return;
+        }
+        const float before = value - mean;
+        mean += before / static_cast<float>(count);
+        squares += before * (value - mean);
+        smallest = value < smallest ? value : smallest;
+        largest = value > largest ? value : largest;
+    }
+
+    // Over the values, divided by their number: as SensorInput::Statistics has it for a window.
+    [[nodiscard]] auto deviation() const noexcept -> float
+    {
+        return count == 0U || !(squares > 0.0F) ? 0.0F : std::sqrt(squares / static_cast<float>(count));
+    }
+};
+
 inline constexpr std::size_t kRehearsalMaxClasses = 64;
 
 // The windows the application keeps of every class it was taught, for rehearsal.

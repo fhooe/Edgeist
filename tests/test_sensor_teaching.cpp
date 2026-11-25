@@ -1,7 +1,8 @@
 // Teaching the sensor application one class after the other (boards/common/app/app_sensors.cpp,
 // examples/gestures): what the model gets of a window (sensor_window.hpp: fill_sensor_input()),
 // the windows the application keeps of every taught class (Rehearsal) and the step that trains
-// them along (teach_window()).
+// them along (teach_window()), and what it counts of a channel while a class is taught
+// (ChannelStatistic: the numbers the command `measured` reports).
 //
 // The last tests run the application's teaching on the PC, with the runtime and the model of
 // examples/gestures: a stream of samples of the eight channels of the CodeCell C6 in which a
@@ -33,6 +34,7 @@ using edgeist::ByteSpan;
 using edgeist::ConstByteSpan;
 using edgeist::ConstSpan;
 using edgeist::Span;
+using edgeist::app::ChannelStatistic;
 using edgeist::app::Rehearsal;
 using edgeist::app::SensorInput;
 using edgeist::app::fill_sensor_input;
@@ -74,6 +76,70 @@ void test_statistics_of_a_window()
         const std::array<float, 4> expected { 2.5F, 0.5F, 1.0F, 0.0F };
         EXPECT_TRUE(input == expected);
     }
+}
+
+// --- What a measurement keeps of a channel ---------------------------------------------------------
+
+void test_a_channel_of_a_measurement()
+{
+    // 2, 4, 4, 4, 5, 5, 7, 9: mean 5, standard deviation 2, as the window of the test above.
+    ChannelStatistic channel;
+    EXPECT_EQ(channel.count, 0U);
+    EXPECT_NEAR(channel.deviation(), 0.0F, 0.0F);
+    for (const float value : { 2.0F, 4.0F, 4.0F, 4.0F, 5.0F, 5.0F, 7.0F, 9.0F }) {
+        channel.add(value);
+    }
+    EXPECT_EQ(channel.count, 8U);
+    EXPECT_NEAR(channel.mean, 5.0F, 1.0e-6F);
+    EXPECT_NEAR(channel.deviation(), 2.0F, 1.0e-6F);
+    EXPECT_NEAR(channel.smallest, 2.0F, 0.0F);
+    EXPECT_NEAR(channel.largest, 9.0F, 0.0F);
+
+    // A value that is not a number (a sensor that could not be read) is left out.
+    channel.add(std::nanf(""));
+    channel.add(INFINITY);
+    EXPECT_EQ(channel.count, 8U);
+    EXPECT_NEAR(channel.mean, 5.0F, 1.0e-6F);
+
+    // One value: no deviation, and it is the smallest and the largest.
+    ChannelStatistic one;
+    one.add(-3.5F);
+    EXPECT_EQ(one.count, 1U);
+    EXPECT_NEAR(one.mean, -3.5F, 0.0F);
+    EXPECT_NEAR(one.deviation(), 0.0F, 0.0F);
+    EXPECT_NEAR(one.smallest, -3.5F, 0.0F);
+    EXPECT_NEAR(one.largest, -3.5F, 0.0F);
+}
+
+void test_a_long_measurement_keeps_its_digits()
+{
+    // Ten minutes at 100 samples per second of a pressure near 1013 hPa that moves by 0.05 hPa:
+    // sums of the values and of their squares in a float would lose the movement (1013^2 x 60000
+    // needs eleven digits); the running mean and the running squared differences keep it.
+    ChannelStatistic channel;
+    double sum = 0.0;
+    double squares = 0.0;
+    const std::size_t samples = 60000;
+    std::uint32_t state = 12345U;
+    std::vector<float> values;
+    values.reserve(samples);
+    for (std::size_t i = 0; i < samples; ++i) {
+        state = state * 1664525U + 1013904223U;
+        const float noise = (static_cast<float>(state >> 8U) / 16777216.0F - 0.5F) * 0.02F;
+        const float value = 1013.25F + 0.05F * std::sin(static_cast<float>(i) * 0.05F) + noise;
+        values.push_back(value);
+        channel.add(value);
+        sum += static_cast<double>(value);
+    }
+    const double mean = sum / static_cast<double>(samples);
+    for (const float value : values) {
+        squares += (static_cast<double>(value) - mean) * (static_cast<double>(value) - mean);
+    }
+    const double deviation = std::sqrt(squares / static_cast<double>(samples));
+    EXPECT_EQ(channel.count, static_cast<std::uint32_t>(samples));
+    EXPECT_NEAR(static_cast<double>(channel.mean), mean, 2.0e-3);
+    EXPECT_TRUE(deviation > 0.03 && deviation < 0.04);
+    EXPECT_NEAR(static_cast<double>(channel.deviation()), deviation, 0.02 * deviation);
 }
 
 // --- The kept windows ---------------------------------------------------------------------------
@@ -524,6 +590,8 @@ auto main() -> int
 {
     RUN_TEST(test_samples_are_in_time_order);
     RUN_TEST(test_statistics_of_a_window);
+    RUN_TEST(test_a_channel_of_a_measurement);
+    RUN_TEST(test_a_long_measurement_keeps_its_digits);
     RUN_TEST(test_rehearsal_keeps_the_newest_windows);
     RUN_TEST(test_a_taught_window_brings_the_other_classes_along);
 #if EDGEIST_ENABLE_TRAINING

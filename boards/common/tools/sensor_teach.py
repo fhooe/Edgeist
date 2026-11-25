@@ -7,6 +7,7 @@ camera sees.
     python3 boards/common/tools/sensor_teach.py 192.168.178.96 info
     python3 boards/common/tools/sensor_teach.py 192.168.178.96 watch --time 20
     python3 boards/common/tools/sensor_teach.py 192.168.178.96 label 1 --time 15   # teach class 1 for 15 s
+    python3 boards/common/tools/sensor_teach.py 192.168.178.96 measured            # what the board counted of that class
     python3 boards/common/tools/sensor_teach.py 192.168.178.96 save                # new checkpoint generation
     python3 boards/common/tools/sensor_teach.py 192.168.178.96 forget              # factory weights again
     python3 boards/common/tools/sensor_teach.py 192.168.178.96 record --time 30 --out data.csv
@@ -17,7 +18,9 @@ command came from. While a class is taught, every window of the sensor samples t
 on the board with that class, together with a kept window of each class taught before; move the
 board (or cover the light sensor) as the class should be recognised, then teach the next class,
 then `save`. (examples/gestures/run.py leads through such a session.) `watch` and `label` print the predictions and
-the training losses as they come. `record` writes one line per sample: the time in ms on the
+the training losses as they come. `measured` prints what the board counted of the class it was taught
+last: its length, its samples, its windows, then the mean, the deviation, the smallest and the largest
+sample of every channel (the demo dashboard keeps a book of these). `record` writes one line per sample: the time in ms on the
 board, then the values of the channels (the units `info` lists). The camera application answers
 between two classifications, which take seconds on a Raspberry Pi Zero W: --wait is how long a
 command waits for its answer (default 10 s; it returns as soon as the answer is there).
@@ -46,7 +49,7 @@ def command(sock, board, port, text, wait=2.0):
         except socket.timeout:
             continue  # the camera application answers between two classifications: wait on
         line = data.decode("utf-8", "replace").strip()
-        if line.startswith(("ok", "error", "info")):
+        if line.startswith(("ok", "error", "info", "measured")):
             return line
     return None
 
@@ -73,7 +76,7 @@ def stream(sock, seconds, out=None, show=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("board", help="address of the board (net_discover.py lists them)")
-    parser.add_argument("action", choices=["info", "watch", "label", "save", "forget", "record", "snapshot"])
+    parser.add_argument("action", choices=["info", "watch", "label", "measured", "save", "forget", "record", "snapshot"])
     parser.add_argument("value", nargs="?", help="label: the class to teach (0, 1, ...)")
     parser.add_argument("--time", type=float, default=10.0, help="seconds for watch, label and record")
     parser.add_argument("--out", help="record: CSV file to write")
@@ -90,6 +93,14 @@ def main():
             return 1
         print(answer)
         return 0 if not answer.startswith("error") else 1
+    if args.action == "measured":
+        answer = command(sock, args.board, args.port, "measured", wait=wait)
+        print(answer or f"no answer from {args.board}:{args.port}")
+        if not answer or not answer.startswith("measured ") or " class=" not in answer:
+            return 0 if answer == "measured id=0" else 1  # nothing taught yet is an answer; an older firmware does not know the command
+        for statistic in ("mean", "dev", "min", "max"):  # of the first stream that was taught
+            print(command(sock, args.board, args.port, f"measured {statistic}", wait=wait) or "no answer")
+        return 0
     if args.action in ("save", "forget"):
         answer = command(sock, args.board, args.port, args.action, wait=max(wait, 5.0))
         print(answer or "no answer")

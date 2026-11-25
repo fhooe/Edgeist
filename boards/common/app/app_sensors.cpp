@@ -40,6 +40,11 @@
 //   forget          the factory weights again, on every node (the checkpoints stay until the next
 //                   save); the kept windows go as well
 //   sources         what arrived of every source, and what was lost or left out
+//   measured        the measurement that is open or was closed last (from `label <k>` to `label
+//                   off`): its class, its length, the samples of every taught stream, the windows
+//                   the model was trained with. `measured mean|dev|min|max [<stream>]`: of every
+//                   channel the mean, the standard deviation, the smallest and the largest sample
+//                   of that measurement, in the unit of the channel
 //   record on|off   every sample of the first stream as one line of text, for data sets on the PC
 // The predicted class of every stream goes into the network as a result (edgeist_net_result()): when
 // it changes, and again every two seconds. The boards with a display show it, "Kippen" and "93 %",
@@ -351,11 +356,30 @@ struct Stream {
     std::size_t first_source { 0 };
     std::size_t source_count { 0 };
     std::size_t channels { 0 };
+    std::size_t first_channel { 0 }; // of its channels among those of all streams (Measurement::channels)
     float* ring { nullptr }; // steps x channels values
     std::size_t head { 0 }; // ring position of the next sample
     std::size_t filled { 0 };
     std::size_t last_class { kMaxClasses };
     std::uint32_t reported_ms { 0 }; // when its class last went to the displays
+};
+
+// One measurement: what the board took while one class was taught, from `label <k>` to `label off`
+// (or to the next `label`). How long it was, how many samples of every taught stream it has, how
+// many windows the model was trained with, and of every channel the statistics of its samples.
+// `measured` reports the one that is open, or the one that was closed last: whoever teaches the
+// board (the demo dashboard) asks for it after every class and keeps the book.
+struct Measurement {
+    std::uint32_t id { 0 }; // 1, 2, ... since the board started; 0: none yet
+    bool open { false };
+    std::size_t klass { 0 };
+    int only { -1 }; // the stream that was taught; -1: every stream
+    std::uint32_t started_ms { 0 };
+    std::uint32_t ms { 0 }; // its length, once it is closed
+    std::uint32_t windows { 0 }; // windows of the taught class that went through the training
+    std::uint32_t rehearsed { 0 }; // kept windows of the other classes that were trained along
+    std::array<std::uint32_t, kSources> samples {}; // of every stream
+    std::array<ChannelStatistic, kMaxStreamChannels> channels {}; // of every stream, one after the other
 };
 
 struct App {
@@ -400,6 +424,7 @@ struct App {
     std::uint32_t batch { 0 }; // windows in the open micro batch
     float batch_loss { 0.0F };
     std::uint32_t updates { 0 };
+    Measurement measurement; // the one that is open, or the one that was closed last
 #if EDGEIST_BOARD_NODE_COUNT > 1U
     Transport* transport { nullptr };
     Coordinator* coordinator { nullptr };
@@ -422,6 +447,30 @@ auto append_milli(std::size_t& used, float value) noexcept -> void
     append(used, "%lu", milli / 1000UL);
     append(used, ".%03lu", milli % 1000UL);
 }
+
+#if EDGEIST_ENABLE_TRAINING
+// Five decimals, for the statistics of a channel: the units of the channels differ by orders of
+// magnitude (0.002 rad/s, 1013.25 hPa). Without float printf, as append_milli().
+auto append_fine(std::size_t& used, float value) noexcept -> void
+{
+    const bool negative = value < 0.0F;
+    float magnitude = negative ? -value : value;
+    if (!(magnitude <= 4.0e6F)) { // also not a number
+        magnitude = 4.0e6F;
+    }
+    auto whole = static_cast<unsigned long>(magnitude);
+    auto fraction = static_cast<unsigned long>((magnitude - static_cast<float>(whole)) * 100000.0F + 0.5F);
+    if (fraction >= 100000UL) { // rounded up to the next whole number
+        fraction -= 100000UL;
+        ++whole;
+    }
+    if (negative && (whole != 0UL || fraction != 0UL)) {
+        append_text(used, "-");
+    }
+    append(used, "%lu", whole);
+    append(used, ".%05lu", fraction);
+}
+#endif
 
 // The name of class k, or "Klasse <k>".
 auto append_label(std::size_t& used, const App& app, std::size_t k) noexcept -> void
@@ -579,8 +628,60 @@ auto train_one(App& app, ConstSpan<float> input, std::size_t label) noexcept -> 
 // The window in g_window with the class that is taught, and a kept window of every other class.
 auto train_window(App& app) noexcept -> void
 {
+    std::uint32_t trained = 0;
     (void)teach_window(app.rehearsal, app.classes, static_cast<std::size_t>(app.label), ConstSpan<float>(g_window.data(), app.inputs),
-        [&app](ConstSpan<float> input, std::size_t label) noexcept { return train_one(app, input, label); });
+        [&app, &trained](ConstSpan<float> input, std::size_t label) noexcept {
+            const bool done = train_one(app, input, label);
+            trained += done ? 1U : 0U;
+            return done;
+        });
+    if (trained > 0U && app.measurement.open) { // the window itself comes first, the kept ones after it
+        ++app.measurement.windows;
+        app.measurement.rehearsed += trained - 1U;
+    }
+}
+
+// The measurement that is open ends: it keeps what it counted until the next one starts.
+auto end_measurement(App& app) noexcept -> void
+{
+    if (app.measurement.open) {
+        app.measurement.open = false;
+        app.measurement.ms = board_millis() - app.measurement.started_ms;
+    }
+}
+
+// A class is taught from now on (app.label, app.label_stream): a new measurement. The same class
+// for the same streams again (a command that was sent twice) leaves the open one as it is.
+auto begin_measurement(App& app) noexcept -> void
+{
+    Measurement& measurement = app.measurement;
+    if (measurement.open && measurement.klass == static_cast<std::size_t>(app.label) && measurement.only == app.label_stream) {
+        return;
+    }
+    measurement.id += 1U;
+    measurement.open = true;
+    measurement.klass = static_cast<std::size_t>(app.label);
+    measurement.only = app.label_stream;
+    measurement.started_ms = board_millis();
+    measurement.ms = 0;
+    measurement.windows = 0;
+    measurement.rehearsed = 0;
+    measurement.samples.fill(0U);
+    measurement.channels.fill(ChannelStatistic {});
+}
+
+// The newest sample of a stream, into the measurement that is open (if the stream is taught).
+auto measure_sample(App& app, std::size_t index, const float* sample) noexcept -> void
+{
+    Measurement& measurement = app.measurement;
+    if (!measurement.open || (measurement.only >= 0 && static_cast<std::size_t>(measurement.only) != index)) {
+        return;
+    }
+    const Stream& stream = app.streams[index];
+    ++measurement.samples[index];
+    for (std::size_t c = 0; c < stream.channels; ++c) {
+        measurement.channels[stream.first_channel + c].add(sample[c]);
+    }
 }
 #endif
 
@@ -814,6 +915,76 @@ auto reply_info(const App& app) noexcept -> void
     reply(used);
 }
 
+#if EDGEIST_ENABLE_TRAINING
+// `measured`: the measurement that is open or was closed last; `measured mean|dev|min|max [<stream>]`:
+// one statistic of every channel of one of its streams (without a name: of its first one).
+auto reply_measured(const App& app, const char* arguments) noexcept -> void
+{
+    const Measurement& measurement = app.measurement;
+    const auto taught = [&measurement](std::size_t s) noexcept { return measurement.only < 0 || static_cast<std::size_t>(measurement.only) == s; };
+    std::size_t used = 0;
+    append(used, "measured id=%lu", static_cast<unsigned long>(measurement.id));
+    if (measurement.id == 0U) { // nothing was taught since this board started
+        reply(used);
+        return;
+    }
+    if (arguments[0] == '\0') {
+        append(used, " class=%lu", static_cast<unsigned long>(measurement.klass));
+        append(used, " open=%lu", static_cast<unsigned long>(measurement.open ? 1 : 0));
+        append(used, " ms=%lu", static_cast<unsigned long>(measurement.open ? board_millis() - measurement.started_ms : measurement.ms));
+        append(used, " windows=%lu", static_cast<unsigned long>(measurement.windows));
+        append(used, " rehearsed=%lu", static_cast<unsigned long>(measurement.rehearsed));
+        append(used, " rate=%lu", static_cast<unsigned long>(EDGEIST_BOARD_SENSOR_RATE_HZ));
+        append_text(used, " streams="); // name:channels:samples of every stream that was taught
+        bool first = true;
+        for (std::size_t s = 0; s < app.stream_count; ++s) {
+            if (!taught(s)) {
+                continue;
+            }
+            append_text(used, first ? "" : ",");
+            first = false;
+            append_text(used, app.streams[s].name.data());
+            append(used, ":%lu", static_cast<unsigned long>(app.streams[s].channels));
+            append(used, ":%lu", static_cast<unsigned long>(measurement.samples[s]));
+        }
+        reply(used);
+        return;
+    }
+    const char* blank = std::strchr(arguments, ' ');
+    const std::string_view statistic(arguments, blank != nullptr ? static_cast<std::size_t>(blank - arguments) : std::strlen(arguments));
+    const bool mean = statistic == "mean";
+    const bool deviation = statistic == "dev";
+    const bool smallest = statistic == "min";
+    if (!mean && !deviation && !smallest && statistic != "max") {
+        reply_text("error measured takes mean, dev, min or max, and may name one stream of the measurement");
+        return;
+    }
+    std::size_t index = app.stream_count;
+    for (std::size_t s = 0; s < app.stream_count && index == app.stream_count; ++s) {
+        if (taught(s) && (blank == nullptr || std::strcmp(blank + 1, app.streams[s].name.data()) == 0)) {
+            index = s;
+        }
+    }
+    if (index == app.stream_count) {
+        reply_text("error measured names a stream that was not taught in this measurement (`measured` lists them as streams=)");
+        return;
+    }
+    const Stream& stream = app.streams[index];
+    append_text(used, " stat=");
+    append_text(used, mean ? "mean" : deviation ? "dev" : smallest ? "min" : "max");
+    append_text(used, " stream=");
+    append_text(used, stream.name.data());
+    append(used, " samples=%lu", static_cast<unsigned long>(measurement.samples[index]));
+    append_text(used, " values=");
+    for (std::size_t c = 0; c < stream.channels; ++c) {
+        const ChannelStatistic& channel = measurement.channels[stream.first_channel + c];
+        append_text(used, c > 0U ? "," : "");
+        append_fine(used, mean ? channel.mean : deviation ? channel.deviation() : smallest ? channel.smallest : channel.largest);
+    }
+    reply(used);
+}
+#endif
+
 // What arrived of every source, and what the queue between it and this board's clock did.
 auto reply_sources(const App& app) noexcept -> void
 {
@@ -898,6 +1069,7 @@ auto forget(App& app) noexcept -> void
 #endif
     app.batch = 0;
     app.batch_loss = 0.0F;
+    end_measurement(app);
     app.label = -1;
     app.label_stream = -1;
     app.rehearsal.clear();
@@ -935,6 +1107,7 @@ auto handle_command(App& app, const char* line) noexcept -> void
 #if EDGEIST_ENABLE_TRAINING
     } else if (std::strcmp(line, "label off") == 0) {
         apply_batch(app);
+        end_measurement(app);
         app.label = -1;
         app.label_stream = -1;
         reply_text("ok label off");
@@ -958,8 +1131,12 @@ auto handle_command(App& app, const char* line) noexcept -> void
             }
         }
         apply_batch(app); // a change of class closes the batch of the old one
+        if (app.label != static_cast<int>(value) || app.label_stream != only) {
+            end_measurement(app);
+        }
         app.label = static_cast<int>(value);
         app.label_stream = only;
+        begin_measurement(app);
         std::size_t used = 0;
         append(used, "ok label %lu", static_cast<unsigned long>(value));
         if (!app.labels[static_cast<std::size_t>(value)].empty()) {
@@ -976,9 +1153,12 @@ auto handle_command(App& app, const char* line) noexcept -> void
         save(app);
     } else if (std::strcmp(line, "forget") == 0) {
         forget(app);
+    } else if (std::strcmp(line, "measured") == 0 || std::strncmp(line, "measured ", 9) == 0) {
+        reply_measured(app, line[8] == ' ' ? line + 9 : "");
 #endif
     } else {
-        reply_text("error unknown command (info, weights <offset> <bytes>, sources, watch on|off, label <k> [<stream>]|off, save, forget, record on|off)");
+        reply_text("error unknown command (info, weights <offset> <bytes>, sources, watch on|off, label <k> [<stream>]|off, save, forget, "
+                   "measured [mean|dev|min|max [<stream>]], record on|off)");
     }
 }
 
@@ -1048,6 +1228,7 @@ auto set_up_samples(App& app) noexcept -> void
             app.streams[s].first_source = s;
             app.streams[s].source_count = 1;
             app.streams[s].channels = app.sources[s].spec.channels;
+            app.streams[s].first_channel = s == 0U ? 0U : app.streams[s - 1U].first_channel + app.streams[s - 1U].channels;
             app.streams[s].name = app.sources[s].spec.name;
         }
     } else {
@@ -1181,6 +1362,11 @@ auto tick(App& app) noexcept -> void
         for (std::size_t s = stream.first_source; s < stream.first_source + stream.source_count; ++s) {
             sample = std::copy_n(app.sources[s].sample.begin(), app.sources[s].spec.channels, sample);
         }
+#if EDGEIST_ENABLE_TRAINING
+        if (app.cluster_up) { // a head without its workers trains nothing: these samples are not taught
+            measure_sample(app, index, stream.ring + stream.head * stream.channels);
+        }
+#endif
         stream.head = (stream.head + 1U) % app.steps;
         stream.filled = std::min(stream.filled + 1U, app.steps);
         if (app.record && index == 0U) {
