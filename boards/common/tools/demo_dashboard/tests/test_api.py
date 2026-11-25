@@ -36,6 +36,8 @@ class Api(unittest.TestCase):
         cls.directory = tempfile.TemporaryDirectory()
         arguments = argparse.Namespace(data=cls.directory.name, lab=[helpers.LAB], host_build=helpers.HOST_BUILD)
         cls.dashboard = demo_dashboard.Dashboard(arguments)
+        cls.said = []  # the status lines of a session: kept here, not sent into the network of this PC
+        cls.dashboard.status = cls.said.append
         handler = type("Handler", (demo_dashboard.Handler,), {"dashboard": cls.dashboard})
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
@@ -73,6 +75,14 @@ class Api(unittest.TestCase):
         self.assertEqual(state["limits"]["sources"], 4)
         self.assertIn("conv/samples", state["suggested_training"])
         self.assertIsNone(state["deploy"])
+        # What the layer editor offers, with the settings a new layer of each type starts with.
+        self.assertEqual(state["layer_types"][0], "Linear")
+        self.assertEqual(state["layer_types"][-1], "Softmax")
+        self.assertEqual(state["layer_defaults"]["Conv2d"], {"type": "Conv2d", "filters": 8, "kernel_time": 5, "kernel_channels": 0, "stride": 1})
+        self.assertEqual(sorted(state["layer_defaults"]), sorted(state["layer_types"]))
+        # Connected is what is in the network or on a USB port of this PC (the test listens to no announcements).
+        for board in state["boards"]:
+            self.assertEqual(board["available"], bool(board["online"] or board["usb"]), board["name"])
 
     def test_a_shipped_profile_is_opened_changed_and_saved_under_a_new_name(self):
         listing = self.call("/api/profiles")
@@ -140,6 +150,119 @@ class Api(unittest.TestCase):
         self.assertEqual(self.call("/api/models/import", {"path": "examples/gestures/motion6"})["description"]["inputs"], 12)
         self.assertEqual(self.call("/api/models/import", {"path": "../.."})["http"], 400)
 
+    def test_a_model_layer_by_layer(self):
+        profile = self.example()  # the CodeCell C6 with its 8 channels as statistics: 16 inputs, 3 classes
+        definition = {"kind": "layers", "seed": 2, "layers": [{"type": "Linear", "units": 24}, {"type": "Tanh"}, {"type": "Linear", "units": 3},
+                                                              {"type": "Softmax"}]}
+        preview = self.call("/api/models/preview", {"definition": definition, "profile": profile})
+        self.assertEqual(preview["errors"], [])
+        self.assertEqual((preview["inputs"], preview["parameters"], preview["family"]), (16, 16 * 24 + 24 + 24 * 3 + 3, "mlp/statistics"))
+        self.assertEqual([row["output"] for row in preview["layers"]], [[24], [24], [3], [3]])
+        self.assertNotIn(preview["name"], [model["name"] for model in self.call("/api/models")])  # looking at a definition stores nothing
+
+        # A layer that does not fit is named with its place; such a definition makes no model.
+        wrong = json.loads(json.dumps(definition))
+        wrong["layers"][2]["units"] = 4
+        self.assertEqual(self.call("/api/models/preview", {"definition": wrong, "profile": profile})["errors"][0]["layer"], 2)
+        refused = self.call("/api/models/define", {"definition": wrong, "profile": profile})
+        self.assertEqual(refused["http"], 400)
+        self.assertIn("the profile has 3 classes", refused["error"])
+        self.assertEqual(self.call("/api/models/preview", {"definition": {"kind": "layers", "layers": [{"type": "Pool"}]}, "profile": profile})["http"], 400)
+        without_sources = dict(profile, sources=[])
+        self.assertIn("choose the data sources", self.call("/api/models/preview", {"definition": definition, "profile": without_sources})["error"])
+
+        made = self.call("/api/models/define", {"definition": definition, "profile": profile})
+        self.assertEqual(made["model"]["name"], "Linear(16, 24), Tanh, Linear(24, 3), Softmax")
+        self.assertEqual((made["family"], made["model"]["layer_family"]), ("mlp/statistics", "mlp"))
+        self.assertEqual(made["model"]["editable_layers"], definition["layers"])  # as defined: to change one of them and create again
+        # One layer changed is another model; the layers of the model the repository ships can be changed too.
+        definition["layers"][0]["units"] = 12
+        other = self.call("/api/models/define", {"definition": definition, "profile": profile})
+        self.assertNotEqual(other["model"]["id"].split("-")[0], made["model"]["id"].split("-")[0])
+        shipped = self.call(f"/api/models/{profile['model']['id']}")
+        self.assertEqual(shipped["editable_layers"], [{"type": "Linear", "units": 16}, {"type": "ReLU"}, {"type": "Linear", "units": 3}, {"type": "Softmax"}])
+        self.assertEqual(self.call("/api/check", {"profile": profile})["model"]["editable_layers"], shipped["editable_layers"])
+
+    def test_a_deploy_takes_the_profile_the_page_shows(self):
+        started = []
+        dashboard = self.dashboard
+        original_start, original_availability = dashboard.deploys.start, dashboard.availability
+        self.addCleanup(lambda: (setattr(dashboard.deploys, "start", original_start), setattr(dashboard, "availability", original_availability)))
+        dashboard.deploys.start = lambda path, profile, options: started.append((path, profile["name"], options)) or f"run-{len(started)}"
+        dashboard.availability = lambda: ({}, {})  # no board is connected, whatever is on this PC's USB ports
+
+        profile = self.example()
+        profile["name"] = "Deploy me"
+        profile["sinks"] = []
+        saved_before = len(self.call("/api/profiles")["saved"])
+        # A profile that was never saved: stored under a name made from its own, and the run reads that file.
+        answer = self.call("/api/deploys", {"profile": profile, "build_only": True})
+        self.assertEqual((answer["id"], answer["file"]), ("run-1", "Deploy_me.json"))
+        self.assertTrue(started[0][0].endswith(os.path.join("profiles", "Deploy_me.json")))
+        self.assertTrue(started[0][2]["build_only"])
+        self.assertEqual(self.call("/api/profiles/Deploy_me.json")["profile"]["name"], "Deploy me")
+        self.assertIn("saved", answer["profile"])
+        # The same profile once more finds its file again; another one of the same name gets a file of its own.
+        self.assertEqual(self.call("/api/deploys", {"profile": profile, "build_only": True})["file"], "Deploy_me.json")
+        profile["notes"] = "another profile with the same name"
+        self.assertEqual(self.call("/api/deploys", {"profile": profile, "build_only": True})["file"], "Deploy_me_2.json")
+        # A profile with a file: what the page changed is saved to it.
+        profile["notes"] = "changed on the page"
+        self.assertEqual(self.call("/api/deploys", {"profile": profile, "file": "Deploy_me.json", "build_only": True})["file"], "Deploy_me.json")
+        self.assertEqual(self.call("/api/profiles/Deploy_me.json")["profile"]["notes"], "changed on the page")
+        self.assertEqual(len(self.call("/api/profiles")["saved"]), saved_before + 2)
+
+        # A profile with errors is neither saved nor built.
+        broken = json.loads(json.dumps(profile))
+        broken["name"] = "Broken"
+        broken["classes"].append("Drehen")
+        refused = self.call("/api/deploys", {"profile": broken, "build_only": True})
+        self.assertEqual(refused["http"], 400)
+        self.assertIn("errors", refused["error"])
+        self.assertNotIn("Broken.json", [entry["file"] for entry in self.call("/api/profiles")["saved"]])
+        self.assertEqual(len(started), 4)
+
+        # Flashing needs the boards: here none is connected, and the answer names the one that is missing.
+        self.assertEqual(self.call("/api/check", {"profile": profile})["connected"], {"missing": ["c6"], "not_flashable": []})
+        refused = self.call("/api/deploys", {"profile": profile, "file": "Deploy_me.json", "confirm": True})
+        self.assertEqual(refused["http"], 400)
+        self.assertIn("c6: not connected", refused["error"])
+        # In the network, but not on a USB port of this PC: it cannot be flashed from here.
+        dashboard.availability = lambda: ({"c6": {"online": True, "usb": False, "ip": "10.42.1.9"}}, {})
+        self.assertEqual(self.call("/api/check", {"profile": profile})["connected"], {"missing": [], "not_flashable": ["c6"]})
+        self.assertEqual(self.call("/api/deploys", {"profile": profile, "file": "Deploy_me.json", "confirm": True})["http"], 400)
+        # Connected: the run starts. A sink that is not connected stops it only when the sinks are flashed too.
+        dashboard.availability = lambda: ({"c6": {"online": True, "usb": True, "ip": "10.42.1.9"}}, {})
+        self.assertEqual(self.call("/api/check", {"profile": profile})["connected"], {"missing": [], "not_flashable": []})
+        self.assertEqual(self.call("/api/deploys", {"profile": profile, "file": "Deploy_me.json", "confirm": True})["id"], "run-5")
+        self.assertFalse(started[-1][2]["build_only"])
+        profile["sinks"] = [{"board": "mcb", "kind": "mcbstm32f200"}]
+        self.assertEqual(self.call("/api/check", {"profile": profile})["connected"]["missing"], ["mcb"])
+        self.assertEqual(self.call("/api/deploys", {"profile": profile, "file": "Deploy_me.json", "confirm": True})["id"], "run-6")
+        refused = self.call("/api/deploys", {"profile": profile, "file": "Deploy_me.json", "confirm": True, "sinks": True})
+        self.assertIn("mcb: not connected", refused["error"])
+        self.assertEqual(len(started), 6)
+
+    def test_what_the_displays_show(self):
+        lab = self.dashboard.lab
+        with lab.lock:
+            lab.results.clear()
+            lab.on_status("Verbund: bereit".encode(), "10.42.1.241")
+            lab.on_status("class\t\tKippen\t93".encode(), "10.42.1.241")
+        state = self.call("/api/state")
+        self.assertEqual(state["display"]["rows"], ["Kippen", "93 %"])
+        self.assertEqual(state["display"]["results"][0]["from"], "10.42.1.241")
+        self.assertEqual([line["text"] for line in state["status_lines"]][-1], "Verbund: bereit")  # the result is not a status line
+        with lab.lock:
+            lab.on_status("class\tc6\tRuhe\t80\nQuelle c6: sendet".encode(), "10.42.1.241")  # one datagram, a result and a status line
+        live = self.call("/api/live")
+        self.assertEqual(live["display"]["rows"], ["Kippen 93 %", "c6: Ruhe 80 %"])
+        self.assertEqual(live["status_lines"][-1]["text"], "Quelle c6: sendet")
+        with lab.lock:  # ten seconds without news: the displays forget the class, and so does the page
+            for result in lab.results.values():
+                result["time"] -= 11.0
+        self.assertEqual(self.call("/api/state")["display"], {"results": [], "rows": []})
+
     def test_what_is_refused(self):
         self.assertEqual(self.call("/api/check", {"profile": {"format": "something"}})["http"], 400)
         self.assertEqual(self.call("/api/nothing")["http"], 404)
@@ -197,6 +320,8 @@ class Api(unittest.TestCase):
             self.assertGreater(results[0]["windows"], 5)
             self.assertEqual(results[1]["right"], results[1]["windows"])
             self.assertEqual(results[2]["answer"], "ok saved generation 1")
+            # The steps were said to the network as status lines (for the dashboards; the displays show the class only).
+            self.assertEqual(self.said[-3:], ["Anlernen: Kippen", "Prüfen: Kippen", "Gespeichert"])
             self.assertEqual(self.call("/api/live/steps", {"steps": [{"kind": "teach", "class": 9}]})["http"], 400)
             self.assertEqual(self.call("/api/live/steps", {"steps": [{"kind": "dance"}]})["http"], 400)
 

@@ -1,4 +1,4 @@
-"""Models: a definition becomes two files the runtime reads; the store keeps models by their content."""
+"""Models: a definition, a list of layers, becomes two files the runtime reads; the store keeps models by their content."""
 
 import os
 import tempfile
@@ -38,12 +38,120 @@ class Definitions(unittest.TestCase):
             for kind in ("conv", "gru", "lstm"):
                 with self.assertRaisesRegex(ProfileError, "samples"):
                     models.build({"kind": kind}, "statistics", 25, 8, 3, out)
-            with self.assertRaisesRegex(ProfileError, "longer than the window"):
+            with self.assertRaisesRegex(ProfileError, "kernel of 30 samples x 8 channels, larger than what comes in"):
                 models.build({"kind": "conv", "kernel": 30}, "samples", 25, 8, 3, out)
             with self.assertRaises(ProfileError):
                 models.build({"kind": "mlp"}, "statistics", 25, 0, 3, out)
             with self.assertRaises(ProfileError):
                 models.build({"kind": "mlp"}, "statistics", 25, 8, 1, out)
+
+
+def layers(*entries, seed=1):
+    return {"kind": "layers", "layers": list(entries), "seed": seed}
+
+
+class Layers(unittest.TestCase):
+    """A model as a list of layers, each with its own settings."""
+
+    def test_every_layer_in_its_normal_form(self):
+        normal = models.normal_definition(layers({"type": "Linear"}, {"type": "Tanh", "units": 3}, {"type": "Conv2d", "filters": 4},
+                                                 {"type": "Dropout"}, {"type": "GRU", "sequences": 1}, {"type": "Softmax"}, seed=3))
+        self.assertEqual(normal, {"kind": "layers", "seed": 3, "layers": [
+            {"type": "Linear", "units": 16}, {"type": "Tanh"}, {"type": "Conv2d", "filters": 4, "kernel_time": 5, "kernel_channels": 0, "stride": 1},
+            {"type": "Dropout", "rate": 0.2}, {"type": "GRU", "units": 12, "sequences": True}, {"type": "Softmax"}]})
+        # The model format cannot pool over time alone, so the editor has no pooling but the mean over time.
+        for bad in (layers(), layers({"type": "Transformer"}), layers({"type": "MaxPool2d"}), layers({"type": "Linear", "units": 0}),
+                    layers({"type": "Linear", "units": 2.5}),
+                    layers({"type": "Conv2d", "stride": 0}), layers({"type": "Dropout", "rate": 0.95}), layers({"type": "LSTM", "units": 513}),
+                    layers("Linear"), layers(*[{"type": "ReLU"}] * (models.MAX_LAYERS + 1)), {"kind": "layers", "layers": "Linear"}):
+            with self.assertRaises(ProfileError):
+                models.normal_definition(bad)
+        # What the page offers for a new layer of every type.
+        self.assertEqual(models.normal_layer({"type": "LSTM"}, 0), {"type": "LSTM", "units": 12, "sequences": False})
+        self.assertEqual({models.normal_layer({"type": name}, 0)["type"] for name in models.LAYER_TYPES}, set(models.LAYER_TYPES))
+
+    def test_the_short_forms_are_layers(self):
+        self.assertEqual(models.layers_of(models.normal_definition({"kind": "mlp", "hidden": [16, 8]}), 3),
+                         [{"type": "Linear", "units": 16}, {"type": "ReLU"}, {"type": "Linear", "units": 8}, {"type": "ReLU"},
+                          {"type": "Linear", "units": 3}, {"type": "Softmax"}])
+        self.assertEqual([layer["type"] for layer in models.layers_of(models.normal_definition({"kind": "conv"}), 3)],
+                         ["Conv2d", "ReLU", "AdaptiveAvgPool2d", "Flatten", "Linear", "Softmax"])
+        self.assertEqual(models.layers_of(models.normal_definition({"kind": "lstm", "hidden_size": 20}), 4),
+                         [{"type": "LSTM", "units": 20, "sequences": False}, {"type": "Linear", "units": 4}, {"type": "Softmax"}])
+        self.assertEqual([models.family_of(models.layers_of(models.normal_definition({"kind": kind}), 3)) for kind in ("mlp", "conv", "gru", "lstm")],
+                         ["mlp", "conv", "gru", "lstm"])
+
+    def test_the_first_layer_decides_how_the_window_is_read(self):
+        linear, conv, gru = [{"type": "Linear", "units": 4}], [{"type": "Conv2d"}], [{"type": "GRU"}]
+        self.assertEqual(models.input_shape(linear, "statistics", 25, 6), (12,))
+        self.assertEqual(models.input_shape(conv, "statistics", 25, 6), (12,))  # the statistics are a vector; the layer then does not fit
+        self.assertEqual(models.input_shape(linear, "samples", 25, 6), (150,))
+        self.assertEqual(models.input_shape([{"type": "Tanh"}, *conv], "samples", 25, 6), (1, 25, 6))
+        self.assertEqual(models.input_shape([{"type": "AdaptiveAvgPool2d"}], "samples", 25, 6), (1, 25, 6))
+        self.assertEqual(models.input_shape([{"type": "Dropout"}, *gru], "samples", 25, 6), (25, 6))
+        self.assertEqual(models.input_shape([{"type": "Flatten"}, *conv], "samples", 25, 6), (150,))
+
+    @unittest.skipUnless(helpers.have_exporter(), "NumPy and nmcm/common are needed to look at a model")
+    def test_what_every_layer_gives(self):
+        preview = models.preview(layers({"type": "Linear", "units": 24}, {"type": "Tanh"}, {"type": "Linear", "units": 3}, {"type": "Softmax"}),
+                                 "statistics", 25, 6, 3)
+        self.assertEqual(preview["errors"], [])
+        self.assertEqual((preview["input"], preview["inputs"], preview["parameters"], preview["bytes"]), ([12], 12, 387, 1548))
+        self.assertEqual([(row["type"], row["output"], row["parameters"]) for row in preview["layers"]],
+                         [("Linear", [24], 312), ("Tanh", [24], 0), ("Linear", [3], 75), ("Softmax", [3], 0)])
+        self.assertEqual(preview["name"], "Linear(12, 24), Tanh, Linear(24, 3), Softmax")
+        self.assertEqual(preview["family"], "mlp/statistics")
+
+        # Two convolutions: the window as an image of one plane, time down, the channels across.
+        preview = models.preview(layers({"type": "Conv2d", "filters": 4, "kernel_time": 3, "kernel_channels": 0, "stride": 2}, {"type": "ReLU"},
+                                        {"type": "Conv2d", "filters": 6, "kernel_time": 3}, {"type": "AdaptiveAvgPool2d"},
+                                        {"type": "Flatten"}, {"type": "Dropout", "rate": 0.1}, {"type": "Linear", "units": 4}, {"type": "Softmax"}),
+                                 "samples", 25, 6, 4)
+        self.assertEqual(preview["errors"], [])
+        self.assertEqual(preview["input"], [1, 25, 6])
+        self.assertEqual([row["output"] for row in preview["layers"]], [[4, 12, 1], [4, 12, 1], [6, 10, 1], [6, 1, 1], [6], [6], [4], [4]])
+        self.assertEqual([row["parameters"] for row in preview["layers"]], [76, 0, 78, 0, 0, 0, 28, 0])
+        self.assertEqual(preview["family"], "conv/samples")
+
+        # Two recurrent layers: the first gives its state after every sample.
+        preview = models.preview(layers({"type": "GRU", "units": 12, "sequences": True}, {"type": "LSTM", "units": 8}, {"type": "Linear", "units": 3},
+                                        {"type": "Softmax"}), "samples", 25, 6, 3)
+        self.assertEqual(preview["errors"], [])
+        self.assertEqual([row["output"] for row in preview["layers"]], [[25, 12], [8], [3], [3]])
+        self.assertEqual(preview["layers"][0]["parameters"], 3 * 12 * (6 + 12 + 2))
+        self.assertEqual(preview["layers"][1]["parameters"], 4 * 8 * (12 + 8 + 2))
+        self.assertEqual(preview["family"], "lstm/samples")
+
+    @unittest.skipUnless(helpers.have_exporter(), "NumPy and nmcm/common are needed to look at a model")
+    def test_what_does_not_fit_is_said_at_its_layer(self):
+        def errors(definition, input_kind="samples", classes=3):
+            return [(error["layer"], error["message"]) for error in models.preview(definition, input_kind, 25, 6, classes)["errors"]]
+
+        softmax = {"type": "Softmax"}
+        found = errors(layers({"type": "Conv2d"}, {"type": "Linear", "units": 3}, softmax))
+        self.assertEqual(found[0][0], 1)
+        self.assertIn("put a Flatten layer in front of it", found[0][1])
+        found = errors(layers({"type": "GRU"}, {"type": "LSTM"}, {"type": "Linear", "units": 3}, softmax))
+        self.assertEqual(found[0][0], 1)
+        self.assertIn("state after every sample", found[0][1])
+        self.assertIn("set the model input to", errors(layers({"type": "GRU"}, {"type": "Linear", "units": 3}, softmax), "statistics")[0][1])
+        self.assertIn("larger than what comes in", errors(layers({"type": "Conv2d", "kernel_time": 26}, softmax))[0][1])
+        self.assertIn("larger than what comes in", errors(layers({"type": "Conv2d", "kernel_channels": 7}, softmax))[0][1])
+        self.assertEqual(errors(layers({"type": "Linear", "units": 3})), [(0, "The last layer must be Softmax: the boards train with the cross entropy of the "
+                                                                              "classes' probabilities.")])
+        self.assertEqual(errors(layers({"type": "Linear", "units": 16}, {"type": "ReLU"}, {"type": "Linear", "units": 3}, softmax), classes=4)[0][0], 2)
+        self.assertIn("the profile has 4 classes", errors(layers({"type": "Linear", "units": 3}, softmax), classes=4)[0][1])
+        self.assertIn("is the last layer", errors(layers(softmax, {"type": "Linear", "units": 3}, softmax))[0][1])
+        self.assertIn("reads a vector", errors(layers({"type": "Conv2d"}, softmax))[0][1])
+        self.assertIn("reads an image", errors(layers({"type": "Linear", "units": 8}, {"type": "AdaptiveAvgPool2d"}, softmax))[0][1])
+        # The rows end at the layer that does not fit: the layers behind it have no input.
+        preview = models.preview(layers({"type": "Conv2d"}, {"type": "Linear", "units": 3}, softmax), "samples", 25, 6, 3)
+        self.assertEqual(len(preview["layers"]), 1)
+        too_large = layers({"type": "Linear", "units": 4096}, {"type": "Linear", "units": 4096}, {"type": "Linear", "units": 3}, softmax)
+        self.assertIn("too large", errors(too_large)[0][1])
+        with tempfile.TemporaryDirectory() as out:
+            with self.assertRaisesRegex(ProfileError, "layer 1: Linear reads a vector"):
+                models.build(layers({"type": "Conv2d"}, {"type": "Linear", "units": 3}, softmax), "samples", 25, 6, 3, out)
 
 
 @unittest.skipUnless(helpers.have_exporter(), "NumPy and nmcm/common are needed to write a model")
@@ -85,6 +193,48 @@ class Store(unittest.TestCase):
             self.assertEqual(sum(block["bytes"] for block in blocks), description["trainable_bytes"], kind)
             with_parameters = [layer["index"] for layer in description["layers"] if layer["weights_trainable"]]
             self.assertEqual(sorted({block["layer"] for block in blocks}), with_parameters, kind)
+
+    def test_a_list_of_layers_is_a_model_the_runtime_reads(self):
+        definition = layers({"type": "Conv2d", "filters": 4, "kernel_time": 3, "kernel_channels": 2, "stride": 2}, {"type": "HardSwish"},
+                            {"type": "Conv2d", "filters": 5, "kernel_time": 2, "kernel_channels": 0}, {"type": "ReLU6"},
+                            {"type": "AdaptiveAvgPool2d"}, {"type": "Flatten"}, {"type": "Dropout", "rate": 0.1}, {"type": "Linear", "units": 8},
+                            {"type": "Sigmoid"}, {"type": "Linear", "units": 6}, {"type": "HardSigmoid"}, {"type": "Linear", "units": 5}, {"type": "Tanh"},
+                            {"type": "Linear", "units": 4}, {"type": "ReLU"}, {"type": "Linear", "units": 3}, {"type": "Softmax"})
+        made = self.store.define(definition, "samples", 25, 6, 3)
+        description = made["model"]["description"]
+        self.assertEqual((description["inputs"], description["outputs"]), (150, 3))
+        self.assertEqual([layer["kind"] for layer in description["layers"]],
+                         ["Conv2D", "HardSwish", "Conv2D", "ReLU6", "AdaptiveAvgPool2D", "Flatten", "Dropout", "Linear", "Sigmoid", "Linear", "HardSigmoid",
+                          "Linear", "Tanh", "Linear", "ReLU", "Linear", "Softmax"])
+        # Every type the page offers is in this model or in the recurrent one below: what it offers can be written.
+        self.assertEqual({layer["type"] for layer in models.normal_definition(definition)["layers"]} | {"GRU", "LSTM"}, set(models.LAYER_TYPES))
+        self.assertEqual(description["trainable_bytes"], 4 * models.preview(definition, "samples", 25, 6, 3)["parameters"])
+        self.assertEqual(made["family"], "conv/samples")
+        self.assertEqual(made["model"]["origin"]["family"], "conv/samples")
+        self.assertEqual(made["suggested_training"]["clip_norm"], 1.0)
+        # Its layers come back as they were defined: the page changes them and makes a new model.
+        self.assertEqual(models.editable_layers(made["model"]), models.normal_definition(definition)["layers"])
+        stacked = self.store.define(layers({"type": "LSTM", "units": 8, "sequences": True}, {"type": "GRU", "units": 6}, {"type": "Linear", "units": 3},
+                                           {"type": "Softmax"}), "samples", 25, 6, 3)
+        self.assertEqual([layer["kind"] for layer in stacked["model"]["description"]["layers"]], ["LSTM", "GRU", "Linear", "Softmax"])
+        self.assertEqual(stacked["suggested_training"]["bptt_window"], 25)
+
+    def test_a_short_form_and_its_layers_are_the_same_model(self):
+        for kind, input_kind in (("mlp", "statistics"), ("mlp", "samples"), ("conv", "samples"), ("gru", "samples"), ("lstm", "samples")):
+            short = models.normal_definition({"kind": kind, "seed": 4})
+            first = self.store.define(short, input_kind, 25, 8, 3)["model"]
+            again = self.store.define({"kind": "layers", "layers": models.layers_of(short, 3), "seed": 4}, input_kind, 25, 8, 3)["model"]
+            self.assertEqual(first["id"], again["id"], kind)
+            self.assertEqual(models.editable_layers(first), models.layers_of(short, 3), kind)
+
+    def test_the_layers_of_a_loaded_model(self):
+        shipped = self.store.import_directory("examples/gestures/codecell_c6")  # no definition: read from its description
+        self.assertEqual(models.editable_layers(shipped), [{"type": "Linear", "units": 16}, {"type": "ReLU"}, {"type": "Linear", "units": 3}, {"type": "Softmax"}])
+        # The kernel of a convolution is not in the description: such a model is defined anew, not changed.
+        conv = self.store.define({"kind": "conv"}, "samples", 25, 8, 3)["model"]
+        model, trainable = (read(path) for path in self.store.files(conv["id"]))
+        other = self.store.add("loaded", model, bytes(byte ^ 1 for byte in trainable), {"kind": "uploaded"})
+        self.assertIsNone(models.editable_layers(other))
 
     def test_the_same_definition_is_the_same_model(self):
         first = self.store.define({"kind": "mlp", "hidden": [8], "seed": 5}, "statistics", 25, 6, 3)["model"]

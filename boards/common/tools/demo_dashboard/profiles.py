@@ -343,6 +343,26 @@ class Profiles:
         write_atomically(path, (json.dumps(profile, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
         return {"file": file, "profile": profile}
 
+    def keep(self, document: Any, file: str | None = None) -> dict:
+        """Stores the profile a deploy takes: in its file when it has one; a profile that was never saved under
+        a name made from its name that no other profile has (the same profile, saved before, is found again)."""
+        profile = validate(document)
+        if file:
+            return self.save(profile, file)
+        base = slug(profile["name"])
+        for number in range(1, 1000):
+            candidate = f"{base}.json" if number == 1 else f"{base[:56]}_{number}.json"
+            path = self._path(candidate)
+            if not os.path.exists(path):
+                return self.save(profile, candidate)
+            try:
+                stored = self.load(candidate)
+            except ProfileError:
+                continue
+            if {key: value for key, value in stored.items() if key != "saved"} == {key: value for key, value in profile.items() if key != "saved"}:
+                return {"file": candidate, "profile": stored}
+        raise ProfileError("no free file name for this profile: save it under another name")
+
     def delete(self, file: str) -> str:
         path = self._path(file)
         if not os.path.exists(path):

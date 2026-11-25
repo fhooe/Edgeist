@@ -212,7 +212,8 @@ class Link:
 
 
 def send_status(text: str, port: int = STATUS_PORT) -> None:
-    """One status line as a broadcast: the boards with a display show it (boards/common/tools/net_status.py)."""
+    """One status line as a broadcast (boards/common/tools/net_status.py): the dashboards list it. The displays
+    of the boards do not show status lines; they show the class the head recognises."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)

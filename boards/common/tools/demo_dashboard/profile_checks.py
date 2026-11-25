@@ -51,8 +51,10 @@ MAX_MODEL_INPUTS = 2048
 MAX_RING_VALUES = 4096
 MAX_KEEP = 32  # kept windows per class
 MAX_REHEARSAL_BYTES = 128 * 1024
-#: A row of the smallest display (Heltec WiFi Kit 8: 25 characters) holds "<name> 100 %" behind "Sensoren: ".
-DISPLAY_NAME = 9
+#: The smallest display (Heltec WiFi Kit 8) shows a class name of up to 12 characters in large letters; the
+#: line of a result carries 27 bytes of it (boards/common/include/edgeist_results.h).
+DISPLAY_NAME = 12
+RESULT_LABEL_BYTES = 27
 SLOT_OVERHEAD = 128  # header and marker of a checkpoint slot, at most
 SAMPLE_PORT = 7014
 CLUSTER_PORT = 47000
@@ -134,7 +136,7 @@ def structure(profile: dict, description: dict | None, lab: dict[str, dict], fin
                            "sensors), or take it out of the sources.", board=board)
         if "sink" in held and len(held) > 1:
             findings.error("two_jobs", f"{board} is a data sink and {' and '.join(job for job in held if job != 'sink')}: a display board runs its "
-                           "default firmware, which shows the status lines.", board=board)
+                           "default firmware, which shows the class the head recognises.", board=board)
 
     if not profile["sources"]:
         findings.error("no_source", "The profile has no data source: choose a board with sensors.")
@@ -227,10 +229,13 @@ def model_rules(profile: dict, description: dict, findings: control_checks.Findi
             findings.error("frozen_prefix", f"Training from layer {training['frozen_prefix']} on: the model has {len(description['layers'])} layers.")
     else:
         findings.add("note", "inference_only", "Inference only: the firmware is built without training, classes cannot be taught on the boards.")
-    long_names = [name for name in profile["classes"] if len(name) > DISPLAY_NAME]
-    if long_names:
-        findings.warning("long_names", f"Class name(s) {', '.join(long_names)}: a row of the Heltec's display holds names of up to {DISPLAY_NAME} "
-                         "characters with their percentage.")
+    cut_names = [name for name in profile["classes"] if len(name.encode("utf-8")) > RESULT_LABEL_BYTES]
+    if cut_names:
+        findings.warning("cut_names", f"Class name(s) {', '.join(cut_names)}: the displays get the first {RESULT_LABEL_BYTES} bytes of a name.")
+    long_names = [name for name in profile["classes"] if len(name) > DISPLAY_NAME and name not in cut_names]
+    if long_names and profile["sinks"]:
+        findings.warning("long_names", f"Class name(s) {', '.join(long_names)}: the Heltec's display shows names of up to {DISPLAY_NAME} characters "
+                         "in large letters, longer ones in small letters.")
 
 
 def network_rules(profile: dict, lab: dict[str, dict], available: dict[str, dict], findings: control_checks.Findings) -> None:
@@ -259,12 +264,16 @@ def network_rules(profile: dict, lab: dict[str, dict], available: dict[str, dict
     if len(networks) > 1:
         text = "; ".join(f"{', '.join(boards)} in {network}.x" for network, boards in sorted(networks.items()))
         findings.warning("networks", f"The boards announce themselves from different networks ({text}): sources, nodes and sinks must reach each "
-                         "other, and status lines are broadcasts of one network.")
+                         "other, and what the displays show comes as broadcasts of one network.")
     for sink in profile["sinks"]:
         entry = lab.get(sink["board"])
         if entry is not None and not entry.get("monitor"):
-            findings.warning("sink_without_display", f"{sink['board']} is not marked as a board with a status display in the lab file "
-                             "(\"monitor\": true): its default firmware will not show the status lines.", board=sink["board"])
+            findings.warning("sink_without_display", f"{sink['board']} is not marked as a board with a display in the lab file "
+                             "(\"monitor\": true): its default firmware has nothing to show the class on.", board=sink["board"])
+    if profile["sinks"]:
+        findings.add("note", "sink_firmware", "The sinks show the class the head recognises, and nothing else, with their default firmware of this "
+                     "version. A display board that was flashed before shows status lines: flash it once (Deploy with \"also give the sinks their "
+                     "default firmware\").")
 
 
 def node_numbers(profile: dict, description: dict, plan: dict | None, lab: dict[str, dict], findings: control_checks.Findings) -> list[dict]:

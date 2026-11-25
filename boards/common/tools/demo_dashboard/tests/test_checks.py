@@ -210,6 +210,30 @@ class Profiles(unittest.TestCase):
         for expected in ("h563 (worker) is neither in the network nor on a USB port", "mcxn (worker) is not on a USB port", "different networks"):
             self.assertIn(expected, messages)
 
+    def test_what_the_displays_get_of_a_profile(self):
+        good = self.example("s1_raw_three_nodes.json")  # its sinks are the two boards with a display
+        self.assertTrue(good["sinks"])
+
+        def findings(change):
+            profile = copy.deepcopy(good)
+            change(profile)
+            return {finding["kind"]: finding for finding in self.check(profiles.validate(profile))["findings"]}
+
+        # A display shows the class and nothing else; a board flashed before this version has to be flashed once.
+        self.assertIn("flash it once", findings(lambda p: None)["sink_firmware"]["message"])
+        self.assertEqual(findings(lambda p: None)["sink_firmware"]["level"], "note")
+        self.assertNotIn("sink_firmware", findings(lambda p: p.update(sinks=[])))
+        # Names of up to 12 characters keep the letters of the smallest display large; that matters where a display is a sink.
+        self.assertNotIn("long_names", findings(lambda p: p["classes"].__setitem__(0, "Zwölf Zeichn")))
+        self.assertIn("large letters", findings(lambda p: p["classes"].__setitem__(0, "Dreizehn Zeic"))["long_names"]["message"])
+        self.assertNotIn("long_names", findings(lambda p: (p["classes"].__setitem__(0, "Dreizehn Zeic"), p.update(sinks=[]))))
+        # The line of a result carries 27 bytes of a name, whoever shows it.
+        cut = findings(lambda p: (p["classes"].__setitem__(0, "Ä" * 14), p.update(sinks=[])))
+        self.assertIn("first 27 bytes", cut["cut_names"]["message"])
+        self.assertNotIn("long_names", cut)
+        self.assertIn("nothing to show the class on", findings(lambda p: p["sinks"].append({"board": "lolin32", "kind": "wemos-lolin32"}))
+                      ["sink_without_display"]["message"])
+
     def test_a_cut_must_be_one_of_the_model(self):
         profile = self.example("s1_c6_psoc_split.json")
         made = self.store.define({"kind": "gru"}, "samples", 25, 8, 3)

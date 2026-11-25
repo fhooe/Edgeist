@@ -17,7 +17,7 @@ The page has no external resources; the server is the standard library. README.m
 file) describes the page, the profile format, the API and what was run on the boards.
 
 Looking and checking touch no board: the dashboard listens for announcements (UDP 7007) and
-status lines (UDP 7010). *Build only* touches none either. *Build and flash* flashes after a
+for status lines and results (UDP 7010; the results are what the displays show). *Build only* touches none either. *Build and flash* flashes after a
 confirmation; a teaching session and *Collect from the nodes* talk to the boards' command port
 (UDP 7012).
 """
@@ -36,6 +36,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -194,6 +195,7 @@ class Dashboard(control.Dashboard):
         self.session_profile: dict | None = None
         self.session_lock = threading.Lock()
         self.node_infos: dict[str, dict] = {}
+        self.status = link.send_status  # how a session says its steps to the network (a test keeps them to itself)
 
     def listen(self) -> None:
         super().listen()
@@ -235,14 +237,17 @@ class Dashboard(control.Dashboard):
             pass
         with self.lab.lock:
             status_lines = list(self.lab.status_lines)[-40:]
+            display = self.lab.display()
         active = self.deploys.active()
         return {"now": time.time(), "pc": {"hostname": socket.gethostname(), "interfaces": pc.get("interfaces", [])}, "boards": boards,
                 "lab_files": [os.path.relpath(path, ROOT) for path in self.lab_files], "data": os.path.relpath(self.data, ROOT),
-                "planner": {"path": self.planner.path, "error": self.planner.error}, "status_lines": status_lines,
+                "planner": {"path": self.planner.path, "error": self.planner.error}, "status_lines": status_lines, "display": display,
                 "deploy": self.deploys.get(active, 12) if active else None,
                 "limits": {"sources": catalog.MAX_SOURCES, "channels": catalog.MAX_CHANNELS, "model_inputs": profile_checks.MAX_MODEL_INPUTS,
                            "display_name": profile_checks.DISPLAY_NAME},
                 "suggested_training": {f"{kind}/{input_kind}": values for (kind, input_kind), values in model_store.SUGGESTED_TRAINING.items()},
+                "layer_types": list(model_store.LAYER_TYPES),
+                "layer_defaults": {name: model_store.normal_layer({"type": name}, 0) for name in model_store.LAYER_TYPES},
                 "defaults": profiles.empty_profile()}
 
     # --- Profiles and checks -------------------------------------------------------------------
@@ -273,7 +278,8 @@ class Dashboard(control.Dashboard):
                 plan_error = str(error)
         result = profile_checks.evaluate(profile, description, plan, self.entries, available, plan_error, model_error)
         result["profile"] = profile
-        result["model"] = meta | {"related": self.collected_models(meta["id"])} if meta else None
+        result["model"] = self.with_layers(meta) | {"related": self.collected_models(meta["id"])} if meta else None
+        result["connected"] = self.connected(profile, available)
         if description is not None and files and not result["errors"]:
             labels = os.path.join(self.data, "builds", "labels", "<names of the classes>.txt")
             result["builds"] = profile_checks.builds(profile, description, plan, self.entries, {"model": os.path.relpath(files[0], ROOT),
@@ -281,6 +287,20 @@ class Dashboard(control.Dashboard):
                                                                                                  "labels": os.path.relpath(labels, ROOT)},
                                                      self.lab_document(), with_sinks=True)
         return result
+
+    def connected(self, profile: dict, available: dict[str, dict]) -> dict:
+        """Which boards of a profile are connected now, and which of those that get a firmware cannot be flashed
+        from this PC: {"missing": [board], "not_flashable": [board]}. A board is connected when it announces
+        itself in the network or is on a USB port; it is flashed over USB (a Raspberry Pi over the network)."""
+        missing, not_flashable = [], []
+        for board, held in profiles.board_jobs(profile).items():
+            seen = available.get(board) or {}
+            entry = self.entries.get(board) or {}
+            if not seen.get("online") and not seen.get("usb"):
+                missing.append(board)
+            elif held != ["sink"] and not seen.get("usb") and not (entry.get("flash") == "pi" and seen.get("online")):
+                not_flashable.append(board)
+        return {"missing": missing, "not_flashable": not_flashable}
 
     def divide(self, document: dict) -> dict:
         profile = profiles.validate(document)
@@ -296,14 +316,28 @@ class Dashboard(control.Dashboard):
 
     # --- Models --------------------------------------------------------------------------------------
 
-    def define_model(self, body: dict) -> dict:
-        profile = profiles.validate(body.get("profile"))
+    def model_input(self, document: Any) -> tuple[str, int, int, int]:
+        """What a profile gives a model: (kind of input, samples of a window, channels of a window, classes)."""
+        profile = profiles.validate(document)
         channels = profiles.stream_channels(profile)
         if not channels:
             raise ProfileError("choose the data sources and their channels first: they give the model its inputs" if channels == 0 else
                                "separate sources need the same number of channels before a model can be defined for them")
-        return self.models.define(body.get("definition"), profile["input"]["kind"], profile["input"]["window"], channels, len(profile["classes"]),
-                                  str(body.get("name") or ""))
+        return profile["input"]["kind"], profile["input"]["window"], channels, len(profile["classes"])
+
+    def define_model(self, body: dict) -> dict:
+        made = self.models.define(body.get("definition"), *self.model_input(body.get("profile")), str(body.get("name") or ""))
+        made["model"] = self.with_layers(made["model"])
+        return made
+
+    def preview_model(self, body: dict) -> dict:
+        """What a definition would give for the profile's sources, layer by layer; nothing is stored."""
+        return model_store.preview(body.get("definition"), *self.model_input(body.get("profile")))
+
+    def with_layers(self, meta: dict) -> dict:
+        """A model's meta.json with its layers as a definition lists them (None: they cannot be read back)."""
+        kinds = [{"type": layer.get("kind")} for layer in (meta.get("description") or {}).get("layers") or []]
+        return meta | {"editable_layers": model_store.editable_layers(meta), "layer_family": model_store.family_of(kinds)}
 
     def add_model(self, body: dict) -> dict:
         try:
@@ -332,22 +366,39 @@ class Dashboard(control.Dashboard):
     # --- Deploy -----------------------------------------------------------------------------------------
 
     def start_deploy(self, body: dict) -> dict:
+        """Starts a run of deploy.py for a profile: the one the page shows (it is saved first, since the run takes
+        a file: in its own file, or under a new name when it has none), or a saved one by its file name."""
         file = body.get("file")
-        profile = self.profiles.load(file)  # the saved profile, not what the page has unsaved
+        given = body.get("profile")
+        if given is None:
+            profile = self.profiles.load(file)
+        else:
+            profile = profiles.validate(given)
         check = self.check(profile)
         errors = [finding["message"] for finding in check["findings"] if finding["level"] == "error"]
         if errors:
-            raise ProfileError("the saved profile has errors: " + " | ".join(errors))
+            raise ProfileError("the profile has errors: " + " | ".join(errors))
         build_only = bool(body.get("build_only"))
         if not build_only and body.get("confirm") is not True:
             raise ProfileError("flashing the boards needs a confirmation (\"confirm\": true)")
+        if not build_only:
+            wanted = {name for name in body.get("only") or [] if isinstance(name, str)}
+            sinks = {sink["board"] for sink in profile["sinks"]} if not body.get("sinks") else set()
+            absent = [board for board in check["connected"]["missing"] + check["connected"]["not_flashable"]
+                      if board not in sinks and (not wanted or board in wanted)]
+            if absent:
+                raise ProfileError(f"{', '.join(absent)}: not connected to this PC now, so it cannot be flashed. Connect it (USB or debug probe), "
+                                   "or take it out of the profile; Build only needs no board.")
+        if given is not None:
+            kept = self.profiles.keep(check["profile"], file if isinstance(file, str) and file else None)
+            file, profile = kept["file"], kept["profile"]
         options = {"build_only": build_only, "sinks": bool(body.get("sinks")), "keep_weights": bool(body.get("keep_weights")),
                    "only": [name for name in body.get("only") or [] if isinstance(name, str)], "model": body.get("model"), "lab": self.lab_files[0]}
         if options["model"]:
             other = self.models.meta(options["model"])
             if other["description"]["model_bytes"] != check["model"]["description"]["model_bytes"] or other["id"].split("-")[0] != check["model"]["id"].split("-")[0]:
                 raise ProfileError("these weights belong to another model than the profile's (the model image differs)")
-        return {"id": self.deploys.start(self.profiles.path(file), profile, options)}
+        return {"id": self.deploys.start(self.profiles.path(file), profile, options), "file": file, "profile": profile}
 
     # --- A teaching session, and the nodes while it runs -------------------------------------------------
 
@@ -379,7 +430,7 @@ class Dashboard(control.Dashboard):
                 return {"address": address}
             if self.session is not None:
                 self.session.close()
-            self.session = link.Session(address, profile["classes"])
+            self.session = link.Session(address, profile["classes"], status=self.status)
             self.session_profile = profile
             self.node_infos = {}
         return {"address": address}
@@ -421,8 +472,9 @@ class Dashboard(control.Dashboard):
             session, profile = self.session, self.session_profile
         with self.lab.lock:
             status_lines = list(self.lab.status_lines)[-30:]
+            display = self.lab.display()
         if session is None or profile is None:
-            return {"open": False, "status_lines": status_lines}
+            return {"open": False, "status_lines": status_lines, "display": display}
         state = session.state()
         expected = {}
         if state.get("info"):
@@ -441,7 +493,7 @@ class Dashboard(control.Dashboard):
                 problems.append(f"the board knows {info.get('classes')} classes, the profile {len(profile['classes'])}")
             expected = {"problems": problems}
         return {"open": True, "profile": profile["name"], "classes": profile["classes"], "session": state, "nodes": self.node_infos,
-                "status_lines": status_lines, "matches": expected}
+                "status_lines": status_lines, "display": display, "matches": expected}
 
     def session_steps(self, body: dict) -> dict:
         with self.session_lock:
@@ -601,15 +653,17 @@ class Handler(BaseHTTPRequestHandler):
                                               "layers": len(meta["description"]["layers"]), "trainable_bytes": meta["description"]["trainable_bytes"]}
                                            for meta in board.models.list()])
                 if method == "GET" and len(parts) == 2:
-                    return self.json(200, board.models.meta(parts[1]) | {"related": board.collected_models(parts[1])})
+                    return self.json(200, board.with_layers(board.models.meta(parts[1])) | {"related": board.collected_models(parts[1])})
                 if method == "GET" and len(parts) == 3:
                     return self.reply(200, board.model_file(parts[1], parts[2]), "application/octet-stream", parts[2])
                 if method == "POST" and len(parts) == 1:
-                    return self.json(200, board.add_model(self.body()))
+                    return self.json(200, board.with_layers(board.add_model(self.body())))
                 if method == "POST" and parts[1:] == ["define"]:
                     return self.json(200, board.define_model(self.body()))
+                if method == "POST" and parts[1:] == ["preview"]:
+                    return self.json(200, board.preview_model(self.body()))
                 if method == "POST" and parts[1:] == ["import"]:
-                    return self.json(200, board.models.import_directory(str(self.body().get("path", ""))))
+                    return self.json(200, board.with_layers(board.models.import_directory(str(self.body().get("path", "")))))
             if method == "GET" and parts == ["repo-models"]:
                 return self.json(200, board.repo_models())
             if parts[:1] == ["deploys"]:

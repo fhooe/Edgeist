@@ -94,3 +94,24 @@ svg.spark { width: 100%; height: 46px; display: block; background: var(--bg); bo
 .good { color: var(--ok); }
 .bad-text { color: var(--bad); }
 .warn-text { color: var(--warn); }
+
+/* A board of the profile that is not connected now. */
+.badge.off { color: var(--bad); border-color: var(--bad); }
+
+/* The layer editor of a model. */
+.box.editor { border-style: solid; }
+table.layers td { vertical-align: middle; }
+table.layers .fields { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+table.layers .row-actions { white-space: nowrap; text-align: right; }
+table.layers .row-actions button { padding: 1px 7px; }
+table.layers tr.fixed td { color: var(--muted); }
+table.layers tr.bad-row td { border-bottom-color: var(--bad); }
+table.layers select { max-width: 300px; }
+.lf { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--muted); }
+.lf.locked b { color: var(--text); }
+.lf.locked small { color: var(--muted); }
+.row-actions button:disabled { opacity: .35; }
+
+/* What a display of the network shows: the rows the head's results give. */
+.display-rows { background: #000; color: #e9f2ff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font: 700 20px ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 58px; display: grid; align-content: center; }
+.display-rows.idle { color: var(--muted); font-weight: 400; font-size: 13px; }

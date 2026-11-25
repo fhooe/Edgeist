@@ -14,7 +14,7 @@ const state = {
   check: null, checkError: null,
   models: [], repoModels: null, model: null,
   listing: null, showOpen: false,
-  define: null, // the definition form, while it is open
+  define: null, // the layer editor, while it is open: { layers, seed, preview, error }
   deploy: null, deploys: [], deployOptions: { sinks: false, keep_weights: false },
   live: null, liveOpen: false, teachStream: "",
   weights: null, weightsBusy: false,
@@ -62,6 +62,9 @@ const jobsOf = (name) => {
   return jobs;
 };
 const headName = () => state.profile?.nodes[0]?.board;
+// Connected now: the board announces itself in the network or is on a USB port of this PC.
+const connected = (name) => Boolean(board(name)?.available);
+const notConnected = (name) => (connected(name) ? "" : ' <span class="badge off" title="Neither in the network nor on a USB port of this PC now">not connected</span>');
 const streamChannels = () => {
   const counts = state.profile.sources.map((source) => source.channels.length);
   if (!counts.length) return 0;
@@ -79,6 +82,7 @@ function changed(markDirty = true) {
   if (markDirty) state.dirty = true;
   clearTimeout(checkTimer);
   checkTimer = setTimeout(runCheck, 200);
+  if (state.define) refreshPreview(); // the sources, the input or the classes may have changed what the layers get
   render();
 }
 
@@ -139,10 +143,26 @@ async function saveProfile(ask) {
 
 // --- Drawing --------------------------------------------------------------------------------------
 
-function render() {
+// How to find a field again after its section was drawn anew.
+function fieldKey(element) {
+  const data = element.dataset;
+  if (data.layer !== undefined) return `[data-layer="${data.layer}"]${data.key ? `[data-key="${data.key}"]` : ""}${data.action ? `[data-action="${data.action}"]` : ""}`;
+  if (data.define) return `[data-define="${data.define}"]`;
+  if (data.field) return `[data-field="${data.field}"]`;
+  if (data.action && data.index !== undefined) return `[data-action="${data.action}"][data-index="${data.index}"]`;
+  return null;
+}
+
+// Draws the page from the state. A section in which somebody is typing is left alone, unless `force`:
+// then it is drawn too, and the field gets back the focus and what was typed into it (the layer
+// editor, whose numbers change with every setting).
+function render(force = false) {
   if (!state.server || !state.profile) return;
   const focused = document.activeElement;
-  const keep = focused && focused.matches("input[type=text], input[type=number], textarea") ? focused.closest("section") : null;
+  const typing = focused && focused.matches("input[type=text], input[type=number], textarea");
+  const keep = typing && !force ? focused.closest("section") : null;
+  // What has the focus is found again after its section was drawn anew (a field keeps what was typed).
+  const again = focused && focused !== document.body && focused.dataset && (!typing || force) ? { key: fieldKey(focused), value: typing ? focused.value : null } : null;
   renderHeader();
   const parts = [["#nodes-body", renderBoards], ["#profile-body", renderProfile], ["#sources-body", renderSources], ["#model-body", renderModel],
     ["#nodes-table", renderNodes], ["#sinks-body", renderSinks], ["#checks-body", renderChecks], ["#deploy-body", renderDeploy],
@@ -158,6 +178,13 @@ function render() {
   }
   $("#open-panel").hidden = !state.showOpen;
   if (state.showOpen) $("#open-body").innerHTML = renderOpen();
+  if (again?.key && !document.body.contains(focused)) {
+    const field = document.querySelector(again.key);
+    if (field) {
+      if (again.value !== null) field.value = again.value;
+      field.focus();
+    }
+  }
 }
 
 function renderHeader() {
@@ -204,7 +231,7 @@ function renderBoards() {
     return `<div class="card ${online ? "online" : entry.usb ? "" : "offline"} ${entry.link}">
       <div class="top"><span class="dot ${online ? "online" : entry.usb ? "usb" : ""}"></span><span class="name">${esc(entry.name)}</span>
         <span class="model">${esc(entry.title || entry.board)}</span><span class="badges">${jobBadges(entry.name)}${entry.usb ? '<span class="badge usb">USB</span>' : ""}</span></div>
-      <div class="meta">${esc(where)}${entry.monitor ? " · status display" : ""}</div>
+      <div class="meta">${esc(where)}${entry.monitor ? " · has a display" : ""}</div>
       ${sensors ? `<div class="meta">sensors: ${esc(sensors)}</div>` : ""}</div>`;
   };
   const group = (title, colour, list) => (list.length ? `<div class="group"><div class="group-title"><span class="bar-mark" style="background:var(--${colour})"></span>${title}
@@ -242,7 +269,9 @@ function renderProfile() {
 function renderSources() {
   const profile = state.profile;
   const head = headName();
-  const candidates = state.server.boards.filter((entry) => (entry.sensors || []).length && !profile.sources.some((source) => source.board === entry.name));
+  const withSensors = state.server.boards.filter((entry) => (entry.sensors || []).length && !profile.sources.some((source) => source.board === entry.name));
+  const candidates = withSensors.filter((entry) => entry.available);
+  const absent = withSensors.filter((entry) => !entry.available).map((entry) => entry.name);
   const items = profile.sources.map((source, index) => {
     const entry = board(source.board);
     const local = source.board === head;
@@ -257,7 +286,7 @@ function renderSources() {
           <input type="checkbox" data-action="toggle-channel" data-index="${index}" data-channel="${esc(channel.name)}" ${source.channels.includes(channel.name) ? "checked" : ""}>
           ${esc(channel.name)} <small>${esc(channel.unit)}</small></label>`).join("")}</div></div>`;
     }).join("");
-    return `<div class="item"><div class="item-head"><span class="title">${esc(source.board)}</span><span class="sub">${esc(entry?.title || source.kind)} · ${how}</span>
+    return `<div class="item"><div class="item-head"><span class="title">${esc(source.board)}</span>${notConnected(source.board)}<span class="sub">${esc(entry?.title || source.kind)} · ${how}</span>
       <span class="sub">${source.channels.length} channel${source.channels.length === 1 ? "" : "s"}</span>
       <span class="tools">${index > 0 ? `<button data-action="source-up" data-index="${index}" title="Earlier in the model input">↑</button>` : ""}
         <button data-action="remove-source" data-index="${index}" title="Take this source out">×</button></span></div>
@@ -271,9 +300,10 @@ function renderSources() {
       </div></div>
       <span class="hint">${profile.fusion === "fused" ? `one window of all sources: ${channels} channels, one class` : channels == null ? "every source needs the same number of channels" : `one window per source: ${channels} channels each, each classified on its own`}</span></div>` : "";
   return `${items || '<div class="empty">No source yet: add a board with sensors.</div>'}${fusion}
-    <div class="form-row actions"><select data-action="add-source"><option value="">Add a board with sensors…</option>
+    <div class="form-row actions"><select data-action="add-source" ${candidates.length ? "" : "disabled"}><option value="">${candidates.length ? "Add a connected board with sensors…" : "No further board with sensors is connected"}</option>
       ${candidates.map((entry) => `<option value="${esc(entry.name)}">${esc(entry.name)}: ${esc((entry.sensors || []).map((sensor) => sensor.part).join(", "))}</option>`).join("")}</select>
-      <span class="hint">At most ${state.server.limits.sources} sources. A source that is not node 0 sends raw values only.</span></div>`;
+      <span class="hint">At most ${state.server.limits.sources} sources. A source that is not node 0 sends raw values only.
+        ${absent.length ? `Not connected now: ${esc(absent.join(", "))}.` : ""}</span></div>`;
 }
 
 function layerLine(description) {
@@ -309,30 +339,8 @@ function renderModel() {
           <small>${node >= 0 ? `node ${node}: ${esc(profile.nodes[node].board)}` : "no node"}</small></div>`;
       }).join("")}</div>`;
   }
+  const defineBox = state.define ? renderEditor(inputRule) : "";
   const define = state.define;
-  const kindFields = !define ? "" : define.kind === "mlp"
-    ? `<label class="field">Hidden layers (widths)<input type="text" data-define="hidden" value="${esc(define.hidden)}" title="Widths separated by commas; empty: Linear and Softmax only"></label>`
-    : define.kind === "conv"
-      ? `<label class="field">Filters<input type="number" class="small" data-define="filters" value="${define.filters}" min="1" max="256"></label>
-         <label class="field">Kernel (samples)<input type="number" class="small" data-define="kernel" value="${define.kernel}" min="1" max="256"></label>
-         <label class="field">Stride<input type="number" class="small" data-define="stride" value="${define.stride}" min="1" max="64"></label>`
-      : `<label class="field">Hidden size<input type="number" class="small" data-define="hidden_size" value="${define.hidden_size}" min="1" max="512"></label>`;
-  const needsSamples = define && define.kind !== "mlp" && profile.input.kind !== "samples";
-  const defineBox = !define ? "" : `<div class="box"><h3>Define a model for ${esc(inputRule)} and ${profile.classes.length} classes</h3>
-      <div class="form-row"><label class="field">Kind<select data-define="kind">
-          <option value="mlp" ${define.kind === "mlp" ? "selected" : ""}>MLP: Linear and ReLU layers</option>
-          <option value="conv" ${define.kind === "conv" ? "selected" : ""}>Convolution over time</option>
-          <option value="gru" ${define.kind === "gru" ? "selected" : ""}>GRU</option>
-          <option value="lstm" ${define.kind === "lstm" ? "selected" : ""}>LSTM</option></select></label>
-        ${kindFields}
-        <label class="field">Seed of the weights<input type="number" class="small" data-define="seed" value="${define.seed}" min="0"></label>
-        <button class="primary" data-action="create-model" ${needsSamples || needed == null || !needed ? "disabled" : ""}>Create</button>
-        <button data-action="cancel-define">Cancel</button></div>
-      <div class="hint ${needsSamples ? "bad" : ""}">${needsSamples ? "A convolution or a recurrent layer reads the samples of a window in their order: set the model input to “samples” first."
-        : define.kind === "mlp" ? "Linear(inputs, width), ReLU, …, Linear(width, classes), Softmax. With the statistics as input this is what learned every simulated session."
-          : define.kind === "conv" ? "Conv2d over time across all channels, ReLU, the mean over time, Linear, Softmax. Reads the samples themselves."
-            : "One recurrent layer over the samples of the window, Linear on its last state, Softmax. Its training needs a BPTT window (set to the window)."}
-        The weights are random (PyTorch's default ranges) from the seed; creating a model also proposes training settings for its kind.</div></div>`;
   const store = state.models.filter((entry) => entry.id !== profile.model.id);
   return `<div class="form-row">
       <div class="field">The model gets of a window
@@ -343,11 +351,12 @@ function renderModel() {
       <label class="field">Window (samples)<input type="number" data-field="input.window" value="${profile.input.window}" min="2" max="256"></label>
       <label class="field">Samples per second<input type="number" data-field="input.rate_hz" value="${profile.input.rate_hz}" min="1" max="200"></label>
       <span class="hint">${esc(inputRule)}; a window of ${(profile.input.window / profile.input.rate_hz).toFixed(2)} s, a prediction every ${(Math.max(1, Math.floor(profile.input.window / 2)) / profile.input.rate_hz).toFixed(2)} s</span></div>
-    <div class="field">Classes <span class="hint">their names appear on the displays; up to ${state.server.limits.display_name} characters fit a row of the smallest one</span></div>
+    <div class="field">Classes <span class="hint">their names appear on the displays; up to ${state.server.limits.display_name} characters keep the letters of the smallest one large</span></div>
     <div class="classes">${classes}<button data-action="add-class">+ class</button></div>
     ${current}
     <div class="form-row actions">
-      <button data-action="define-model" ${define ? "disabled" : ""}>Define a model…</button>
+      <button class="primary" data-action="define-model" ${define ? "disabled" : ""} title="A new model for these sources and classes: its layers one by one">Define a model…</button>
+      <button data-action="edit-layers" ${define || !model?.editable_layers ? "disabled" : ""} title="${model && !model.editable_layers ? "The settings of this model's layers cannot be read back from its files (a convolution, a recurrent layer): define a new one" : "The layers of this model, to change them; Create makes a new model with new random weights"}">Edit its layers…</button>
       <select data-action="choose-model"><option value="">Choose a model of the store…</option>
         ${store.map((entry) => `<option value="${esc(entry.id)}">${esc(entry.name)} (${entry.inputs} → ${entry.outputs}${entry.origin?.kind === "collected" ? ", trained" : ""})</option>`).join("")}</select>
       <select data-action="import-model"><option value="">From the repository…</option>
@@ -355,6 +364,131 @@ function renderModel() {
       <label class="hint">Load: model.hex <input type="file" id="model-file"> model_trainable.hex <input type="file" id="trainable-file">
         <button data-action="upload-model">Load</button></label></div>
     ${defineBox}`;
+}
+
+// --- The layer editor ---------------------------------------------------------------------------------
+// A model is defined as a list of layers. The last layer with units gives the classes, and Softmax
+// follows it: both are kept right by the page. The server says what every layer gives (preview).
+
+const UNIT_TYPES = ["Linear", "GRU", "LSTM"];
+const TEMPLATES = {
+  mlp: [{ type: "Linear", units: 16 }, { type: "ReLU" }, { type: "Linear", units: 2 }],
+  conv: [{ type: "Conv2d", filters: 8, kernel_time: 5, kernel_channels: 0, stride: 2 }, { type: "ReLU" }, { type: "AdaptiveAvgPool2d" }, { type: "Flatten" },
+    { type: "Linear", units: 2 }],
+  gru: [{ type: "GRU", units: 12, sequences: false }, { type: "Linear", units: 2 }],
+  lstm: [{ type: "LSTM", units: 16, sequences: false }, { type: "Linear", units: 2 }],
+};
+const TYPE_NOTES = {
+  Linear: "every input to every unit", ReLU: "activation", ReLU6: "activation", Sigmoid: "activation", Tanh: "activation", HardSigmoid: "activation",
+  HardSwish: "activation", Conv2d: "kernels moved over time", AdaptiveAvgPool2d: "mean over time",
+  Flatten: "everything as one vector", Dropout: "leaves values out while training", GRU: "recurrent, over the samples", LSTM: "recurrent, over the samples",
+};
+
+function outputLayer(layers) {
+  for (let index = layers.length - 1; index >= 0; index -= 1) if (UNIT_TYPES.includes(layers[index].type)) return index;
+  return -1;
+}
+
+function definitionOf(define) {
+  const layers = define.layers.map((layer) => ({ ...layer }));
+  const output = outputLayer(layers);
+  if (output >= 0) layers[output].units = state.profile.classes.length;
+  layers.push({ type: "Softmax" });
+  return { kind: "layers", layers, seed: Number(define.seed) || 0 };
+}
+
+let previewTimer = null;
+function refreshPreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(async () => {
+    const define = state.define;
+    if (!define) return;
+    try {
+      const result = await api("/api/models/preview", { definition: definitionOf(define), profile: state.profile });
+      if (state.define !== define) return;
+      define.preview = result;
+      define.error = null;
+    } catch (error) {
+      if (state.define !== define) return;
+      define.preview = null;
+      define.error = error.message;
+    }
+    render(true);
+  }, 120);
+}
+
+function openEditor(layers) {
+  const list = layers.map((layer) => ({ ...layer }));
+  if (list.length && list[list.length - 1].type === "Softmax") list.pop();
+  state.define = { layers: list, seed: 1, preview: null, error: null };
+  refreshPreview();
+  render();
+}
+
+function layerFields(layer, index, isOutput) {
+  const classes = state.profile.classes.length;
+  const number = (key, label, min, max, title, step) => `<label class="lf" title="${esc(title)}">${label}
+    <input type="number" class="small" data-layer="${index}" data-key="${key}" value="${layer[key]}" min="${min}" max="${max}" ${step ? `step="${step}"` : ""}></label>`;
+  const locked = `<span class="lf locked" title="The layer in front of Softmax gives one value per class of the profile">units <b>${classes}</b> <small>= the classes</small></span>`;
+  switch (layer.type) {
+    case "Linear": return isOutput ? locked : number("units", "units", 1, 4096, "Values this layer gives");
+    case "Conv2d": return number("filters", "filters", 1, 256, "Kernels of this layer: planes it gives")
+      + number("kernel_time", "kernel: samples", 1, 256, "Samples a kernel covers in time")
+      + number("kernel_channels", "× channels", 0, 64, "Channels a kernel covers; 0: all that come in")
+      + number("stride", "stride", 1, 64, "Samples a kernel moves on");
+    case "Dropout": return number("rate", "rate", 0, 0.9, "Share of the values left out in a training step", "0.05");
+    case "GRU": case "LSTM": return `${isOutput ? locked : number("units", "units", 1, 512, "Size of its state")}
+      <label class="lf" title="Give the state after every sample instead of the last one: for a recurrent layer behind this one">
+        <input type="checkbox" data-layer="${index}" data-key="sequences" ${layer.sequences ? "checked" : ""}> state after every sample</label>`;
+    default: return '<span class="hint">no settings</span>';
+  }
+}
+
+function renderEditor(inputRule) {
+  const define = state.define;
+  const profile = state.profile;
+  const preview = define.preview;
+  const types = (state.server.layer_types || []).filter((name) => name !== "Softmax");
+  const output = outputLayer(define.layers);
+  const errorOf = (index) => (preview?.errors || []).find((item) => item.layer === index);
+  const shape = (row) => (row ? row.output.join(" × ") : "–");
+  const rows = define.layers.map((layer, index) => {
+    const row = preview?.layers?.[index];
+    const error = errorOf(index);
+    return `<tr class="${error ? "bad-row" : ""}"><td class="n">${index}</td>
+      <td><select data-action="layer-type" data-layer="${index}">${types.map((name) => `<option value="${name}" ${name === layer.type ? "selected" : ""}>${name}${TYPE_NOTES[name] ? `: ${TYPE_NOTES[name]}` : ""}</option>`).join("")}</select></td>
+      <td><div class="fields">${layerFields(layer, index, index === output)}</div></td>
+      <td>${shape(row)}</td><td class="n">${row && row.parameters ? fmt(row.parameters) : "–"}</td>
+      <td class="row-actions"><button data-action="layer-insert" data-layer="${index}" title="A new layer in front of this one">+</button>
+        <button data-action="layer-up" data-layer="${index}" ${index ? "" : "disabled"} title="Earlier in the model">↑</button>
+        <button data-action="layer-down" data-layer="${index}" ${index + 1 < define.layers.length ? "" : "disabled"} title="Later in the model">↓</button>
+        <button data-action="layer-remove" data-layer="${index}" title="Take this layer out">×</button></td></tr>
+      ${error ? `<tr class="bad-row"><td></td><td colspan="5" class="bad-text">${esc(error.message)}</td></tr>` : ""}`;
+  }).join("");
+  const last = define.layers.length;
+  const softmaxError = errorOf(last);
+  const softmax = `<tr class="fixed ${softmaxError ? "bad-row" : ""}"><td class="n">${last}</td><td>Softmax</td><td><span class="hint">always the last layer: the probabilities of the ${profile.classes.length} classes</span></td>
+      <td>${shape(preview?.layers?.[last])}</td><td class="n">–</td><td></td></tr>
+      ${softmaxError ? `<tr class="bad-row"><td></td><td colspan="5" class="bad-text">${esc(softmaxError.message)}</td></tr>` : ""}`;
+  const ready = preview && !preview.errors.length && !define.error;
+  const summary = define.error ? `<span class="bad-text">${esc(define.error)}</span>` : !preview ? "…"
+    : `the model reads ${preview.input.length > 1 ? `${esc(preview.input.join(" × "))} (${fmt(preview.inputs)} values)` : `${fmt(preview.inputs)} values`} · ${fmt(preview.parameters)} parameters, ${fmt(preview.bytes)} bytes of weights`;
+  return `<div class="box editor"><h3>Layers of a model for ${esc(inputRule)} and ${profile.classes.length} classes</h3>
+      <div class="table-scroll"><table class="plain layers"><thead><tr><th class="n">#</th><th>Layer</th><th>Settings</th><th>Gives</th><th class="n">Parameters</th><th></th></tr></thead>
+        <tbody>${rows}${softmax}</tbody></table></div>
+      <div class="form-row actions">
+        <button data-action="layer-add" title="A new layer in front of the last one that is there">+ Add a layer</button>
+        <span class="hint">Start from</span>
+        <button data-action="template" data-kind="mlp" title="Linear, ReLU, Linear: for the statistics of a window, or its samples">MLP</button>
+        <button data-action="template" data-kind="conv" title="Conv2d over time across all channels, ReLU, the mean over time, Linear: reads the samples">Convolution</button>
+        <button data-action="template" data-kind="gru" title="One GRU layer over the samples, Linear on its last state">GRU</button>
+        <button data-action="template" data-kind="lstm" title="One LSTM layer over the samples, Linear on its last state">LSTM</button>
+        <label class="lf" title="The random weights the model starts with are drawn from this number: the same layers and the same seed give the same model">seed of the weights
+          <input type="number" class="small" data-define="seed" value="${define.seed}" min="0"></label></div>
+      <div class="hint">${summary}</div>
+      <div class="form-row actions"><button class="primary" data-action="create-model" ${ready ? "" : "disabled"}>Create the model</button>
+        <button data-action="cancel-define">Cancel</button>
+        <span class="hint">Creating draws random start weights on this PC (nothing is trained here); the boards train them. A change of the layers is a new model.</span></div></div>`;
 }
 
 function meter(need, budget, title) {
@@ -372,7 +506,9 @@ function renderNodes() {
   const cuts = description ? description.cuts : [];
   const numbers = state.check?.nodes || [];
   const used = new Set(profile.nodes.map((node) => node.board));
-  const candidates = state.server.boards.filter((entry) => !entry.unknown && !used.has(entry.name) && !entry.monitor);
+  const free = state.server.boards.filter((entry) => !entry.unknown && !used.has(entry.name) && !entry.monitor);
+  const candidates = free.filter((entry) => entry.available);
+  const absent = free.filter((entry) => !entry.available).map((entry) => entry.name);
   const rows = profile.nodes.map((node, index) => {
     const entry = board(node.board);
     const row = numbers[index] || {};
@@ -382,7 +518,7 @@ function renderNodes() {
     const slot = row.checkpoint?.bytes;
     return `<tr><td><span class="nodeidx"><span class="swatch" style="background:${NODE_COLORS[index % NODE_COLORS.length]}"></span>${index}
         <span class="role">${profile.nodes.length === 1 ? "alone" : index === 0 ? "head" : "worker"}</span></span></td>
-      <td class="board-cell">${esc(node.board)}<small>${esc(entry?.title || node.kind)}${index === 0 && profile.sources.some((source) => source.board === node.board) ? " · reads its own sensors" : ""}</small></td>
+      <td class="board-cell">${esc(node.board)}${notConnected(node.board)}<small>${esc(entry?.title || node.kind)}${index === 0 && profile.sources.some((source) => source.board === node.board) ? " · reads its own sensors" : ""}</small></td>
       <td class="layers-cell">[${node.first}, ${description && !last && options.length ? `<select data-action="node-last" data-index="${index}">${options.map((cut) => `<option ${cut === node.last ? "selected" : ""}>${cut}</option>`).join("")}</select>` : node.last})</td>
       <td>${meter(row.ram, row.ram_budget, "RAM of its layers, its weights and the application's windows against what the board has for a node")}</td>
       <td>${keeps == null ? '<span class="hint">–</span>' : keeps ? `<span class="good">keeps them</span><br><small class="hint">slot ${slot == null ? "in a file" : `${fmt(slot)} B`}</small>`
@@ -394,10 +530,11 @@ function renderNodes() {
   const mode = training.mode;
   return `${profile.nodes.length ? `<div class="table-scroll"><table class="node-table"><thead><tr><th>Node</th><th>Board</th><th>Layers</th><th>RAM</th><th>Trained weights</th><th></th></tr></thead>
       <tbody>${rows}</tbody></table></div>` : '<div class="empty">No node yet: add the board that runs the model. Several boards share its layers.</div>'}
-    <div class="form-row actions"><select data-action="add-node"><option value="">Add a board…</option>
-        ${candidates.map((entry) => `<option value="${esc(entry.name)}">${esc(entry.name)}: ${esc(entry.title || entry.board)}${entry.available ? "" : " (not available now)"}</option>`).join("")}</select>
+    <div class="form-row actions"><select data-action="add-node" ${candidates.length ? "" : "disabled"}><option value="">${candidates.length ? "Add a connected board…" : "No further board is connected"}</option>
+        ${candidates.map((entry) => `<option value="${esc(entry.name)}">${esc(entry.name)}: ${esc(entry.title || entry.board)}</option>`).join("")}</select>
       <button data-action="divide" ${profile.nodes.length && description ? "" : "disabled"}>Divide evenly</button>
-      <span class="hint">Node 0 takes the samples and leads the others; every node trains and keeps the weights of its layers.</span></div>
+      <span class="hint">Node 0 takes the samples and leads the others; every node trains and keeps the weights of its layers.
+        ${absent.length ? `Not connected now: ${esc(absent.join(", "))}.` : ""}</span></div>
     <div class="form-row" style="margin-top:12px">
       <label class="field">Training<select data-field="training.mode">
         <option value="full" ${mode === "full" ? "selected" : ""}>every layer</option>
@@ -415,14 +552,18 @@ function renderNodes() {
 
 function renderSinks() {
   const profile = state.profile;
+  const chosen = (name) => profile.sinks.some((sink) => sink.board === name);
   const displays = state.server.boards.filter((entry) => entry.monitor);
+  const shown = displays.filter((entry) => entry.available || chosen(entry.name));
+  const absent = displays.filter((entry) => !entry.available && !chosen(entry.name)).map((entry) => entry.name);
   return `<div class="channels" style="padding-left:0">
-      <label class="chip on" title="This page shows the status lines of the network and what the head recognises"><input type="checkbox" checked disabled> this dashboard <small>always</small></label>
-      ${displays.map((entry) => `<label class="chip ${profile.sinks.some((sink) => sink.board === entry.name) ? "on" : ""}">
-        <input type="checkbox" data-action="toggle-sink" data-board="${esc(entry.name)}" ${profile.sinks.some((sink) => sink.board === entry.name) ? "checked" : ""}>
-        ${esc(entry.name)} <small>${esc(entry.title || entry.board)}${entry.online ? "" : ", not in the network"}</small></label>`).join("")}</div>
-    <div class="hint" style="margin-top:8px">A board with a display shows the status lines of its network (UDP broadcasts) with its default firmware, whatever sent them:
-      the class a stream changed to (“Sensoren: Kippen 93 %”), a source that went silent, a step of a session.</div>`;
+      <label class="chip on" title="This page shows what the head recognises, whatever else is chosen"><input type="checkbox" checked disabled> this dashboard <small>always</small></label>
+      ${shown.map((entry) => `<label class="chip ${chosen(entry.name) ? "on" : ""}">
+        <input type="checkbox" data-action="toggle-sink" data-board="${esc(entry.name)}" ${chosen(entry.name) ? "checked" : ""}>
+        ${esc(entry.name)} <small>${esc(entry.title || entry.board)}${entry.available ? "" : ", not connected"}</small></label>`).join("")}</div>
+    <div class="hint" style="margin-top:8px">A board with a display shows the class the model recognises (of every stream, with its probability) and nothing else: no status
+      lines, no addresses. The head sends the class into its network when it changes and every two seconds; a display forgets it after ten seconds without news.
+      ${displays.length ? (absent.length ? `Boards with a display that are not connected now: ${esc(absent.join(", "))}.` : "") : "No board of the lab files has a display."}</div>`;
 }
 
 function renderChecks() {
@@ -438,24 +579,46 @@ function renderChecks() {
   return `<div class="findings">${findings || '<div class="finding note">Nothing to report.</div>'}</div>${table}`;
 }
 
-function renderDeploy() {
+// Why a deploy cannot start now: { build, flash } (an empty text: it can).
+function deployBlocked() {
   const deploy = state.deploy;
   const running = deploy && !["done", "built", "failed", "stopped", "lost"].includes(deploy.phase);
-  const blocked = !state.file ? "Save the profile first: a deploy takes the saved file."
-    : state.dirty ? "The profile has unsaved changes: a deploy takes the saved file."
-      : state.check?.errors ? "The profile has errors (Checks)." : running ? "A deploy is running." : "";
+  const errors = state.check?.errors || 0;
+  const build = running ? "A deploy is running: wait for it, or stop it."
+    : state.checkError ? `The profile cannot be checked: ${state.checkError}`
+      : !state.check ? "The profile is being checked…"
+        : errors ? `The profile has ${errors} error${errors === 1 ? "" : "s"} (Checks): they have to go first.` : "";
+  const sinks = new Set(state.profile.sinks.map((sink) => sink.board));
+  const now = state.check?.connected || { missing: [], not_flashable: [] };
+  const flashed = (name) => state.deployOptions.sinks || !sinks.has(name);
+  const missing = now.missing.filter(flashed);
+  const unreachable = now.not_flashable.filter(flashed);
+  const flash = build || (missing.length ? `${missing.join(", ")}: not connected now. Connect ${missing.length === 1 ? "it" : "them"}, or take ${missing.length === 1 ? "it" : "them"} out of the profile.`
+    : unreachable.length ? `${unreachable.join(", ")}: in the network, but not on a USB port of this PC, so ${unreachable.length === 1 ? "it" : "they"} cannot be flashed from here.` : "");
+  return { build, flash, running };
+}
+
+function renderDeploy() {
+  const deploy = state.deploy;
+  const blocked = deployBlocked();
+  const running = blocked.running;
   const boards = (deploy?.boards || []).map((entry) => `<tr><td><b>${esc(entry.board)}</b></td><td>${JOB_TITLES[entry.job] || esc(entry.job)}</td>
       <td class="${entry.status === "failed" ? "bad-text" : entry.status === "running" ? "good" : ""}">${esc(entry.status)}</td><td>${esc(entry.address || "")}</td>
       <td class="hint">${esc(entry.note || "")}${entry.generation != null ? ` checkpoint generation ${entry.generation}` : ""}</td></tr>`).join("");
   const phaseClass = !deploy ? "" : deploy.phase === "failed" || deploy.phase === "lost" ? "bad-text" : deploy.phase === "done" || deploy.phase === "built" ? "good" : "warn-text";
+  const builds = (state.check?.builds || []).filter((build) => build.job !== "sink" || state.deployOptions.sinks);
+  const what = builds.length ? builds.map((build) => `${esc(build.board)} (${JOB_TITLES[build.job]})`).join(", ") : "";
+  const saving = !state.file ? "The profile is saved under its name first." : state.dirty ? `The changes are saved to ${esc(state.file)} first.` : "";
+  const reason = blocked.flash && blocked.flash !== blocked.build ? `<div class="finding warning">Build and flash: ${esc(blocked.flash)} Build only needs no board.</div>` : "";
   return `<div class="form-row actions">
-      <button data-action="deploy-build" ${blocked ? "disabled" : ""}>Build only</button>
-      <button class="primary" data-action="deploy-flash" ${blocked ? "disabled" : ""}>Build and flash…</button>
-      <button data-action="deploy-stop" ${running ? "" : "disabled"}>Stop</button>
+      <button data-action="deploy-build" ${blocked.build ? "disabled" : ""} title="Builds the firmware of every board; touches no board">Build only</button>
+      <button class="primary" data-action="deploy-flash" ${blocked.flash ? "disabled" : ""} title="Builds, flashes every board and waits until each runs its part">Build and flash…</button>
+      <button data-action="deploy-stop" ${running ? "" : "disabled"} title="Ends the deploy that is running">Stop</button>
       <label class="hint"><input type="checkbox" data-action="deploy-option" data-option="sinks" ${state.deployOptions.sinks ? "checked" : ""}> also give the sinks their default firmware</label>
       <label class="hint" title="Without it the head takes the factory weights of the flashed firmware and saves them, so that a checkpoint of an earlier training is not what the nodes start with">
         <input type="checkbox" data-action="deploy-option" data-option="keep_weights" ${state.deployOptions.keep_weights ? "checked" : ""}> keep the weights the nodes hold</label></div>
-    ${blocked ? `<div class="hint">${esc(blocked)}</div>` : ""}
+    ${blocked.build ? `<div class="finding ${running ? "note" : "error"}">${esc(blocked.build)}</div>` : reason}
+    ${!blocked.build && what ? `<div class="hint">Gets a firmware: ${what}. ${saving}</div>` : ""}
     ${deploy ? `<div class="kv" style="margin-top:10px"><span>Last run: <b>${esc(deploy.profile || "")}</b></span><span class="${phaseClass}"><b>${esc(deploy.phase)}</b></span><span>${esc(deploy.message || "")}</span></div>
       ${boards ? `<table class="plain"><thead><tr><th>Board</th><th>Job</th><th>Status</th><th>Address</th><th></th></tr></thead><tbody>${boards}</tbody></table>` : ""}
       <details class="more" ${deploy.phase === "failed" ? "open" : ""}><summary>Log</summary><pre class="log">${esc((deploy.log || []).join("\n"))}</pre></details>` : ""}`;
@@ -474,7 +637,10 @@ function renderLive() {
   const profile = state.profile;
   const live = state.live;
   const lines = (live?.status_lines || state.server.status_lines || []).slice(-12).reverse();
-  const statusLines = `<div><div class="hint">Status lines of the network, as the displays show them</div>
+  const shown = (live?.display || state.server.display || {}).rows || [];
+  const statusLines = `<div><div class="hint">What a display of this network shows now: the class the head sends, nothing else</div>
+    <div class="display-rows ${shown.length ? "" : "idle"}">${shown.length ? shown.map((row) => `<div>${esc(row)}</div>`).join("") : "<div>nothing: no model reports a class</div>"}</div>
+    <div class="hint" style="margin-top:8px">Status lines of the network (sources, cluster, steps of a session); the displays do not show them</div>
     <div class="lines">${lines.map((line) => `<div><span>${new Date(line.time * 1000).toLocaleTimeString()}</span>${esc(line.text)}</div>`).join("") || '<div class="hint">none yet</div>'}</div></div>`;
   const timing = `<div class="form-row"><label class="field">Teach a class (s)<input type="number" class="small" data-field="session.teach_seconds" value="${profile.session.teach_seconds}" min="1" max="600"></label>
       <label class="field">Check a class (s)<input type="number" class="small" data-field="session.check_seconds" value="${profile.session.check_seconds}" min="1" max="600"></label>
@@ -620,9 +786,15 @@ async function useModel(meta, suggested) {
   else changed();
 }
 
+// A deploy takes the profile as the page shows it: the server saves it first (in its file, or under a
+// name made from the profile's name) and the run reads that file.
 async function startDeploy(options) {
   await attempt(async () => {
-    const started = await api("/api/deploys", { file: state.file, ...state.deployOptions, ...options });
+    const started = await api("/api/deploys", { profile: state.profile, file: state.file, ...state.deployOptions, ...options });
+    state.profile = started.profile;
+    state.file = started.file;
+    state.dirty = false;
+    state.listing = null;
     state.deploy = await api(`/api/deploys/${started.id}`);
     render();
   });
@@ -716,16 +888,39 @@ document.addEventListener("click", async (event) => {
     case "source-up": profile.sources.splice(index - 1, 0, profile.sources.splice(index, 1)[0]); changed(); break;
     case "add-class": profile.classes.push(`Klasse ${profile.classes.length}`); changed(); break;
     case "remove-class": profile.classes.splice(index, 1); changed(); break;
-    case "define-model": state.define = { kind: "mlp", hidden: "16", filters: 8, kernel: 5, stride: 2, hidden_size: 12, seed: 1 }; render(); break;
+    case "define-model": openEditor(TEMPLATES.mlp); break;
+    case "edit-layers": if (state.model?.editable_layers) openEditor(state.model.editable_layers); break;
+    case "template": openEditor(TEMPLATES[target.dataset.kind] || TEMPLATES.mlp); break;
     case "cancel-define": state.define = null; render(); break;
+    case "layer-add": {
+      // In front of the layer that gives the classes: what is added is a hidden layer.
+      const layers = state.define.layers;
+      const output = outputLayer(layers);
+      layers.splice(output >= 0 ? output : layers.length, 0, { ...state.server.layer_defaults.Linear });
+      refreshPreview();
+      render();
+      break;
+    }
+    case "layer-insert": state.define.layers.splice(Number(target.dataset.layer), 0, { ...state.server.layer_defaults.ReLU }); refreshPreview(); render(); break;
+    case "layer-remove": state.define.layers.splice(Number(target.dataset.layer), 1); refreshPreview(); render(); break;
+    case "layer-up": case "layer-down": {
+      const layers = state.define.layers;
+      const from = Number(target.dataset.layer);
+      const to = from + (target.dataset.action === "layer-up" ? -1 : 1);
+      if (to >= 0 && to < layers.length) layers.splice(to, 0, layers.splice(from, 1)[0]);
+      refreshPreview();
+      render();
+      break;
+    }
     case "create-model": {
-      const form = state.define;
-      const definition = form.kind === "mlp" ? { kind: "mlp", hidden: String(form.hidden).split(",").map((part) => part.trim()).filter(Boolean).map(Number), seed: Number(form.seed) }
-        : form.kind === "conv" ? { kind: "conv", filters: Number(form.filters), kernel: Number(form.kernel), stride: Number(form.stride), seed: Number(form.seed) }
-          : { kind: form.kind, hidden_size: Number(form.hidden_size), seed: Number(form.seed) };
+      const definition = definitionOf(state.define);
+      const before = state.model && state.model.id === profile.model.id ? state.model : null;
       await attempt(async () => {
         const made = await api("/api/models/define", { definition, profile });
-        await useModel(made.model, made.suggested_training);
+        // The training settings follow a model of another family (a GRU after an MLP); a change of
+        // the layers within a family keeps what is set.
+        const was = before ? `${before.layer_family}/${before.origin?.input || profile.input.kind}` : null;
+        await useModel(made.model, was === made.family ? null : made.suggested_training);
       });
       break;
     }
@@ -742,7 +937,7 @@ document.addEventListener("click", async (event) => {
     case "deploy-build": await startDeploy({ build_only: true }); break;
     case "deploy-flash": {
       const builds = (state.check?.builds || []).filter((build) => build.job !== "sink" || state.deployOptions.sinks);
-      if (!confirm(`Flash ${builds.length} board(s)?\n\n${builds.map((build) => `${build.board}: ${JOB_TITLES[build.job]}`).join("\n")}\n\nEach of them gets a new firmware over its USB port or debug probe.`)) return;
+      if (!confirm(`Flash ${builds.length} board(s)?\n\n${builds.map((build) => `${build.board}: ${JOB_TITLES[build.job]}`).join("\n")}\n\nEach of them gets a new firmware over its USB port or debug probe.${state.file && !state.dirty ? "" : "\nThe profile is saved first."}`)) return;
       await startDeploy({ build_only: false, confirm: true });
       break;
     }
@@ -765,7 +960,7 @@ document.addEventListener("click", async (event) => {
       break;
     }
     case "flash-weights":
-      if (!state.file || state.dirty) return banner("Save the profile first: a deploy takes the saved file.");
+      if (deployBlocked().flash) return banner(deployBlocked().flash);
       if (!confirm("Build every node with these weights and flash it? The nodes then start from them, and save them where they can.")) return;
       await startDeploy({ build_only: false, confirm: true, model: target.dataset.id });
       break;
@@ -787,8 +982,24 @@ document.addEventListener("change", async (event) => {
     target.value = "";
     return;
   }
-  if (target.dataset.define) {
+  if (state.define && target.dataset.define) { // the seed
     state.define[target.dataset.define] = target.value;
+    refreshPreview();
+    return;
+  }
+  if (state.define && target.dataset.layer !== undefined && target.dataset.key) { // a setting of a layer
+    const layer = state.define.layers[Number(target.dataset.layer)];
+    if (layer) layer[target.dataset.key] = target.type === "checkbox" ? target.checked : Number(target.value);
+    refreshPreview();
+    return;
+  }
+  if (state.define && target.dataset.action === "layer-type") { // another type: its own settings, the units kept
+    const index = Number(target.dataset.layer);
+    const old = state.define.layers[index];
+    const fresh = { ...state.server.layer_defaults[target.value] };
+    if ("units" in fresh && old && "units" in old) fresh.units = Math.min(old.units, target.value === "Linear" ? 4096 : 512);
+    state.define.layers[index] = fresh;
+    refreshPreview();
     render();
     return;
   }
@@ -890,4 +1101,4 @@ async function pollLive() {
 pollState();
 setInterval(pollState, 3000);
 setInterval(pollLive, 700);
-setInterval(() => { if (state.profile && !state.dirty) runCheck(); }, 6000); // availability changes the warnings
+setInterval(() => { if (state.profile) runCheck(); }, 6000); // boards come and go: that changes the checks and what can be flashed
