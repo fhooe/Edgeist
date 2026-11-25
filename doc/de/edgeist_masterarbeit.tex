@@ -122,8 +122,8 @@ Boards (\pfad{boards/}, \pfad{platform/}) & Firmware für dreizehn Boards auf ze
 Werkzeuge & Drei Dashboards (Showcase-Ansicht auf Port 8090, Steuerung auf Port 8091,
   Demo-Profile auf Port 8092), ein Clustertest, der alle Boards baut, flasht und mit dem PC
   vergleicht, Labordateien. \\
-Tests & 102 Tests in fünf Presets (91 ohne Training), Vergleich mit einem zweiten
-  Rechenmodell in Python; fünf Python-Suiten (305, 112, 58, 21 und 59 Tests). \\
+Tests & 103 Tests in fünf Presets (92 ohne Training), Vergleich mit einem zweiten
+  Rechenmodell in Python; fünf Python-Suiten (305, 112, 58, 21 und 75 Tests). \\
 \bottomrule
 \end{xltabular}
 
@@ -155,8 +155,14 @@ in 8,0 statt 19,2\,ms und weicht dabei um höchstens einen Quantisierungsschritt
   \item Nachtrag vom 25.11.2026: Ein drittes Dashboard beschreibt Vorführungen als Profile aus
         Datenquellen, Verarbeitungsknoten und Datensenken (Abschnitt~\ref{sec:showcase}); die
         Sensoranwendung läuft seitdem auch über mehrere Boards. Dafür liefen CodeCell C6, PSOC
-        Edge Kit, NUCLEO-F767ZI, NUCLEO-H563ZI und FRDM-MCXN947 im Labor. Die Host-Suite hat
-        102 Tests (91 ohne Training), die fünfte Python-Suite 59.
+        Edge Kit, NUCLEO-F767ZI, NUCLEO-H563ZI und FRDM-MCXN947 im Labor. Die Host-Suite hatte
+        damit 102 Tests (91 ohne Training), die fünfte Python-Suite 59.
+  \item Nachtrag vom selben Tag: Im Demo-Dashboard wird ein Modell Schicht für Schicht
+        festgelegt, ein Deploy nimmt das Profil, wie es die Seite zeigt, und zur Auswahl stehen
+        nur verbundene Boards. Die Displays der Boards zeigen seitdem nur noch die erkannte
+        Klasse, keine Statuszeilen. Die Host-Suite hat 103 Tests (92 ohne Training), die fünfte
+        Python-Suite 75; eine Kurzanleitung liegt bei
+        (\pfad{doc/de/edgeist_demo_dashboard_kurzanleitung.pdf}).
 \end{itemize}
 
 Nicht geprüft: Läufe auf den Boards, außer denen für den Showcase S1. Die übrigen Messwerte von
@@ -830,10 +836,13 @@ Sensoren &
   sie je von Hand. Eine Tabelle je Board und ein generisches \pfad{sensors.c}. &
   Treiber da, Tabelle fehlt (AP\,4) \\
 Anzeige &
-  Heute Textzeilen (\code{board_status_line()}), zweimal umgesetzt: TFT 320\,$\times$\,240 des
-  MCBSTM32F200, OLED 128\,$\times$\,32 des Heltec. Eine Schnittstelle mit wenigen Grundformen
-  (Text, Balken, Kurve) zeigt Klasse und Wahrscheinlichkeiten oder den Verlust auf dem Board. &
-  Text da (AP\,4, AP\,8) \\
+  Seit dem 25.11.2026 zeigen die Displays die Klasse, die ein Modell im Netz erkennt, mit ihrer
+  Wahrscheinlichkeit in großer Schrift und nichts sonst (\code{board_display_rows()}; bis dahin
+  ein Protokoll aller Statuszeilen); zweimal umgesetzt: TFT 320\,$\times$\,240 des MCBSTM32F200,
+  OLED 128\,$\times$\,32 des Heltec, beide an den Boards noch nicht angesehen. Eine Schnittstelle
+  mit wenigen Grundformen (Balken, Kurve) zeigt alle Wahrscheinlichkeiten oder den Verlust auf
+  dem Board. &
+  Klasse als Text da (AP\,4, AP\,8) \\
 Trainingsverfahren &
   Schichtauswahl, Bias-Training, Speicher alter Samples, Lernratenplan, Gewichtsabnahme,
   BatchNorm-Statistiken, Erkennung einer Drift als Auslöser. &
@@ -876,8 +885,9 @@ Werkzeuge in Python &
         (ein Modell, nach Schichten geteilt) und Datensenken (Displays); Modell definieren,
         laden und nach dem Training behalten; bauen und flashen; Anlernen mit einem Knopf je
         Klasse; Gewichte von den Knoten einsammeln.
-  \item \textbf{Auf den Boards}: Statuszeilen auf dem TFT des MCBSTM32F200 und dem OLED des
-        Heltec; die Kamerabilder mit ihren Vorhersagen als Video.
+  \item \textbf{Auf den Boards}: die erkannte Klasse auf dem TFT des MCBSTM32F200 und dem OLED
+        des Heltec (bis zum 25.11.2026 ein Protokoll der Statuszeilen); die Kamerabilder mit
+        ihren Vorhersagen als Video.
 \end{itemize}
 
 Die drei Dashboards sind Server auf der Standardbibliothek von Python, die die Seite alle ein
@@ -961,7 +971,7 @@ NUCLEO-H563ZI & Cortex-M33, Ethernet & -- \\
 NUCLEO-F767ZI & Cortex-M7, Ethernet & -- \\
 NUCLEO-N657X0-Q & Cortex-M55, Ethernet & schnellstes Board (MobileNetV1 in 7,4\,ms) \\
 FRDM-MCXN947 & Cortex-M33, Ethernet & Temperatur, Tastfeld; Kamera geschrieben, nicht getestet \\
-MCBSTM32F200 & Cortex-M3 ohne FPU, Ethernet & \textbf{TFT 2,4\,Zoll, 320\,$\times$\,240}, als Statusanzeige \\
+MCBSTM32F200 & Cortex-M3 ohne FPU, Ethernet & \textbf{TFT 2,4\,Zoll, 320\,$\times$\,240}, zeigt die erkannte Klasse \\
 PSOC Edge E84 AI Kit & Cortex-M55, WLAN & \textbf{16 Kanäle}: Beschleunigung, Drehrate,
   Magnetfeld, Druck, Temperatur, Feuchte, zwei Mikrofone (Pegel), 60-GHz-Radar (Abstand,
   Bewegung); NPU NNLite; Kamera geschrieben, nicht getestet \\
@@ -982,8 +992,8 @@ Raspberry Pi Zero W & ARM1176, Linux, WLAN & \textbf{Kamera} (OV5647), Bilder al
 \endhead
 S1 & Ein Board lernt Gesten, die Displays zeigen die Klasse &
   seit dem 24.11.2026 alles (\pfad{examples/gestures}): Die Sensoranwendung lernt Klassen über
-  das Netz, eine nach der anderen, und behält sie im Checkpoint; ein Klassenwechsel geht mit
-  dem Namen der Klasse als Statuszeile ins Netz, beide Displays zeigen sie. Seit dem
+  das Netz, eine nach der anderen, und behält sie im Checkpoint; die erkannte Klasse geht mit
+  ihrem Namen ins Netz, beide Displays zeigen sie (seit dem 25.11.2026 nur noch sie). Seit dem
   25.11.2026 auch als Profile des Demo-Dashboards: auf einem Board, ein Modell über zwei
   Boards geteilt, und zwei Boards als Rohwert-Quellen für drei, die rechnen &
   ein Durchlauf von Hand; ein Blick auf die Displays \\
@@ -1012,12 +1022,12 @@ S6 & Ziffern auf Papier, vom Cluster erkannt &
 \begin{merke}[Ablauf in fünf Minuten]
 \begin{enumerate}[leftmargin=*]
   \item Der CodeCell C6 liegt ruhig. \pfad{run.py} nennt Board, Sensoren und Klassen; das TFT
-        und das OLED zeigen \enquote{Showcase: Gesten lernen}.
+        und das OLED zeigen, wofür das noch ungelernte Modell die Ruhe hält.
   \item Anlernen, je 15 Sekunden mit Countdown: \emph{Ruhe} (liegen lassen), \emph{Kippen} (auf
         die Kante stellen und langsam wiegen), \emph{Schütteln}. Das Board trainiert in dieser
         Zeit selbst, in Micro-Batches von fünf Fenstern.
   \item Prüfen, je 8 Sekunden: dieselben Bewegungen noch einmal. Die Displays wechseln mit
-        (\enquote{Sensoren: Kippen 97\,\%}); das Skript zählt, wie viele Fenster jeder Bewegung
+        (\enquote{Kippen}, \enquote{97\,\%}); das Skript zählt, wie viele Fenster jeder Bewegung
         richtig erkannt wurden.
   \item Das Skript speichert (\code{save}). Reset oder Strom weg und wieder an: Das Board
         erkennt die Bewegungen weiter.
@@ -1115,7 +1125,12 @@ in 0,6\,ms; ein Modell, dessen Gewichte nicht in den Checkpoint-Slot des H563 pa
 Prüfsummen); Reset eines Arbeiters und des Kopfknotens (Sitzung nach 3 bis 5~Sekunden wieder
 da, Gewichte und Generation des Checkpoints). Für die Arbeit heißt das: G2 (eine Anwendung,
 mehrere Datenquellen) und V5 haben einen ersten Baustein; G3 (Einstellungen zur Laufzeit)
-bleibt offen, ein Profil ist weiterhin eine Firmware je Board.
+bleibt offen, ein Profil ist weiterhin eine Firmware je Board. Am Nachmittag desselben Tages
+kamen dazu: ein Layer-Editor (das Modell als Liste von Schichten, jede mit Typ und
+Einstellungen), ein Deploy, der das Profil nimmt, wie es die Seite zeigt (zuvor waren die Knöpfe
+ohne gespeichertes Profil gesperrt), die Auswahl nur verbundener Boards und eine Kurzanleitung
+(\pfad{doc/de/edgeist_demo_dashboard_kurzanleitung.pdf}). Die Displays zeigen seitdem nur die
+erkannte Klasse in großer Schrift; Statuszeilen stehen in den Dashboards.
 
 Als Demonstrator einer Masterarbeit eignet sich S5: Er hat einen Anwendungsbezug
 (Zustandsüberwachung), braucht das Signal-Frontend und ein Lernen ohne Labels, und sein Ergebnis

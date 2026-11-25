@@ -1,0 +1,408 @@
+% Edgeist -- Demo-Dashboard, Kurzanleitung: ein eigenes Profil anlegen, auf die Boards bringen, auf den Knoten trainieren
+% Übersetzen (aus doc/de):  pdflatex edgeist_demo_dashboard_kurzanleitung.tex  (zweimal, für Verweise)
+% Eigenständig; die Bilder liegen in bilder/demo_dashboard/ (Aufnahmen der Seite vom 25.11.2026).
+\documentclass[10.5pt,a4paper,parskip=half-,numbers=noenddot]{scrartcl}
+
+\usepackage[ngerman, provide=*]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.1cm, top=1.9cm, bottom=2.1cm]{geometry}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[most]{tcolorbox}
+\usepackage{csquotes}
+\PassOptionsToPackage{obeyspaces,spaces,hyphens}{url}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{codebg}{HTML}{F5F6F8}
+\definecolor{accent}{HTML}{1F5FA8}
+\definecolor{okc}{HTML}{2E7D32}
+\definecolor{warnc}{HTML}{B26A00}
+
+\addtokomafont{disposition}{\color{accent!80!black}}
+\addtokomafont{section}{\large}
+
+\lstdefinestyle{base}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{black!15},
+  breaklines=true, breakatwhitespace=false,
+  columns=fullflexible, keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt, xrightmargin=4pt,
+  aboveskip=4pt, belowskip=4pt,
+  literate={ä}{{\"a}}1 {ö}{{\"o}}1 {ü}{{\"u}}1 {Ä}{{\"A}}1 {Ö}{{\"O}}1 {Ü}{{\"U}}1 {ß}{{\ss}}1 {→}{{$\to$}}1
+}
+\lstdefinestyle{sh}{style=base, language=bash}
+\lstset{style=base}
+
+\newtcolorbox{hinweis}[1][Hinweis]{colback=accent!5, colframe=accent, fonttitle=\bfseries, title={#1}, sharp corners, boxrule=0.6pt}
+\newtcolorbox{merke}[1][Auf einen Blick]{colback=okc!5, colframe=okc, fonttitle=\bfseries, title={#1}, sharp corners, boxrule=0.6pt}
+\newtcolorbox{achtung}[1][Achtung]{colback=warnc!6, colframe=warnc, fonttitle=\bfseries, title={#1}, sharp corners, boxrule=0.6pt}
+
+\urlstyle{tt}
+\makeatletter
+\g@addto@macro{\UrlBreaks}{\do\_\do\-\do\.\do\:\do\=\do\,\do\(\do\)\do\<\do\>\do\|}
+\makeatother
+\newcommand{\pfad}[1]{\nolinkurl{#1}}
+\newcommand{\code}[1]{\nolinkurl{#1}}
+% Ein Knopf, ein Feld oder ein Abschnitt der Seite, wie er dort heißt (die Seite ist englisch)
+\newcommand{\ui}[1]{\textsf{\textbf{#1}}}
+\newcommand{\bild}[3][\linewidth]{\begin{center}\includegraphics[width=#1]{bilder/demo_dashboard/#2}\\[2pt]{\small\color{black!65}#3}\end{center}}
+
+\setlist{itemsep=1pt, topsep=3pt}
+\setlength{\emergencystretch}{2.5em}
+\renewcommand{\arraystretch}{1.15}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{Edgeist Demo-Dashboard -- Kurzanleitung}
+\subtitle{Ein eigenes Profil anlegen, auf die Boards bringen und auf den Knoten trainieren}
+\date{Stand: 25.~November~2026 \quad·\quad Edgeist 2.1.0}
+\author{}
+
+\begin{document}
+\maketitle
+\vspace{-1.2cm}
+
+\begin{merke}[Worum es geht]
+Das Demo-Dashboard (Port~8092) stellt eine Vorführung als \textbf{Profil} zusammen:
+
+\begin{center}
+\begin{tikzpicture}[node distance=9mm, every node/.style={font=\small}, box/.style={draw=accent, rounded corners=2pt, fill=white, align=center, inner sep=5pt}]
+  \node[box] (q) {\textbf{Datenquellen}\\Boards mit Sensoren};
+  \node[box, right=of q] (k) {\textbf{Verarbeitungsknoten}\\ein Modell, nach Schichten\\auf Boards verteilt};
+  \node[box, right=of k] (s) {\textbf{Datensenken}\\das Dashboard, immer;\\Boards mit Display};
+  \draw[-{Stealth}, accent, thick] (q) -- (k);
+  \draw[-{Stealth}, accent, thick] (k) -- (s);
+\end{tikzpicture}
+\end{center}
+
+Diese Anleitung führt durch genau einen Fall, wie er am 25.11.2026 im Labor lief: ein neues Profil
+mit Namen, das CodeCell~C6 als Datenquelle \emph{ohne} seinen VCNL4040, ein Modell, dessen Schichten
+einzeln festgelegt werden, NUCLEO-F767ZI und NUCLEO-H563ZI als Verarbeitungsknoten, als Senke nur
+das Dashboard. Danach: bauen, flashen, anlernen, speichern. \textbf{Gerechnet und gelernt wird
+ausschließlich auf den Boards}; der PC baut, flasht und sagt dem Kopfknoten, welche Klasse gerade
+gezeigt wird. Die Seite ist englisch; ihre Knöpfe und Felder stehen hier so, wie sie dort heißen.
+\end{merke}
+
+\section{Vorbereitung}
+
+\begin{lstlisting}[style=sh]
+cmake --preset host-release && cmake --build --preset host-release
+python3 boards/common/tools/demo_dashboard/demo_dashboard.py
+\end{lstlisting}
+
+Der erste Befehl ist einmalig nötig (er baut den Speicherplaner, den die Seite benutzt), der zweite
+startet das Dashboard; dann im Browser \code{http://127.0.0.1:8092} öffnen.
+
+\begin{minipage}[t]{0.57\linewidth}\vspace{0pt}
+Die Boards gehören an \textbf{USB} (Debug-Sonde oder serieller Anschluss: darüber wird geflasht) und
+ins \textbf{Labornetz} (Switch, oder das WLAN der Bridge).
+
+Links zeigt die Seite unter \ui{Boards}, was sie sieht: grüner Punkt = das Board meldet sich im Netz,
+\ui{USB} = es hängt an diesem PC. Ein Board ist \textbf{verbunden}, wenn eines von beiden gilt.
+
+\begin{itemize}
+  \item \textbf{Nur verbundene Boards lassen sich auswählen}, als Quelle, als Knoten und als Senke.
+        Was fehlt, steht eingeklappt unter \ui{Not available now} und als Satz unter der jeweiligen
+        Auswahlliste (\enquote{Not connected now: \ldots}).
+  \item Ein Board, das in einem geöffneten Profil steht, aber nicht verbunden ist, bekommt die Marke
+        \ui{not connected}. Flashen geht dann nicht; herausnehmen oder anschließen.
+  \item Die Marken rechts an einer Karte sind die Aufgaben im Profil: \ui{source}, \ui{head},
+        \ui{worker}, \ui{sink}.
+\end{itemize}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.39\linewidth}\vspace{0pt}
+\includegraphics[width=\linewidth]{bilder/demo_dashboard/01_boards.png}
+\end{minipage}
+
+\section{Der Ablauf in neun Schritten}
+
+\subsection*{Schritt 1: Neues Profil, Name}
+Oben rechts \ui{Profiles}~$\to$~\ui{New profile}. Im Abschnitt \ui{Profile} den Namen eintragen
+(hier: \enquote{Test C6 ohne VCNL4040}). Gespeichert werden muss nichts von Hand: der Deploy in
+Schritt~7 speichert das Profil selbst (\ui{Profiles}~$\to$~\ui{Save} oder Strg+S geht jederzeit).
+
+\subsection*{Schritt 2: Datenquelle: CodeCell C6 ohne VCNL4040}
+Im Abschnitt \ui{Data sources} in der Liste \ui{Add a connected board with sensors\ldots} das Board
+\code{c6} wählen. Es erscheint mit seinen Sensoren und deren Kanälen, alle angehakt. Das Häkchen bei
+\ui{VCNL4040} entfernen: übrig bleiben die sechs Kanäle des BNO085 (Beschleunigung und Drehrate).
+Einzelne Kanäle lassen sich ebenso an- und abwählen.
+
+\bild{02_datenquellen.png}{Die Quelle: das C6 mit dem BNO085, der VCNL4040 abgewählt. Weil das C6 hier nicht Knoten~0 ist, sendet es nur Rohwerte und rechnet nichts.}
+
+\subsection*{Schritt 3: Was das Modell bekommt, und die Klassen}
+Im Abschnitt \ui{Model}:
+\begin{itemize}
+  \item \ui{The model gets of a window}: \ui{statistics} (Mittelwert und Streuung jedes Kanals über
+        das Fenster, hier $2 \times 6 = 12$ Eingänge) oder \ui{samples} (jeder Abtastwert,
+        $25 \times 6 = 150$ Eingänge). \textbf{Für ein MLP \ui{statistics} nehmen}
+        (Abschnitt~\ref{sec:editor}); \ui{samples} brauchen nur Faltung, GRU und LSTM.
+  \item \ui{Window (samples)} und \ui{Samples per second}: 25 und 25 ergeben ein Fenster von 1\,s und
+        etwa zwei Vorhersagen je Sekunde.
+  \item \ui{Classes}: die Namen eintragen, \ui{+ class} fügt eine hinzu (hier Ruhe, Kippen,
+        Schütteln). Das Modell bekommt so viele Ausgänge, wie es Klassen gibt.
+\end{itemize}
+
+\subsection*{Schritt 4: Das Modell Schicht für Schicht festlegen}
+\ui{Define a model\ldots} öffnet den \textbf{Layer-Editor}. Er beginnt mit \code{Linear},
+\code{ReLU}, \code{Linear}; jede Zeile ist eine Schicht:
+
+\bild[0.92\linewidth]{03_layer_editor.png}{Der Layer-Editor: je Schicht Typ und Einstellungen; rechts, was sie liefert, und ihre Parameterzahl.}
+
+\begin{itemize}
+  \item \textbf{Typ ändern}: die Liste in der Zeile (hier wurde aus \code{ReLU} ein \code{Tanh}).
+  \item \textbf{Einstellungen ändern}: die Felder der Zeile (hier \ui{units}~24). Nach jeder Änderung
+        rechnet der Server die Spalten \ui{Gives} und \ui{Parameters} neu.
+  \item \textbf{Schichten einfügen, verschieben, entfernen}: \ui{+} setzt eine neue Schicht vor die
+        Zeile, \ui{$\uparrow$}~\ui{$\downarrow$} verschieben sie, \ui{$\times$} entfernt sie.
+        \ui{+ Add a layer} fügt vor der Ausgangsschicht ein.
+  \item \textbf{Zwei Dinge hält die Seite selbst richtig}: die letzte Schicht mit \ui{units} liefert
+        genau so viele Werte, wie das Profil Klassen hat (\enquote{= the classes}), und danach kommt
+        immer \code{Softmax}.
+  \item \ui{Start from}: \ui{MLP}, \ui{Convolution}, \ui{GRU}, \ui{LSTM} füllen die Liste mit einer
+        Vorlage, die sich dann Schicht für Schicht ändern lässt.
+  \item \ui{Create the model} erzeugt das Modell und trägt es ins Profil ein. Passt eine Schicht nicht
+        zu dem, was bei ihr ankommt, steht der Grund rot an ihrer Zeile, und der Knopf bleibt gesperrt:
+\end{itemize}
+
+\bild[0.78\linewidth]{04_layer_editor_hinweis.png}{Eine Faltung auf den Statistiken eines Fensters passt nicht: die Seite sagt es an der Schicht und was zu tun ist.}
+
+Ein bestehendes Modell ändern: \ui{Edit its layers\ldots} öffnet den Editor mit den Schichten des
+Modells im Profil. \ui{Create the model} ergibt dann ein \emph{neues} Modell mit neuen
+Startgewichten; das alte bleibt im Speicher der Seite (\ui{Choose a model of the store\ldots}).
+
+\subsection*{Schritt 5: Verarbeitungsknoten}
+Im Abschnitt \ui{Processing nodes} in \ui{Add a connected board\ldots} nacheinander \code{f767} und
+\code{h563} wählen. Das zuerst gewählte Board ist Knoten~0, der \textbf{Kopfknoten} (\ui{head}): er
+nimmt die Abtastwerte entgegen, bildet die Fenster und führt die anderen. Die Schichten werden
+gleichmäßig verteilt (\ui{Divide evenly}); die Grenze lässt sich in der Spalte \ui{Layers} ändern.
+
+\bild[0.9\linewidth]{05_verarbeitungsknoten.png}{Zwei Knoten: F767 rechnet die Schichten 0 und 1, H563 die Schichten 2 und 3. Die Spalte \emph{Trained weights} sagt je Knoten, ob er die gelernten Gewichte behalten kann.}
+
+Darunter stehen die Einstellungen des Trainings \emph{auf den Boards}: welche Schichten (\ui{every
+layer}), Optimierer, Lernrate, Mikro-Batch. Beim Anlegen eines Modells einer anderen Art schlägt die
+Seite passende Werte vor (für ein MLP auf Statistiken: \code{sgd}, Lernrate 0{,}2).
+
+\begin{achtung}[Wenn ein Knoten die Gewichte nicht behalten kann]
+Steht in \ui{Trained weights} \enquote{cannot keep them}, ist das Modell größer als ein
+Checkpoint-Slot dieses Boards; die Seite sagt es schon hier, bei der Konfiguration, und unter
+\ui{Checks}. Das Profil läuft trotzdem, gelernt wird auf den Knoten im RAM. \ui{Save} wird dann
+abgelehnt; die Gewichte holt man mit \ui{Weights}~$\to$~\ui{Collect from the nodes} auf den PC und
+bringt sie bei Bedarf mit \ui{Flash the nodes\ldots} zurück (Schritt~9).
+\end{achtung}
+
+\subsection*{Schritt 6: Datensenke: nur das Dashboard}
+Im Abschnitt \ui{Data sinks} ist \ui{this dashboard} immer angehakt. Für diesen Fall bleibt es dabei:
+nichts weiter anhaken. Boards mit Display erscheinen dort nur, wenn sie verbunden sind
+(Abschnitt~\ref{sec:displays}).
+
+\subsection*{Schritt 7: Prüfen, bauen, flashen}
+Oben rechts steht nach jeder Änderung das Ergebnis der Prüfung: \ui{fits} (grün), Warnungen (gelb)
+oder Fehler (rot); die Sätze dazu stehen unter \ui{Checks}. Im Abschnitt \ui{Deploy}:
+
+\bild[0.9\linewidth]{06_senken_checks_deploy.png}{Senken, Prüfungen und der Deploy nach einem Lauf: alle drei Boards laufen mit ihrem Teil des Profils.}
+
+\begin{itemize}
+  \item \ui{Build only} baut die Firmware jedes Boards und fasst kein Board an: gut, um zu sehen, ob
+        alles auf die Boards passt.
+  \item \ui{Build and flash\ldots} baut, fragt nach (welche Boards geflasht werden), flasht und wartet,
+        bis jedes Board seinen Teil ausführt. Im Labor: \textbf{45 bis 62\,s für drei Boards}.
+  \item \ui{Stop} bricht einen laufenden Deploy ab und ist nur währenddessen aktiv.
+  \item Das Profil wird dabei von selbst gespeichert (ein neues unter seinem Namen, ein geändertes
+        in seine Datei). Die Zeile unter den Knöpfen sagt, wer eine Firmware bekommt.
+  \item Die Knöpfe sind aktiv, sobald die Prüfung keinen Fehler hat. Sind sie grau, steht der Grund
+        direkt darunter (Abschnitt~\ref{sec:fehler}).
+\end{itemize}
+
+Die Tabelle zeigt je Board den Stand (\code{building}, \code{flashing}, \code{running}); \ui{Log}
+klappt das Protokoll auf. Am Ende nimmt der Kopfknoten die Gewichte der geflashten Firmware und
+speichert sie als ersten Checkpoint, damit kein altes Training mitläuft (abwählbar: \ui{keep the
+weights the nodes hold}).
+
+\subsection*{Schritt 8: Anlernen: das Training läuft auf den Knoten}
+Im Abschnitt \ui{Training} auf \ui{Connect to the head}. Die Seite zeigt den Kopfknoten, die Quelle
+(\enquote{c6: alive}) und was das Modell gerade erkennt.
+
+\bild[0.80\linewidth]{07_training.png}{Mitten in einer geführten Sitzung: \enquote{Kippen} wird angelernt. Unten: was ein Display des Netzes jetzt zeigt, und die Statuszeilen des Netzes.}
+
+\begin{itemize}
+  \item \ui{Guided session} führt durch alles: jede Klasse der Reihe nach anlernen (Vorgabe 15\,s),
+        jede prüfen (8\,s), speichern. Vor jeder Bewegung zählt die Seite herunter; bei \enquote{Now:
+        Kippen} das Board so bewegen, bis der Balken voll ist.
+  \item Oder einzeln: \ui{Teach 15 s} und \ui{Check 8 s} je Klasse, dann \ui{Save}. Die Zeiten stehen
+        in den drei Feldern darüber.
+  \item \ui{Save} schreibt den Checkpoint auf \emph{jeden} Knoten; nach Reset oder Stromausfall laden
+        ihn die Knoten wieder. \ui{Forget\ldots} stellt die Gewichte der Firmware wieder her.
+  \item Nachtrainieren ist dieselbe Sitzung später: verbinden, eine Klasse erneut oder eine weitere
+        anlernen, speichern. Nach einem Reset zeigt \enquote{kept} bei jeder Klasse~0: eine Klasse,
+        die bleiben soll, kurz noch einmal zeigen, bevor eine neue dazukommt.
+\end{itemize}
+
+Im Labor (Boards lagen still): drei Klassen in je 10\,s mit 20 bis 21 Fenstern angelernt, der
+Verlust der ersten Klasse fiel von 1{,}20 auf 0{,}43, gespeichert als neue Checkpoint-Generation auf
+beiden Knoten; ein Fenster lief in 0{,}3\,ms durch beide Knoten. \emph{Mit einer Hand bewegt wurde das
+Board dabei nicht; wie gut drei Bewegungen getrennt werden, zeigt erst eine solche Sitzung.}
+
+\subsection*{Schritt 9: Gewichte einsammeln und zurückbringen}
+\ui{Weights}~$\to$~\ui{Collect from the nodes} liest von jedem Knoten die Gewichte und Bias
+\emph{seiner} Schichten über das Netz, prüft sie gegen die Prüfsumme des Knotens und legt sie als
+Modell im Speicher der Seite ab. Die Tabelle zeigt je Block, wie viele Bytes sich seit dem Flashen
+geändert haben.
+
+\bild[0.86\linewidth]{08_gewichte.png}{Eingesammelt: 1\,248 Bytes vom F767 (Schicht~0) und 300 vom H563 (Schicht~2).}
+
+\ui{Use in the profile} macht eingesammelte Gewichte zum Modell des Profils (der nächste Deploy
+flasht sie), \ui{Flash the nodes\ldots} baut und flasht die Knoten sofort damit. Wo jeder Knoten
+speichern kann, ist das Einsammeln nur eine Kopie auf dem PC; wo nicht, ist es der Weg, das Gelernte
+zu behalten.
+
+\textbf{Profil wieder öffnen und umbauen:} \ui{Profiles}~$\to$~\ui{Open\ldots} listet die
+mitgelieferten Profile (Showcase~S1 in drei Formen) und die eigenen; \ui{Save as\ldots} legt ein
+geändertes unter neuem Namen ab.
+
+\section{Der Layer-Editor im Überblick}\label{sec:editor}
+
+\begin{tabularx}{\linewidth}{@{}P{3.7cm}P{4.3cm}L@{}}
+\toprule
+\textbf{Schicht} & \textbf{Einstellungen} & \textbf{liest $\to$ liefert} \\
+\midrule
+\code{Linear} & \ui{units} & Vektor $\to$ \emph{units} Werte \\
+\code{ReLU}, \code{ReLU6}, \code{Sigmoid}, \code{Tanh}, \code{HardSigmoid}, \code{HardSwish} & keine & beliebig $\to$ dieselbe Form \\
+\code{Conv2d} & \ui{filters}, \ui{kernel: samples}, \ui{$\times$ channels} (0 = alle), \ui{stride} &
+  das Fenster als Bild (Ebenen $\times$ Abtastwerte $\times$ Kanäle) $\to$ \emph{filters} Ebenen, weniger Abtastwerte \\
+\code{AdaptiveAvgPool2d} & keine & Bild $\to$ Mittel jeder Ebene über die Zeit \\
+\code{Flatten} & keine & beliebig $\to$ ein Vektor \\
+\code{Dropout} & \ui{rate} & beliebig $\to$ dieselbe Form \\
+\code{GRU}, \code{LSTM} & \ui{units}, \ui{state after every sample} & Folge (Abtastwerte $\times$ Werte) $\to$ letzter Zustand, oder der Zustand nach jedem Abtastwert (für eine rekurrente Schicht dahinter) \\
+\code{Softmax} & keine (immer die letzte Schicht) & Vektor $\to$ Wahrscheinlichkeiten der Klassen \\
+\bottomrule
+\end{tabularx}
+
+Die \textbf{erste Schicht} entscheidet, wie das Modell das Fenster liest: \code{Conv2d} als Bild,
+\code{GRU}/\code{LSTM} als Folge, alles andere als Vektor. Faltung und rekurrente Schichten brauchen
+\ui{samples} als Modell-Eingang; hinter einer Faltung braucht \code{Linear} ein \code{Flatten} davor.
+Die Startgewichte sind Zufallszahlen aus \ui{seed of the weights}: gleiche Schichten und gleicher Seed
+ergeben dasselbe Modell.
+
+\textbf{Was sich im Sekundentakt anlernen lässt} (50 nachgestellte Sitzungen je Art mit drei
+Bewegungen, je 15\,s, auf dem PC mit der Laufzeit der Boards gerechnet; keine echten Handbewegungen):
+
+\begin{tabularx}{\linewidth}{@{}P{5.6cm}P{4.6cm}L@{}}
+\toprule
+\textbf{Modell} & \textbf{Training} & \textbf{Sitzungen mit allen drei Klassen} \\
+\midrule
+MLP, 16 Einheiten, \ui{statistics} & \code{sgd} 0{,}2 & \textbf{50 von 50} \\
+Faltung (8 Filter, Kernel 5, Stride 2), \ui{samples} & \code{sgd} 0{,}2, Clip 1{,}0 & 26 von 50 \\
+GRU, 12 Einheiten, \ui{samples} & \code{adam} 0{,}05, Clip 1{,}0, BPTT 25 & 25 von 50 \\
+LSTM, 16 Einheiten, \ui{samples}, 30\,s je Klasse & \code{sgd} 0{,}5, Clip 1{,}0, BPTT 25 & 35 von 50 \\
+MLP, 16 Einheiten, \ui{samples} & \code{sgd} 0{,}05 & 0 von 50 (Schütteln wird nicht gelernt) \\
+\bottomrule
+\end{tabularx}
+
+Andere Schichtfolgen, als diese fünf, baut der Editor; wie gut sie lernen, ist nicht gemessen.
+
+\section{Training zu 100\,\% auf den Knoten}
+
+\begin{tabularx}{\linewidth}{@{}P{5.2cm}L@{}}
+\toprule
+\textbf{Der PC} & \textbf{Die Boards} \\
+\midrule
+schreibt die Modelldatei; für ein hier definiertes Modell zieht er die \emph{zufälligen}
+Startgewichte & tragen Modell und Startgewichte in ihrer Firmware \\
+baut und flasht die Firmware & lesen die Sensoren, bilden die Fenster \\
+sendet dem Kopfknoten \code{label <k>} (\enquote{jetzt wird Klasse $k$ gezeigt}), \code{label off},
+\code{save}, \code{forget} & rechnen jede Vorhersage und \textbf{jeden Trainingsschritt}: Vorwärts-
+und Rückwärtslauf über alle Knoten, Optimierer je Knoten für seine Schichten \\
+zeigt an, was der Kopfknoten meldet & schreiben die Checkpoints in ihren eigenen Flash \\
+\bottomrule
+\end{tabularx}
+
+Kein Trainingsschritt, auch nicht das erste Training, läuft auf dem PC. Woran man es sieht:
+\enquote{optimizer steps since its start} beim Kopfknoten zählt hoch; nach \ui{Save} steigt die
+\enquote{checkpoint generation} auf jedem Knoten; \ui{Collect from the nodes} zeigt geänderte Bytes in
+den Schichten \emph{beider} Knoten; und nach einem Reset der Boards erkennen sie das Gelernte wieder,
+ohne dass die Seite etwas zurückspielt.
+
+\section{Displays als Datensenke}\label{sec:displays}
+
+Ein Board mit Display (MCBSTM32F200, Heltec WiFi Kit~8) zeigt seit dem 25.11.2026 \textbf{nur noch die
+erkannte Klasse} mit ihrer Wahrscheinlichkeit, in großer Schrift: keine Statuszeilen, keine Adressen,
+keine Meldungen über TCP oder UDP. Der Kopfknoten sendet die Klasse ins Netz, wenn sie sich ändert,
+und alle zwei Sekunden; ein Display vergisst sie nach zehn Sekunden ohne Nachricht. Mit mehreren
+getrennt klassifizierten Quellen steht je Quelle eine Zeile (\enquote{c6: Kippen 93\,\%}).
+
+\begin{itemize}
+  \item Display-Boards, die \emph{vor} dem 25.11.2026 geflasht wurden, zeigen noch das alte Protokoll
+        der Statuszeilen: einmal neu flashen (im Profil als Senke anhaken und beim Deploy \ui{also
+        give the sinks their default firmware} wählen).
+  \item Ein Display ohne Modell ausprobieren:
+        \code{python3 boards/common/tools/net_status.py --result 93 --keep 20 Kippen}
+  \item Die Seite zeigt unter \ui{Training} dasselbe, was ein Display zeigt (\enquote{What a display
+        of this network shows now}).
+  \item Das frühere Statusprotokoll gibt es noch als Bauvariante der beiden Boards:
+        \code{-DEDGEIST_BOARD_DISPLAY=status}.
+\end{itemize}
+
+\begin{achtung}[Noch nicht angesehen]
+MCBSTM32F200 und Heltec waren am 25.11.2026 nicht im Labor. Ihre Firmware baut ohne Warnung, was der
+Kopfknoten für sie sendet, wurde im Netz mitgelesen, und Zeilen und große Schrift sind am PC getestet.
+Wie es auf den beiden Displays aussieht, hat noch niemand gesehen.
+\end{achtung}
+
+\section{Wenn etwas nicht geht}\label{sec:fehler}
+
+\begin{tabularx}{\linewidth}{@{}P{4.6cm}L@{}}
+\toprule
+\textbf{Was man sieht} & \textbf{Ursache und Abhilfe} \\
+\midrule
+\ui{Build only} und \ui{Build and flash\ldots} sind grau &
+  Der Grund steht direkt unter den Knöpfen. \enquote{The profile has \ldots error(s)}: die roten Sätze
+  unter \ui{Checks} beheben. \enquote{A deploy is running}: abwarten oder \ui{Stop}. \\
+Nur \ui{Build and flash\ldots} ist grau &
+  Ein Board des Profils ist nicht verbunden (\enquote{\ldots: not connected now}) oder nur im Netz,
+  aber nicht an USB dieses PCs: anschließen oder aus dem Profil nehmen. \ui{Build only} geht trotzdem. \\
+\ui{Stop} ist grau & So gedacht: es läuft kein Deploy. \\
+Ein Board fehlt in einer Auswahlliste &
+  Es ist nicht verbunden (USB und Netz prüfen; links unter \ui{Not available now}), es hat keine
+  Sensoren (bei den Quellen), oder es hat schon eine Aufgabe im Profil. \\
+\enquote{The model takes \ldots inputs; the sources give \ldots} &
+  Kanäle, Fenster oder Eingangsart wurden nach dem Anlegen des Modells geändert: \ui{Edit its
+  layers\ldots} und \ui{Create the model}, das neue Modell passt wieder. \\
+Der Deploy endet mit \code{failed} &
+  \ui{Log} aufklappen. Häufig: ein anderes Programm hält die Sonde oder die serielle Schnittstelle
+  offen; eine Adresse der Knoten ist im Netz schon vergeben. \\
+\enquote{\ldots is not in the network} beim Verbinden &
+  Der Kopfknoten läuft noch nicht mit dem Profil: Deploy ausführen, bei WLAN-Boards einige Sekunden
+  warten. \\
+\enquote{c6: silent} / keine Fenster & Die Quelle sendet nicht: Stromversorgung und WLAN der Quelle
+  prüfen; nach etwa einer Sekunde ohne Daten hält der Kopfknoten den Strom dieser Quelle an. \\
+Eine Bewegung wird nicht erkannt &
+  Beim Prüfen so bewegen wie beim Anlernen; länger anlernen (\ui{Teach a class (s)}); beim MLP
+  \ui{statistics} statt \ui{samples} verwenden. \\
+\bottomrule
+\end{tabularx}
+
+\section{Wo was liegt}
+
+\begin{tabularx}{\linewidth}{@{}P{6.4cm}L@{}}
+\toprule
+\pfad{build/demo_dashboard/profiles/} & die eigenen Profile (JSON) \\
+\pfad{examples/gestures/profiles/} & die mitgelieferten Profile (Showcase S1 in drei Formen) \\
+\pfad{build/demo_dashboard/models/} & definierte, geladene und eingesammelte Modelle \\
+\pfad{build/demo_dashboard/deploys/} & je Deploy ein Ordner mit Protokoll und Build-Ausgaben \\
+\pfad{boards/common/tools/demo_dashboard/README.md} & alles Weitere: Profilformat, API, Messwerte, Grenzen \\
+\bottomrule
+\end{tabularx}
+
+\end{document}

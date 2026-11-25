@@ -289,7 +289,8 @@ boards/codecell-c6/tools/idf.sh -p /dev/ttyACM0 flash   # C6
 boards/wemos-lolin32/tools/idf.sh -p /dev/ttyUSB0 flash   # LOLIN32
 boards/d1-mini-esp32/tools/idf.sh -p /dev/ttyUSB0 flash   # D1 Mini
 boards/heltec-wifi-kit-8/tools/sdk.sh -p /dev/ttyUSB0 flash # ESP8266
-boards/common/tools/net_status.py "Test 1/3"   # Display MCB, Heltec
+boards/common/tools/net_status.py "Test 1/3"   # Statuszeile (Dashboards)
+boards/common/tools/net_status.py --result 93 Kippen  # Klasse -> Displays
 boards/common/tools/sensor_teach.py <ip> label 1  # Sensoren, Kamera
 examples/gestures/prepare.py c6; examples/gestures/run.py  # Gesten
 boards/common/tools/demo_dashboard/demo_dashboard.py  # Demos, :8092
@@ -340,7 +341,7 @@ flashen, den Koordinator zuletzt. \code{run_local.sh}: ein Prozess je Knoten üb
   \code{device.log}; \code{nodes/partitions.json}, \code{nodes/node<k>/}}
 \term{Konsole}{115200 Baud 8N1 (MCB: RTT); \code{capture_log.py --list} findet die Ports}
 \opt{UDP/TCP 7}{Echo; UDP 7007: Adressmeldung (\code{boards/common/tools/net_discover.py})}
-\opt{TCP 47000}{Cluster (Port aus der Peer-Liste); UDP 7010: Statuszeilen fürs MCB-Display; Ethernet und WLAN mischbar}
+\opt{TCP 47000}{Cluster (Port aus der Peer-Liste); UDP 7010: Statuszeilen und Ergebnisse (die Displays zeigen nur die Klasse); Ethernet und WLAN mischbar}
 
 \blk{Fehlerbilder}
 \term{\code{UnsupportedLayer} bei \code{init}}{Meldung lesen; Grenzen im Handbuch, Kap.~4}

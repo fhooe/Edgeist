@@ -133,7 +133,7 @@ OpenOCD (ST und Distribution), pyOCD, STM32CubeProgrammer & Flashen; welches Boa
 \begin{lstlisting}[style=sh]
 cmake --preset host-release
 cmake --build --preset host-release
-ctest --preset host-release --output-on-failure     # 102 Tests
+ctest --preset host-release --output-on-failure     # 103 Tests
 python3 -m unittest discover -s nmcm/tests -p "test_*.py"
 python3 -m unittest discover -s examples/train_compare/tests -p "test_*.py"
 \end{lstlisting}
@@ -464,10 +464,11 @@ Für den Wemos LOLIN32 und den D1 Mini ESP32 (ESP32) dieselben Befehle mit
 Kernel auf beiden Kernen (\code{Kernels: on 2 cores}). Für den
 CodeCell C6 (ESP32-C6, RISC-V) dieselben Befehle mit \code{boards/codecell-c6/tools/}
 und \code{/dev/ttyACM0}; einmal vorher den RISC-V-Compiler installieren (Handbuch, Abschnitt
-\enquote{Microbots CodeCell C6}). Für den Heltec WiFi Kit~8 (ESP8266, mit OLED als Statusanzeige)
-\code{boards/heltec-wifi-kit-8/tools/sdk.sh} statt \code{idf.sh}, nach der einmaligen Einrichtung
-des ESP8266 RTOS SDK (Handbuch, Abschnitt \enquote{Heltec WiFi Kit 8}); Statuszeilen auf sein
-Display schickt \code{python3 boards/common/tools/net_status.py "Test 1/3: ..."}. Das Sipeed M0S
+\enquote{Microbots CodeCell C6}). Für den Heltec WiFi Kit~8 (ESP8266; sein OLED zeigt die Klasse,
+die ein Modell im Netz erkennt) \code{boards/heltec-wifi-kit-8/tools/sdk.sh} statt \code{idf.sh},
+nach der einmaligen Einrichtung des ESP8266 RTOS SDK (Handbuch, Abschnitt
+\enquote{Heltec WiFi Kit 8}); zum Ausprobieren des Displays ohne Modell:
+\code{python3 boards/common/tools/net_status.py --result 93 Kippen}. Das Sipeed M0S
 Dock (Bouffalo BL616, RISC-V mit FPU) baut mit den Presets \code{sipeed-m0s-dock-release} bzw.
 \code{-debug} und Bouffalos GCC; \code{boards/sipeed-m0s-dock/tools/flash.py} flasht über den
 USB-Anschluss des Chips ohne Taste, \code{tools/console.py} liest seine Konsole (Handbuch, Abschnitt
@@ -501,7 +502,8 @@ python3 boards/common/tools/sensor_teach.py 192.168.178.96 save
 \end{lstlisting}
 
 \textbf{Gesten-Showcase} (\pfad{examples/gestures/README.md}): Das Board lernt drei Bewegungen
-nacheinander, die Displays des MCBSTM32F200 und des Heltec zeigen die erkannte Klasse beim Namen.
+nacheinander, die Displays des MCBSTM32F200 und des Heltec zeigen die erkannte Klasse beim Namen
+(seit dem 25.11.2026 nur noch sie, in großer Schrift: keine Statuszeilen, keine Adressen).
 
 \begin{lstlisting}[style=sh]
 python3 examples/gestures/prepare.py c6    # bauen, flashen (psoc: das PSOC-Kit)

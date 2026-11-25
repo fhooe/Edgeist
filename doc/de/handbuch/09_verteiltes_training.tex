@@ -297,12 +297,15 @@ python3 examples/train_compare/cluster_test.py --scenario partitioned --build-on
 (\code{result.json} nennt die Speicherbereiche), kein Board wird geflasht, keine Statuszeile
 gesendet.
 
-\textbf{Teststatus auf dem Display.} Jede Phase geht als Textzeile per UDP an Port~7010; das
-MCBSTM32F200 zeigt die Zeilen auf seinem Display als Protokoll (PASS grün, FAIL und Fehler rot,
-Testüberschriften gelb), das Heltec WiFi Kit~8 auf seinem OLED. Der Koordinator meldet
-zusätzlich den verbundenen Cluster, Schritte, Verlust und Trefferquote. Passt ein Fall in ein
-Board mit Display, rechnet es mit; sonst läuft der Fall auf den anderen Boards, und das
-Display-Board zeigt nur den Status. Eigene Zeilen: \code{boards/common/tools/net_status.py "Text"}.
+\textbf{Teststatus als Statuszeilen.} Jede Phase geht als Textzeile per UDP an Port~7010; der
+Koordinator meldet zusätzlich den verbundenen Cluster, Schritte, Verlust und Trefferquote. Die
+Dashboards listen diese Zeilen auf; eigene Zeilen schickt
+\code{boards/common/tools/net_status.py "Text"}. Passt ein Fall in ein Board mit Display, rechnet es
+mit; sonst läuft der Fall auf den anderen Boards. \emph{Seit dem 25.11.2026 zeigen die Displays
+des MCBSTM32F200 und des Heltec WiFi Kit~8 diese Zeilen nicht mehr}, sondern nur die Klasse, die
+ein Modell im Netz erkennt (Abschnitt~\ref{sec:displays-klasse}). Das frühere Protokoll (PASS
+grün, FAIL und Fehler rot, Testüberschriften gelb) gibt es als Bauvariante der beiden Boards:
+\code{-DEDGEIST_BOARD_DISPLAY=status}.
 
 \textbf{Alle Boards in einem Cluster, Ethernet und WLAN.} \pfad{lab_mixed.json} nimmt jedes
 Board des Labors auf: die fünf Ethernet-Boards, das PSOC Edge E84 AI Kit, die vier ESP32-Boards,

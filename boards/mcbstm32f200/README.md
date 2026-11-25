@@ -18,8 +18,8 @@ the board.
 | Ethernet | DHCP, address announcement, ping 0.15 ms, UDP echo 0.48 ms, 2 MB TCP echo at 4.0 MB/s; a PHY that loses its configuration during a TCP stream is restored, the stream continues |
 | Cluster | node 4 of a five-board cluster (layers [4, 6) of the 784-16-16-10 MLP): same losses as one board, checkpoints on all boards, rejoins after its own reset; see `../README.md`, "Cluster over Ethernet" |
 | Distributed `train_compare` | node 4 of the five boards for MobileNetV1, V2 and V3-Small (the trained classifier and the layers in front of it), for the stacked LSTM and GRU and for the largest MobileNetV3-Small it can hold (width 0.285, 552 KB image, 97 % of its flash): PASS against the PC (`examples/train_compare/README.md`, section 14). Too small for width 0.35 (811 KB image): it then runs its default firmware and shows the status |
-| Status display | the 2.4" TFT (HX8347-D over the FSMC) shows a log of the test status that the PC and the coordinator send into the network (UDP port 7010), see below |
-| Memory | default firmware: 129112 of 131072 bytes of RAM (heap 4 KiB since the display); measured high-water marks: stack 2.1 of 6 KiB, heap about 1 KiB |
+| Display | the 2.4" TFT (HX8347-D over the FSMC) shows the class the models of the network recognise, in large letters, and nothing else; a build with `-DEDGEIST_BOARD_DISPLAY=status` shows a log of the status lines instead (UDP port 7010), see below |
+| Memory | default firmware: 130056 of 131072 bytes of RAM (heap 4 KiB since the display); measured high-water marks: stack 2.1 of 6 KiB, heap about 1 KiB |
 
 ## Build, flash, console
 
@@ -59,28 +59,59 @@ python3 boards/mcbstm32f200/tools/console.py --reset --until "Edgeist: done"
 | Edgeist drivers | `edgeist/board_platform.hpp` | `platform/stm32f2`: `Stm32F2FlashDriver`, `CycleTimer` |
 | Display | `board/display.c`, `board/font8x13.c` | HX8347-D on FSMC bank 1, NE4 (`0x6C000000` index, `0x6C000002` data: A0 is RS), 16 bit; AF12 on PD0, PD1, PD4, PD5, PD8 to PD10, PD14, PD15, PE7 to PE15, PF0, PG12; backlight PC7 high. Timing slow for the ID read, then address setup 3 and data phase 10 HCLK |
 
-## Status display
+## Display
 
-The TFT of the board shows a log of the tests that run in the network: 40 columns, a header
-line and 17 log lines in landscape (`R16h = 0x68`), the font is the public-domain X11
-`8x13` (`tools/make_font.py` generates `board/font8x13.c` from it, Latin-1). New lines push
-the old ones up; a long line is wrapped and indented by two blanks. Lines with `PASS` are
-green, lines with `FAIL` or `Fehler` red, lines that start with `Test ` or `== ` yellow.
+The TFT of the board shows **the class the models of the network recognise, and nothing else**:
+no status lines, no addresses, no progress of a test. Below a header line (`Edgeist: erkannte
+Klasse`) it shows the rows the firmware hands to the board hook `board_display_rows()`:
 
-The lines come from two places, both through the board hook `board_status_line()`:
+```text
+ Kippen            one stream: the class and its probability,
+ 93 %              three times the size of the font (13 columns)
+
+ c6: Kippen 93 %   several streams (two sensor nodes classified on their own): a row each,
+ psoc: Ruhe 99 %   twice the size of the font (20 columns)
+```
+
+Where the rows come from: a board that runs a model sends the class of every stream into the
+network as a **result** (`edgeist_net_result()` of `edgeist_net.h`; a UDP broadcast to port 7010,
+the line `class<TAB>stream<TAB>label<TAB>per cent`), when the class changes and again every two
+seconds. Every board keeps the newest result of up to four streams
+(`boards/common/firmware/edgeist_results.c`) and passes the rows to the hook; a result that was
+not heard of for ten seconds leaves the display, so it does not keep a class nobody recognises
+any more. Rows of up to 13 characters are drawn three times as large (up to five of them), rows
+of up to 20 twice as large, longer ones in the size of the font. The font is the public-domain
+X11 `8x13` (`tools/make_font.py` generates `board/font8x13.c` from it, Latin-1), in landscape
+(`R16h = 0x68`). To try the display without a model:
+
+```bash
+python3 boards/common/tools/net_status.py --result 93 --keep 20 Kippen
+```
+
+Status lines (`board_status_line()`: the board's address, the progress of a test, what a
+script on the PC sends) go to the console (RTT, `tools/console.py`) as `Status: ...`.
+
+**The log of status lines, as until 2026-11-25.** A build with
+`-DEDGEIST_BOARD_DISPLAY=status` shows the status lines instead of the classes: 40 columns, a
+header line and 17 log lines; new lines push the old ones up; a long line is wrapped and
+indented by two blanks. Lines with `PASS` are green, lines with `FAIL` or `Fehler` red, lines
+that start with `Test ` or `== ` yellow. The lines come from two places, both through the board
+hook `board_status_line()`:
 
 - **UDP port 7010** (`EDGEIST_BOARD_STATUS_PORT`): every board with network listens there
   (`boards/common/network/lwip/edgeist_net_status.c`) and hands each received line (UTF-8,
-  at most 120 bytes) to the hook; only this board has a hook that shows it. The PC sends
-  with `boards/common/tools/net_status.py "text"` (broadcast, or `--to <address>`);
-  `examples/train_compare/cluster_test.py` sends every phase of its scenarios.
+  at most 120 bytes) to the hook. The PC sends with `boards/common/tools/net_status.py "text"`
+  (broadcast, or `--to <address>`); `examples/train_compare/cluster_test.py` sends every phase
+  of its scenarios.
 - **The firmware itself**: `edgeist_net_status(text)` calls the local hook and broadcasts the
   line to port 7010 once the network is up. The `train_compare` coordinator reports the
   connected cluster, the phases (`Lokal`, `Verteilt`, steps, loss, accuracy) and errors; the
   board shows its own address and, as a node, its layers.
 
-Without the display (another board) the hook is an empty weak function
-(`boards/common/firmware/board_status.c`).
+Without the display (another board) the hooks are empty weak functions
+(`boards/common/firmware/board_status.c`). The class display was written on 2026-11-25 without
+the board in the lab: it builds without a warning in both variants, the rows it gets are
+tested on the PC (`tests/test_display_results.cpp`), how it looks on the TFT has not been seen.
 
 ## Ethernet driver
 

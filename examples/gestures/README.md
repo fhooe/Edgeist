@@ -5,10 +5,11 @@ A demonstration of training on the device, in about five minutes and without a P
 1. **A board with a motion sensor learns** to tell lying still, being tilted and being shaken
    apart: you do each movement for 15 s while a script tells the board its class. The board trains
    its own model while it samples.
-2. **It recognises** the movements afterwards, and says so in the network: every change of class
-   is a status line (`Sensoren: Kippen 93 %`).
+2. **It recognises** the movements afterwards, and says so in the network: the class it
+   recognises goes out as a result when it changes and every two seconds.
 3. **Other boards show it**: the TFT of the MCBSTM32F200 and the OLED of the Heltec WiFi Kit 8
-   print the status lines of the network, so the class appears on a device that did not learn it.
+   show the class and its probability in large letters (`Kippen`, `93 %`) and nothing else, so
+   the class appears on a device that did not learn it.
 4. **It keeps what it learned**: `save` writes a checkpoint, and after a reset or a power cycle
    the board recognises the movements at once.
 
@@ -26,10 +27,10 @@ web page, built and flashed from it, and taught with a click per class.
 | Role | Board | What it runs |
 | --- | --- | --- |
 | learns | CodeCell C6 (BNO085: acceleration and rotation; VCNL4040: light and proximity; 8 channels), or the PSOC Edge E84 AI Kit (BMI270 and its other sensors, 16 channels): `prepare.py psoc` | the sensor application ([`examples/sensors`](../sensors/README.md)) with the settings below |
-| shows | MCBSTM32F200 (TFT, 17 rows of 40 characters) and/or Heltec WiFi Kit 8 (OLED, 3 rows of 25 characters) | their default firmware: every firmware of these boards shows the status lines |
-| leads | a PC in the same IP network | `run.py`; optional: the dashboard `boards/common/tools/edgeist_dashboard.py`, which lists the status lines as well |
+| shows | MCBSTM32F200 (TFT) and/or Heltec WiFi Kit 8 (OLED) | their default firmware of 2026-11-25 or later: it shows the class the board recognises, and nothing else (a display flashed before shows a log of status lines: flash it once, `prepare.py heltec --display`) |
+| leads | a PC in the same IP network | `run.py`; optional: a dashboard (`boards/common/tools/edgeist_dashboard.py`, or the demo dashboard), which shows what the displays show and lists the status lines of the steps |
 
-All of them must be in one IP network, since status lines are UDP broadcasts (port 7010): in
+All of them must be in one IP network, since the results for the displays are UDP broadcasts (port 7010): in
 the lab the Ethernet boards on the switch and the WLAN boards in the WLAN of the bridge
 (`boards/esp32-poe-iso`). A WLAN board joins the WLAN its firmware was built for
 (`boards/common/wlan_credentials.cmake`): one that was flashed before the WLAN changed needs
@@ -41,12 +42,12 @@ still runs: the script prints what the board recognises.
 
 | Step | You | The audience sees |
 | --- | --- | --- |
-| 1 | Start `run.py`. The board lies on the table. | The script names the board, its sensors and the classes; the displays show `Showcase: Gesten lernen`. |
-| 2 | *Ruhe*: leave the board alone for 15 s. | `Anlernen: Ruhe` on the displays; on the PC the loss of the micro batches falling. |
-| 3 | *Kippen*: at NOW take the board and hold it on its edge, rocking slowly, until *stop*. | `Anlernen: Kippen`. |
-| 4 | *Schütteln*: at NOW shake it, until *stop*. | `Anlernen: Schütteln`. Three classes, 45 s of data, trained on the board. |
-| 5 | The check: the script calls each movement again for 8 s. | `Sensoren: Kippen 97 %` and so on, on both displays, as the board changes its mind; on the PC `14 of 14 windows` per class. |
-| 6 | Nothing: the script sends `save`. | `Gespeichert: Gen. 1`. |
+| 1 | Start `run.py`. The board lies on the table. | The script names the board, its sensors and the classes; the displays show what the untrained model takes the rest for (any class, with a low probability). |
+| 2 | *Ruhe*: leave the board alone for 15 s. | On the PC `Anlernen: Ruhe` and the loss of the micro batches falling; the displays turn to `Ruhe` and its probability rises. |
+| 3 | *Kippen*: at NOW take the board and hold it on its edge, rocking slowly, until *stop*. | The displays turn to `Kippen` while the board learns it. |
+| 4 | *Schütteln*: at NOW shake it, until *stop*. | The displays turn to `Schütteln`. Three classes, 45 s of data, trained on the board. |
+| 5 | The check: the script calls each movement again for 8 s. | `Kippen` and `97 %` and so on, on both displays, as the board changes its mind; on the PC `14 of 14 windows` per class. |
+| 6 | Nothing: the script sends `save`. | On the PC `Gespeichert: Gen. 1`; the displays go on showing the class. |
 | 7 | Play: move the board as you like (the script watches until Ctrl-C). | The displays follow. |
 | 8 | Press the board's reset button, or pull its plug and put it back. | After a few seconds the displays follow again: the model came from the checkpoint. |
 
@@ -66,7 +67,7 @@ change the times and the order. The result with its times goes to `build/gesture
                                                                     ▼
                     Linear(16, 16), ReLU, Linear(16, 3), Softmax: 323 parameters
                                                                     │
-                       class and probability ──► status line when the class changes
+                       class and probability ──► to the displays: when the class changes, and every 2 s
                                                                     │ while `label k` is on
                                                                     ▼
         train this window as class k, and one kept window of each class taught before;
@@ -142,6 +143,9 @@ run is everything a board lying on the table can show.
   never returned. With the wait: 10 of 10. The default application had not run into it.
 * **Still to do**: one session with the movements done by a hand (`run.py` writes the numbers),
   and the look of the two displays, once the MCBSTM32F200 and the Heltec are in the network.
+  Since 2026-11-25 the displays show the class only, in large letters (written without the two
+  boards in the lab; what a board sends for them was read in the network: `class<TAB><TAB>Kippen<TAB>36`
+  every 2.4 s from the head of a cluster).
 
 ## The showcase as profiles of the demo dashboard
 
@@ -170,8 +174,8 @@ README; `run.py` works with a head of such a profile as with a single board.
 
 ## Other boards, other classes
 
-* **Other classes**: write their names into a labels file, one per line (a name of up to nine
-  characters fits a row of the Heltec's display with its `100 %`), and make a model with as many
+* **Other classes**: write their names into a labels file, one per line (a name of up to 12
+  characters keeps the letters of the Heltec's display large), and make a model with as many
   outputs. What a class means is only what you do while it is taught: a hand over the light
   sensor, the board upside down, a knock on the table.
 * **Another board with sensors** (`edgeist_sensors.h`): a model with 2 x channels inputs,

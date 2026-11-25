@@ -14,7 +14,7 @@ STRICT_WARNINGS=1 tools/run_host_presets.sh         # a compiler warning fails t
 The script configures, builds and tests each preset and prints one line per preset:
 
 ```
-host-debug: build OK, warnings=0, 100% tests passed, 0 tests failed out of 102
+host-debug: build OK, warnings=0, 100% tests passed, 0 tests failed out of 103
 ```
 
 Logs are in `build/logs/`. One preset by hand:
@@ -27,11 +27,11 @@ ctest --preset host-debug --output-on-failure
 
 | Preset | Build | Purpose | Tests |
 | --- | --- | --- | ---: |
-| `host-debug` | `-O0 -g` | the default for development | 102 |
-| `host-release` | `-O3` | the same results with optimisation: the tests compare bits | 102 |
-| `asan` | debug with AddressSanitizer | buffer overruns, use after free, leaks | 102 |
-| `ubsan` | debug with UndefinedBehaviorSanitizer | overflow, misaligned access, invalid casts | 102 |
-| `inference-only` | release, `EDGEIST_ENABLE_TRAINING=OFF` | training is compiled out; inference, checkpoints, distributed inference | 91 |
+| `host-debug` | `-O0 -g` | the default for development | 103 |
+| `host-release` | `-O3` | the same results with optimisation: the tests compare bits | 103 |
+| `asan` | debug with AddressSanitizer | buffer overruns, use after free, leaks | 103 |
+| `ubsan` | debug with UndefinedBehaviorSanitizer | overflow, misaligned access, invalid casts | 103 |
+| `inference-only` | release, `EDGEIST_ENABLE_TRAINING=OFF` | training is compiled out; inference, checkpoints, distributed inference | 92 |
 
 All presets build with `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` and with
 `EDGEIST_DETERMINISTIC_MATH` (no floating-point contraction, no fast-math). The rule of
@@ -140,6 +140,7 @@ assertion macros, the model builder and the shared helpers):
 | `edgeist_end_to_end_tests`, `edgeist_golden_end_to_end_check` | whole networks, section 5 |
 | `edgeist_board_budget_tests` | [`memory_budget.md`](memory_budget.md): every row of its tables against the memory planner, the constants against the linker script of the firmware |
 | `edgeist_sensor_teaching_tests` | the sensor application's teaching (`boards/common/app/sensor_window.hpp`, [`examples/sensors/README.md`](../examples/sensors/README.md)): the model input of a window (samples in time order; mean and standard deviation of every channel, whatever the start of the ring), the kept windows of the taught classes, and three movements taught one after the other with the runtime and the models of `examples/gestures` and `examples/sensors`, on samples the test makes: with statistics and rehearsal every class in at least 90 % of its windows in 20 of 20 sessions, without rehearsal the class taught first is lost, with the samples as input shaking is not learned |
+| `edgeist_display_results_tests` | what the displays of the network show (`boards/common/firmware/edgeist_results.c`): the line a board sends for the class a model recognised, written and read back, with names that are too long cut between two characters, and everything that is a status line and not a result; the table of the newest result of every stream (one stream: the class and its probability as two rows; several: a row each; two boards with a stream without a name; a result nobody repeats leaves after 10 s, also across the wrap of the millisecond counter; more streams than rows); the firmware's table handing rows to the board's display and nothing else; and the text in double size of the SSD1306 driver, pixel by pixel against the font, with only the changed pages sent |
 | `edgeist_sensor_streams_tests` | where the samples of the sensor application come from (`boards/common/app/sensor_streams.hpp`): the datagram a board sends for every sample, byte by byte and back, and what is refused; the queue between such a source and the clock of the board that processes its samples (order, a late and a lost datagram, a source that was reset, a source whose clock runs 5 % ahead or behind, a source that is silent); the build settings that name channels and sources |
 | `edgeist_legacy_parity_models`, `edgeist_legacy_parity` | comparison with version 2.0.0, section 4 |
 | `edgeist_stm32h5_flash_layout_tests`, `edgeist_stm32f7_`, `edgeist_stm32f2_`, `edgeist_mcxn_`, `edgeist_bl616_flash_layout_tests` | sector arithmetic of the flash drivers of the STM32H5, STM32F7, STM32F2, MCX N94x and BL616: which sectors a region covers, what a region must look like to hold the two slots |
@@ -170,7 +171,7 @@ where it is missing; the workflow runs them after building it):
 | Suite | Covers |
 | --- | --- |
 | `boards/common/tools/control_dashboard/tests` | the control dashboard: its memory checks against known cases, its store and API, its runs up to the host programs, the time model ([its README](../boards/common/tools/control_dashboard/README.md)) |
-| `boards/common/tools/demo_dashboard/tests` | the demo dashboard: the sensor catalogue against the board sources, the profile format and its files, models defined for every kind and read by the runtime, every check of a profile and the settings of every build, the command port of the boards, the weights collected from several nodes and the steps of a teaching session against stand-in boards on the loopback interface, the server through its HTTP API ([its README](../boards/common/tools/demo_dashboard/README.md)) |
+| `boards/common/tools/demo_dashboard/tests` | the demo dashboard: the sensor catalogue against the board sources, the profile format and its files, models defined layer by layer (what every layer gives, what does not fit, a model of every offered layer type read by the runtime, the short forms), every check of a profile and the settings of every build, a deploy that takes the profile the page shows and needs its boards connected, the result lines and the rows of a display, the command port of the boards, the weights collected from several nodes and the steps of a teaching session against stand-in boards on the loopback interface, the server through its HTTP API ([its README](../boards/common/tools/demo_dashboard/README.md)) |
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s boards/common/tools/demo_dashboard/tests

@@ -8,6 +8,67 @@ versioned separately.
 
 ## Unreleased
 
+### The displays show the recognised class only; the demo dashboard gets a layer editor (2026-11-25)
+
+- **Changed behaviour: a board with a display shows the class a model recognises, and nothing
+  else.** Until now the MCBSTM32F200 and the Heltec WiFi Kit 8 logged every status line of the
+  network: addresses, the progress of tests, the steps of a session, and among them the class of
+  a sensor or camera application. Now:
+  - A board that runs a model sends the class of every stream as a **result**:
+    `edgeist_net_result(stream, label, per_cent)` (`boards/common/include/edgeist_net.h`), a UDP
+    broadcast to port 7010 with the line `class<TAB>stream<TAB>label<TAB>per cent`, when the class
+    changes and again every 2 s. The sensor application and the camera application send their
+    classes this way; the status line `Sensoren: Kippen 93 %` (and `Kamera: ...`) is gone.
+  - Every board keeps the newest result of up to four streams, told apart by sender and name
+    (`boards/common/firmware/edgeist_results.c`, `edgeist_results.h`), and hands its rows to the
+    new optional board function `board_display_rows()`: one stream gives two rows, the label and
+    `93 %`; several give a row each, `c6: Kippen 93 %`. A result not heard of for 10 s leaves the
+    table.
+  - The two display boards show these rows in large letters: three or two times the font on the
+    TFT of the MCBSTM32F200 (`display_rows()`), double size on the OLED of the Heltec
+    (`ssd1306_text_row2()` in the common SSD1306 driver). Status lines go to their console
+    (`board_status_line()`), the Heltec no longer shows its address.
+  - `-DEDGEIST_BOARD_DISPLAY=status` builds either board with the log of status lines it had,
+    and without results.
+  - On the PC: `boards/common/tools/net_status.py --result 93 Kippen` sends a result to try a
+    display; the three dashboards keep results apart from status lines and show what a display
+    shows.
+  - **Not seen on a display**: neither board was in the lab. Both variants of both boards build
+    without a warning (MCBSTM32F200: 130,056 of 131,072 bytes of RAM), the head's results were
+    read in the network (every 2.4 s from a cluster of two boards), a CodeCell C6 with the new
+    firmware printed a status line and kept a result out of its status lines, and the rows and
+    the double-size text are tested on the PC (`edgeist_display_results_tests`).
+- **Demo dashboard** (`boards/common/tools/demo_dashboard`):
+  - **Fixed: *Build only* and *Build and flash…* were greyed out** for every profile that was
+    not saved or had unsaved changes, with only a faint line saying why; that was the state of
+    the page after it loaded and after every change. A deploy now takes the profile as the page
+    shows it: the server saves it first (in its file, or under a name made from the profile's
+    name; `Profiles.keep()`), and the buttons are there whenever the checks have no error. What
+    still stops a deploy is said in a marked line under the buttons.
+  - **Only connected boards can be chosen** as sources, nodes and sinks: connected is in the
+    network or on a USB port of this PC. A board of an opened profile that is not connected is
+    marked, and *Build and flash…* names it and waits for it (*Build only* needs no board); the
+    server refuses such a flash too.
+  - **The layer editor**: a model is defined as a list of layers, each with its type and its
+    settings (`Linear`, six activations, `Conv2d`, `AdaptiveAvgPool2d`, `Flatten`, `Dropout`,
+    `GRU`, `LSTM`, `Softmax`); layers are added, moved, changed and taken out, the server says
+    after every change what each layer gives and names a layer that does not fit
+    (`POST /api/models/preview`), and *Edit its layers…* opens the layers of the profile's model.
+    A definition is `{"kind": "layers", "layers": [...], "seed": 1}`; the four short forms of the
+    first version give the same files as their layers. `MaxPool2d` is not offered: the model
+    format stores one kernel size for it, so it cannot pool over time alone (found by a test).
+  - The page shows what a display of the network shows, beside the status lines; the tests no
+    longer send their status lines into the network of the PC.
+- **A short guide in German** through one whole run on the page, with pictures:
+  `doc/de/edgeist_demo_dashboard_kurzanleitung.pdf`.
+- **Tests**: 103 per host preset (92 without training): new `edgeist_display_results_tests`. The
+  dashboard's suite has 75 tests (layers, preview, a deploy from the page, connected boards,
+  display rows).
+- **Run on the boards**: a profile put together on the page (CodeCell C6 without its VCNL4040 as
+  source, a model from the layer editor, NUCLEO-F767ZI and NUCLEO-H563ZI as nodes, no display)
+  was built, flashed (45 to 62 s for the three boards), taught in guided sessions and saved, its
+  weights collected; three times, two of them through clicks on the page.
+
 ### Demo dashboard; the sensor application over several boards (2026-11-25)
 
 - **New: the demo dashboard** (`boards/common/tools/demo_dashboard`, port 8092), a third web page

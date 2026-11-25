@@ -151,7 +151,7 @@ the chip's own USB and read the firmware's own USB serial port ([`sipeed-m0s-doc
 | `firmware/sensors_none.c` | `edgeist_sensors.h` of a board without sensors |
 | `tools/esp_idf.sh`, `tools/esp_console.py` | `idf.py` for an ESP-IDF board (ESP-IDF set up, the board's project and build directory); its console over USB with reset and log |
 | `tools/esp8266_sdk.sh` | build, flash, size of an ESP8266 board: CMake and Ninja with the SDK, flashed with ESP-IDF's esptool |
-| `tools/net_discover.py`, `tools/net_echo.py`, `tools/net_status.py` | the boards on the network (announcements), their echo, status lines to their displays |
+| `tools/net_discover.py`, `tools/net_echo.py`, `tools/net_status.py` | the boards on the network (announcements), their echo, status lines into the network and a class for the displays |
 | `tools/net_addresses.py` | who answers on an address (the board, another device, nobody: ping and the kernel's ARP, no root rights), the fixed addresses of a lab file checked, free addresses found, the MAC address in the output of `esptool read-mac`; `cluster_test.py` and the showcase run it before they flash |
 | `tools/sensor_teach.py`, `tools/camera_stream.py`, `tools/camera_vlc.py` | commands to the sensor and camera applications; the camera's classified frames as PNG files or in a window (TCP 7013), or as a video for VLC with the predictions in the picture |
 | `tools/distribute_model.py` | one model over every node that is there now (this PC, the ESP boards on USB, the Raspberry Pi over SSH): plan, run on the PC, build and flash, train, compare with one process, default firmware back |
@@ -233,8 +233,8 @@ of its system. A board with a camera on Raspberry Pi OS takes `common/drivers/rp
 Another ESP8266 board: copy `heltec-wifi-kit-8/`; `network/network.c` implements
 `edgeist_netif_wlan.h` only. Mind the data RAM (its README): the arena, the stacks and a small
 default model (`MODEL`/`TRAINABLE` of `edgeist_espidf_firmware()`) decide how much is left for the
-packet buffers of TCP. A board with a status display defines `board_status_line()` and
-`board_status_address()`.
+packet buffers of TCP. A board with a display defines `board_display_rows()` (what it shows: the
+classes the models of the network recognise) and, for its console, `board_status_line()`.
 
 ## Network
 
@@ -272,13 +272,17 @@ and ESP8266 boards do it on their WLAN from a task of their own
   its messages, a slow client skipping and holding up nobody; the announcement then says
   `stream=<name>:<port>`. The camera application sends every classified frame
   (`boards/common/tools/camera_stream.py`, [`../examples/camera/README.md`](../examples/camera/README.md)).
-* **Test status:** every board listens on UDP port 7010 for lines of test status (UTF-8, at
-  most 120 bytes) and hands them to `board_status_line()`; the MCBSTM32F200 and the Heltec WiFi
-  Kit 8 show them on their displays, the ESP32 boards print them on their console, the other
-  boards ignore them. `edgeist_net_status(text)` sends such a line from the firmware (local hook
-  and broadcast), `boards/common/tools/net_status.py "text"` from the PC
-  (`boards/mcbstm32f200/README.md`, "Status display"). A board with a display also gets its
-  address (`board_status_address()`), for a header line.
+* **Status lines and results:** every board listens on UDP port 7010. A *status line* (UTF-8, at
+  most 120 bytes) says what a test or an application is doing: it goes to `board_status_line()`,
+  which prints it on the console of the ESP32 boards and of the boards with a display; the other
+  boards ignore it. `edgeist_net_status(text)` sends one from the firmware (local hook and
+  broadcast), `boards/common/tools/net_status.py "text"` from the PC, and the dashboards list
+  them. A *result* is the class a model recognised (`edgeist_net_result(stream, label, per_cent)`,
+  the line `class<TAB>stream<TAB>label<TAB>per cent`): the MCBSTM32F200 and the Heltec WiFi Kit 8
+  show the newest result of every stream on their displays, in large letters, and **nothing
+  else** (`boards/common/include/edgeist_results.h`, `boards/mcbstm32f200/README.md`, "Display").
+  A display board built with `-DEDGEIST_BOARD_DISPLAY=status` shows a log of the status lines
+  instead, as both did until 2026-11-25.
 
 ```bash
 python3 boards/common/tools/net_discover.py           # table of the boards on the network
@@ -405,7 +409,7 @@ and the ESP32-POE-ISO bridge on the lab switch; the WLAN boards in the bridge's 
 | check that nobody else answers on the cluster's fixed addresses | `python3 boards/common/tools/net_addresses.py check --lab examples/train_compare/lab_5boards.json` (free ones: `net_addresses.py free 10.42.1`) |
 | watch the lab in the browser: nodes (Ethernet, WLAN, USB), the model, who infers and who retrains, the training | `python3 boards/common/tools/edgeist_dashboard.py`, then `http://127.0.0.1:8090` |
 | put a demonstration together (which boards read sensors, which run the model, which show the result), flash it and teach it from the browser | `python3 boards/common/tools/demo_dashboard/demo_dashboard.py`, then `http://127.0.0.1:8092` ([README](common/tools/demo_dashboard/README.md)) |
-| show a line on the displays | `python3 boards/common/tools/net_status.py "text"` |
+| send a status line into the network (the dashboards list it), or a class to try a display | `python3 boards/common/tools/net_status.py "text"`, `python3 boards/common/tools/net_status.py --result 93 Kippen` |
 | train on the PC, split the network, retrain only the head on a board | [`examples/showcase`](../examples/showcase/README.md) |
 | one model over all boards and the PC, compared bit for bit with one process | `python3 boards/common/tools/distribute_model.py` (PC, ESP boards, Pi) |
 | a model of `examples/train_compare` distributed over the boards and compared with the PC | `python3 examples/train_compare/cluster_test.py --lab examples/train_compare/lab_5boards.json --skip mcb` |

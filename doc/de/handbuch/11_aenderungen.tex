@@ -673,6 +673,13 @@ zuvor), ebenso am 22.11.2026 der Heltec WiFi Kit~8 (ESP8266, Dienst-Task höchst
         sondern läuft mit den Gewichten der Firmware und lehnt \code{save} ab. Mit
         \code{EDGEIST_BOARD_PEERS} baut die Anwendung jetzt einen Clusterknoten (vorher brach
         der Build ab). lwIP hat sieben statt fünf UDP-Kontrollblöcke.
+  \item \textbf{Displays} (seit dem 25.11.2026, Abschnitt~\ref{sec:displays-klasse}): MCBSTM32F200
+        und Heltec WiFi Kit~8 zeigen nur noch die Klasse, die ein Modell im Netz erkennt, keine
+        Statuszeilen und keine Adresse; ein Board muss dafür einmal neu geflasht werden.
+        \code{-DEDGEIST_BOARD_DISPLAY=status} baut das frühere Protokoll. Die Sensor- und die
+        Kameraanwendung senden ihre Klasse als Ergebnis (\code{class<TAB>...}) statt als
+        Statuszeile \enquote{Sensoren: \ldots} bzw. \enquote{Kamera: \ldots}: Wer diese
+        Statuszeilen mitliest, liest jetzt die Ergebniszeilen.
 \end{itemize}
 
 \section{PSOC Edge E84 AI Kit und seine Sensoren (22.11.2026)}\label{sec:psoc-edge}
@@ -1004,4 +1011,71 @@ gebaut und geführt; was welches Board tut, stand in Build-Einstellungen.
         Bewegungen von Hand (MCBSTM32F200 und Heltec waren nicht im Netz). Andere Boards als
         Knoten oder Quelle sind von der Seite noch nicht geflasht worden. Die behaltenen
         Fenster gehören nicht zum Checkpoint.
+\end{description}
+
+\section{Displays zeigen nur die erkannte Klasse; Layer-Editor im Demo-Dashboard (25.11.2026)}\label{sec:displays-klasse}
+
+\subsection*{Vorher}
+
+Die beiden Boards mit Display, MCBSTM32F200 und Heltec WiFi Kit~8, führten ein Protokoll aller
+Statuszeilen des Netzes: Adressen, den Fortschritt von Tests, die Schritte einer Sitzung, und
+dazwischen die erkannte Klasse einer Sensor- oder Kameraanwendung. Im Demo-Dashboard waren
+\emph{Build only} und \emph{Build and flash} gesperrt, solange das Profil nicht gespeichert war
+oder ungespeicherte Änderungen hatte (also nach dem Laden der Seite und nach jeder Änderung); den
+Grund nannte nur eine blasse Zeile. Zur Auswahl standen alle Boards der Labordatei, auch nicht
+angeschlossene. Ein Modell ließ sich als eine von vier Arten mit wenigen Zahlen festlegen.
+
+\subsection*{Nachher}
+
+\begin{description}
+  \item[Displays] Ein Display zeigt \textbf{nur die Klasse, die ein Modell im Netz erkennt}, mit
+        ihrer Wahrscheinlichkeit: bei einem Strom \enquote{Kippen} und \enquote{93\,\%} in großer
+        Schrift (MCB: dreifache Schrift, Heltec: doppelte), bei mehreren Strömen je eine Zeile
+        (\enquote{c6: Kippen 93\,\%}). Keine Statuszeilen, keine Adresse, keine Meldungen über
+        TCP oder UDP; diese gehen auf die Konsole des Boards und in die Dashboards.
+  \item[Wie die Klasse zum Display kommt] Ein Board, das ein Modell rechnet, sendet die Klasse
+        jedes Stroms als \emph{Ergebnis}: \code{edgeist_net_result(stream, label, per_cent)}, ein
+        UDP-Broadcast an Port~7010 mit der Zeile \code{class<TAB>stream<TAB>label<TAB>prozent},
+        bei jedem Wechsel der Klasse und alle zwei Sekunden. Jedes Board hält das neueste
+        Ergebnis von bis zu vier Strömen (unterschieden nach Absender und Name;
+        \pfad{boards/common/firmware/edgeist_results.c}) und gibt die Zeilen an die neue,
+        optionale Board-Funktion \code{board_display_rows()}. Ein Ergebnis, von dem zehn Sekunden
+        nichts kam, verschwindet: Ein Display zeigt keine Klasse weiter, die niemand mehr erkennt.
+  \item[Bauvariante] \code{-DEDGEIST_BOARD_DISPLAY=status} baut MCB oder Heltec mit dem früheren
+        Protokoll der Statuszeilen (und ohne Ergebnisse).
+  \item[Am PC] \code{net_status.py --result 93 Kippen} sendet ein Ergebnis, um ein Display
+        auszuprobieren. Die drei Dashboards trennen Ergebnisse von Statuszeilen und zeigen, was
+        ein Display zeigt.
+  \item[Demo-Dashboard: Deploy] Ein Deploy nimmt das Profil, wie es die Seite zeigt: Der Server
+        speichert es zuerst (in seine Datei, ein neues unter einem Namen aus dem Profilnamen).
+        Die Knöpfe sind da, sobald die Prüfung keinen Fehler hat; was sonst hindert, steht in
+        einer markierten Zeile darunter.
+  \item[Demo-Dashboard: nur verbundene Boards] Als Quelle, Knoten und Senke lassen sich nur
+        Boards wählen, die im Netz sind oder an USB dieses PCs hängen. Ein Board eines geöffneten
+        Profils, das nicht verbunden ist, ist markiert; \emph{Build and flash} nennt es und
+        wartet darauf, auch der Server lehnt einen solchen Flash ab.
+  \item[Demo-Dashboard: Layer-Editor] Ein Modell ist eine Liste von Schichten, jede mit Typ und
+        Einstellungen: \code{Linear}, sechs Aktivierungen, \code{Conv2d},
+        \code{AdaptiveAvgPool2d}, \code{Flatten}, \code{Dropout}, \code{GRU}, \code{LSTM},
+        \code{Softmax}. Schichten werden eingefügt, verschoben, geändert und entfernt; nach jeder
+        Änderung sagt der Server, was jede Schicht liefert, und nennt an ihrer Zeile eine, die
+        nicht passt. \emph{Edit its layers} öffnet die Schichten des Modells im Profil. Die vier
+        Kurzformen der ersten Fassung ergeben dieselben Dateien wie ihre Schichten.
+        \code{MaxPool2d} fehlt: Das Modellformat hat für eine Pooling-Schicht ein einziges
+        Kernelmaß, sie kann also nicht nur über die Zeit zusammenfassen (ein Test fand das).
+  \item[Kurzanleitung] \pfad{doc/de/edgeist_demo_dashboard_kurzanleitung.pdf}: ein Durchlauf auf
+        der Seite in neun Schritten, mit Bildern.
+  \item[Gemessen an den Boards] Ein auf der Seite zusammengestelltes Profil (CodeCell C6 ohne
+        VCNL4040 als Quelle, ein Modell aus dem Layer-Editor, NUCLEO-F767ZI und NUCLEO-H563ZI als
+        Knoten, kein Display): gebaut und geflasht in 45 bis 62~Sekunden, in geführten Sitzungen
+        angelernt und gespeichert, Gewichte eingesammelt; dreimal, davon zweimal mit Klicks auf der
+        Seite. Der Kopfknoten sendete sein Ergebnis alle 2,4~Sekunden; ein CodeCell C6 mit der
+        neuen Firmware druckte eine Statuszeile und hielt ein Ergebnis aus seinen Statuszeilen
+        heraus.
+  \item[Tests] \pfad{tests/test_display_results.cpp} (Ergebniszeile, Tabelle, Zeilen, doppelte
+        Schrift des OLED-Treibers); die Suite des Dashboards hat 75 Tests. Die Host-Suite hat
+        damit 103 Tests, 92 ohne Training.
+  \item[Offen] MCBSTM32F200 und Heltec waren nicht im Labor: Ihre Firmware baut in beiden
+        Varianten ohne Warnung (MCB: 130\,056 von 131\,072~Byte RAM), aber auf den Displays hat
+        die neue Anzeige noch niemand gesehen.
 \end{description}

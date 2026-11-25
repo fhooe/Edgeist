@@ -4,9 +4,9 @@ The smallest board of the lab and the first one without ESP-IDF: an ESP8266 with
 RAM, WLAN and a small OLED. Edgeist runs on it with the ESP8266 RTOS SDK, Espressif's SDK of the
 ESP8266 with the build system of ESP-IDF v4.0, and with the same application, network layer and
 cluster transport as the ESP32 boards ([`../esp32-thing-plus/README.md`](../esp32-thing-plus/README.md),
-[`../codecell-c6/README.md`](../codecell-c6/README.md)). Its display is a **status display** like the
-one of the Keil MCBSTM32F200 ([`../mcbstm32f200/README.md`](../mcbstm32f200/README.md)): the board's
-address and the status lines of the network.
+[`../codecell-c6/README.md`](../codecell-c6/README.md)). Its display shows, like the one of the Keil
+MCBSTM32F200 ([`../mcbstm32f200/README.md`](../mcbstm32f200/README.md)), **the class the models of the
+network recognise**, and nothing else.
 
 | | |
 | --- | --- |
@@ -16,7 +16,7 @@ address and the status lines of the network.
 | USB | micro-USB to a CP2104 USB-UART bridge (`10c4:ea60`, Linux driver `cp210x` in the kernel): console (115200 8N1) and flash download on `/dev/ttyUSB0`, with the usual auto-reset circuit (DTR, RTS to EN and GPIO 0) |
 | Display | 0.91" OLED, 128 x 32 pixels, SSD1306 at I2C address 0x3C on SDA GPIO 4 / SCL GPIO 5, reset GPIO 16 |
 | Buttons | PRG (GPIO 0, also the ROM loader at reset), RST |
-| LED | none for the firmware: the display shows the network state and errors |
+| LED | none for the firmware: the display shows an error of the application (`FEHLER`) |
 | Toolchain | ESP8266 RTOS SDK v3.4 with its `xtensa-lx106-elf-gcc` 8.4.0 (esp-2020r3) |
 
 ## Layout
@@ -27,7 +27,7 @@ As every `boards/<name>`, and as the ESP32 boards: hardware here, the rest share
 | --- | --- | --- |
 | `CMakeLists.txt` | the SDK project (two components, sdkconfig in the build directory) | no |
 | `sdkconfig.defaults`, `partitions.csv` | SDK settings (160 MHz, flash at 80 MHz, console at 115200, stacks, sockets, TCP buffers) and the flash layout with the `edgeist` checkpoint partition | no |
-| `board/` | component `board`: `board.c` (name, LEDs, status lines), `display.c` (the OLED as status display), `board_pins.h`; with `boards/common/drivers/esp8266_board` (clock, ID, storage partition) and `ssd1306` (the OLED) | no |
+| `board/` | component `board`: `board.c` (name, LEDs, what the display shows), `display.c` (the OLED), `board_pins.h`; with `boards/common/drivers/esp8266_board` (clock, ID, storage partition) and `ssd1306` (the OLED) | no |
 | `network/network.c` | `edgeist_netif_wlan.h`: the WLAN station | no |
 | `edgeist/board_platform.hpp` | `platform/esp8266` (cycle counter, checkpoint flash) | only the selection |
 | `main/CMakeLists.txt` | `edgeist_espidf_firmware()` of `boards/common/cmake/EdgeistEspIdf.cmake`, with the small default model of [`examples/mnist_tiny`](../../examples/mnist_tiny/README.md) | the shared firmware |
@@ -68,36 +68,50 @@ of `sdkconfig.defaults`, build with `fullclean build`. The console resets the ch
 bridge (EN low with GPIO 0 high); the ROM loader prints its own lines at 74880 baud first, which
 show as noise at 115200.
 
-## Status display
+## Display
 
-Like the display of the MCBSTM32F200, at the size of this OLED: 4 rows of 25 characters (the X11
-font misc-fixed 5x8 with the Latin-1 characters, so German umlauts show).
+Like the display of the MCBSTM32F200, at the size of this OLED: it shows **the class the models
+of the network recognise, and nothing else**.
 
 ```text
- ┌─────────────────────────┐
- │Edgeist   192.168.178.101│   header (inverse): the board's address, "ohne Netz" without one
- │Test 2/3: Umlaute        │   the newest status lines, the newest at the bottom;
- │Größe ÄÖÜ äöü ß µ        │   long lines wrap, continued two blanks in
- │Sensoren: Schütteln 97 % │
- └─────────────────────────┘
+ ┌─────────────────────────┐      ┌─────────────────────────┐      ┌─────────────────────────┐
+ │ K i p p e n             │      │c6: Kippen 93 %          │      │ E d g e i s t           │
+ │                         │      │psoc: Ruhe 99 %          │      │                         │
+ │ 9 3   %                 │      │                         │      │                         │
+ │                         │      │                         │      │                         │
+ └─────────────────────────┘      └─────────────────────────┘      └─────────────────────────┘
+  one stream: the class and        several streams: a row each,      nothing recognised: no
+  its probability, twice the       in the 5x8 font (4 rows of 25     model reports a class
+  size of the font (2 rows of      characters)
+  12 characters)
 ```
 
-* The lines are the status lines of the network: those the laptop sends
-  (`boards/common/tools/net_status.py "Test 3/6: ..."`), those of the other boards (the class
-  changes of a sensor application, which fit a row with a class name of up to nine characters:
-  the showcase [`examples/gestures`](../../examples/gestures/README.md); the progress of a
-  train_compare coordinator)
-  and this board's own (its address, `FEHLER: Anwendung gestoppt` when the application stops with
-  an error). They also go to the console as `Status: ...`.
-* The header shows the address of the primary interface: the network layer reports it through
-  `board_status_address()` of `edgeist_board.h`, an optional board function that every board
-  without a display ignores.
+* The rows are the newest result of every stream in the network: a board that runs a model
+  (the sensor application of [`examples/gestures`](../../examples/gestures/README.md), the camera
+  application) sends the class as a result when it changes and every two seconds
+  (`edgeist_net_result()`, a UDP broadcast to port 7010). The firmware keeps the newest of up to
+  four streams and passes their rows to `board_display_rows()` of `edgeist_board.h`
+  (`boards/common/firmware/edgeist_results.c`); a result not heard of for ten seconds leaves the
+  display. One or two rows of up to 12 characters are shown in double size, anything else in the
+  5x8 font (the X11 font misc-fixed 5x8 with the Latin-1 characters, so German umlauts show). A
+  class name of up to 12 characters keeps the letters large.
+* Status lines (the board's address, the progress of a test, what `net_status.py "text"` sends)
+  go to the console as `Status: ...`, not to the display. `FEHLER` / `gestoppt` is shown when the
+  application of this board stops with an error.
+* To try it without a model: `python3 boards/common/tools/net_status.py --result 93 --keep 20 Kippen`.
+* **The status display, as until 2026-11-25**: a build with `-DEDGEIST_BOARD_DISPLAY=status`
+  (`tools/sdk.sh -DEDGEIST_BOARD_DISPLAY=status build`) shows a header (inverse) with the board's
+  address (`board_status_address()`; "ohne Netz" without one) and below it the three newest status
+  lines of the network, long lines wrapped and continued two blanks in; no classes.
 * Hardware side: `board/display.c` on the common SSD1306 driver (`boards/common/drivers/ssd1306`:
-  controller, display memory, text rows; its font comes from `make_font5x8.py`). The I2C bus is the
-  SDK's, driven in software with the interrupts off: the driver sends a page in pieces of 32 bytes
-  so that the WLAN driver is not held off for long. A rotated panel: `OLED_ROTATE_180` in
-  `board/board_pins.h`. When nothing answers on GPIO 4/5, `display.c` tries GPIO 14/12 as well
-  (the console says which pair answered).
+  controller, display memory, text rows in the font's size and in double size; its font comes from
+  `make_font5x8.py`). The I2C bus is the SDK's, driven in software with the interrupts off: the
+  driver sends a page in pieces of 32 bytes so that the WLAN driver is not held off for long. A
+  rotated panel: `OLED_ROTATE_180` in `board/board_pins.h`. When nothing answers on GPIO 4/5,
+  `display.c` tries GPIO 14/12 as well (the console says which pair answered).
+* The class display was written on 2026-11-25 without the board in the lab: both variants build
+  without a warning, the rows and the double-size text are tested on the PC
+  (`tests/test_display_results.cpp`), how it looks on the OLED has not been seen.
 
 ## Memory: the data RAM decides
 
@@ -162,8 +176,9 @@ The default application therefore runs the small MNIST model of
   again on this board. The ESP8266 has one core: no helper.
 * **WLAN:** DHCP (192.168.178.101), address announcement (`net_discover.py`: link wlan, -33 to
   -50 dBm), ping, UDP echo 100 of 100 (21 to 67 ms per round trip), TCP echo of 256 KiB at 165 KiB/s.
-* **Status display:** status lines from the laptop (with umlauts) and from the CodeCell C6 (its class
-  changes) shown, the address in the header; read off the display.
+* **Status display** (the display as it was until 2026-11-25, now the build with
+  `-DEDGEIST_BOARD_DISPLAY=status`): status lines from the laptop (with umlauts) and from the
+  CodeCell C6 (its class changes) shown, the address in the header; read off the display.
 * **Cluster with the PC, Heltec as worker:** a 6-layer MLP of `examples/mnist_tiny/make_model.py
   --hidden 16`, nodes 0 and 2 on the PC, node 1 on the Heltec with layers [3, 5) over WLAN: 5 epochs
   in 0.5 to 0.7 s, checkpoint on all three nodes, and the coordinator's repetition in one process

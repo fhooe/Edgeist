@@ -48,7 +48,7 @@ consists of
   on ESP-IDF with WLAN, the SparkFun Thing Plus ESP32, the Wemos LOLIN32 and the D1 Mini ESP32
   (ESP32, Xtensa LX6, the kernels on both cores) and the Microbots CodeCell C6 (ESP32-C6, RISC-V without FPU, with motion and light sensors as a
   data source of the board's training), on the ESP8266 RTOS SDK the Heltec WiFi Kit 8 (ESP8266 with 80 KiB
-  of data RAM, its OLED as status display), with Bouffalo Lab's WLAN stack the Sipeed M0S Dock (BL616,
+  of data RAM, its OLED shows the class a model in the network recognises), with Bouffalo Lab's WLAN stack the Sipeed M0S Dock (BL616,
   a RISC-V core with FPU, flashed and read over the chip's own USB), and on Linux the Raspberry Pi Zero W (ARM1176, its
   camera as data source with torchvision's MobileNets) in `boards/`, with an
   abstract network layer under which Ethernet and WLAN nodes share one cluster, and example
@@ -165,7 +165,7 @@ boards/                      board firmware, separated from the Edgeist implemen
   codecell-c6/               Microbots CodeCell C6 (ESP32-C6, RISC-V): the same on one core without FPU, USB-Serial/JTAG
   wemos-lolin32/             Wemos LOLIN32 (ESP32 rev. v1.0, 4 MiB flash): as the Thing Plus, one LED, CP2104
   d1-mini-esp32/             D1 Mini ESP32 (ESP32 rev. v1.0, 4 MiB flash): as the LOLIN32, D1 Mini size
-  heltec-wifi-kit-8/         Heltec WiFi Kit 8 (ESP8266): ESP8266 RTOS SDK, 80 KiB of data RAM, OLED as status display
+  heltec-wifi-kit-8/         Heltec WiFi Kit 8 (ESP8266): ESP8266 RTOS SDK, 80 KiB of data RAM, OLED that shows the recognised class
   raspberry-pi-zero-w/       Raspberry Pi Zero W (Linux, ARM1176): a program of the system, cross-compiled; camera; tests on the board
   psoc-edge-e84-ai/          PSOC Edge E84 AI Kit (Cortex-M55): secure Cortex-M33 starter, FreeRTOS, WLAN (WHD), sensors, USB host, NNLite
   sipeed-m0s-dock/           Sipeed M0S Dock (Bouffalo BL616, RISC-V with FPU): FreeRTOS, Bouffalo's WLAN stack, flash and console over USB
@@ -356,7 +356,7 @@ part and what has not; [`doc/roadmap.md`](doc/roadmap.md) lists the open work.
 
 | Part | Verified by | Not verified |
 | --- | --- | --- |
-| Runtime: inference and training of all layer types in fp32, fp16 and int8, partitions, memory planner | host tests against the Python golden model, in five presets (debug, release, AddressSanitizer, UndefinedBehaviorSanitizer, without training): 102 tests, 91 without training; zero warnings (last run on 2026-11-25) | the test programs themselves on a microcontroller: there the runtime is exercised by the applications of the rows below (a board's C library no longer changes a result: the elementary functions are the runtime's own, `doc/testing.md`, section 7) |
+| Runtime: inference and training of all layer types in fp32, fp16 and int8, partitions, memory planner | host tests against the Python golden model, in five presets (debug, release, AddressSanitizer, UndefinedBehaviorSanitizer, without training): 103 tests, 92 without training; zero warnings (last run on 2026-11-25) | the test programs themselves on a microcontroller: there the runtime is exercised by the applications of the rows below (a board's C library no longer changes a result: the elementary functions are the runtime's own, `doc/testing.md`, section 7) |
 | Whole networks (MobileNetV1/V2-style in fp32 and int8, LSTM, GRU) | end-to-end tests: golden model, every valid partitioning, cluster, restart from a checkpoint | the reference models of real size (MobileNetV1 0.25 at 96 x 96, recurrent classifiers with 64 hidden units and 128 steps) are planned and initialised (`doc/memory_budget.md`), not run with trained weights or real data; the only real data in the tests is MNIST with a two-layer MLP |
 | Compatibility with 2.0.0 | layout-2 models against a recording of the runtime of `c31c625`: 658 results equal, 761 differ and are listed with their reason (`doc/testing.md`, section 4) | models other than those of the test |
 | Checkpoints | host tests on a simulated flash with a power loss at every byte; the sector arithmetic of the flash drivers with a layout of their own (`tests/test_*_flash_layout.cpp`); *boards*: A/B checkpoints across resets on every microcontroller board (the Raspberry Pi: across restarts of the program, in a file), and across resets during a commit where the table of `boards/README.md` says so (NUCLEO-F767ZI, NUCLEO-N657X0-Q, FRDM-MCXN947, MCBSTM32F200, PSOC Edge E84 AI Kit) | an ECC error of the checkpoint flash was never provoked, so the handling of one in the drivers ran only in the resets during a commit; a loss of power (not a reset) during a commit |

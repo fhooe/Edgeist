@@ -5,9 +5,9 @@ A web page on which a demonstration is put together, put on the boards and run:
 ```text
  data sources            processing nodes                    data sinks
  boards with sensors ──► one model, its layers divided  ──►  boards with a display,
- (their own samples,     among one or more boards; they      which show the status lines
- or raw values sent      infer, train and keep the weights   of the network; this page,
- to the head)                                                always
+ (their own samples,     among one or more boards; they      which show the class that
+ or raw values sent      infer, train and keep the weights   is recognised, and nothing
+ to the head)                                                else; this page, always
 ```
 
 Such a configuration is a **profile**. A profile names the boards with sensors and which of their
@@ -18,9 +18,12 @@ runs. It is saved, opened again, changed and saved under another name. The gestu
 three profiles: on one board, split over two, and rebuilt with two boards that only send raw
 values and three boards that compute.
 
-The boards do the computing. The PC builds and flashes, tells the head which class is being shown
-(a click on *Teach*), and reads what the boards answer; it computes nothing of the model, also not
-for the initial training.
+The boards do the computing: every inference, every training step and every checkpoint, for the
+initial training as for a later one. The PC builds and flashes, tells the head which class is
+being shown (a click on *Teach*), and reads what the boards answer. Of a model it only writes the
+files: for one that is defined on the page it draws random start weights, and no step of a
+training is computed on it. A short guide through one whole run, in German:
+[`doc/de/edgeist_demo_dashboard_kurzanleitung.pdf`](../../../../doc/de/edgeist_demo_dashboard_kurzanleitung.pdf).
 
 It stands beside the showcase dashboard (`../edgeist_dashboard.py`, port 8090, a running
 showcase) and the control dashboard ([`../control_dashboard`](../control_dashboard/README.md),
@@ -40,15 +43,16 @@ python3 boards/common/tools/demo_dashboard/demo_dashboard.py          # then ope
 | `--data` | `build/demo_dashboard` | folder of the saved profiles, the models and the builds |
 | `--lab` | `examples/train_compare/lab_mixed.json` | lab file with the boards (repeatable) |
 | `--host-build` | `build/host-release` | host build whose runtime library the planner is built against |
-| `--no-listen` | | do not listen for the announcements and status lines of the boards |
+| `--no-listen` | | do not listen for the announcements, the status lines and the results of the boards |
 
 It needs the host build of the repository (`cmake --preset host-release && cmake --build --preset
 host-release`), Python 3 with NumPy and a C++20 compiler, as the control dashboard does. The page
 has no external resources; the server is the standard library. In this repository
 `.claude/launch.json` has it as `edgeist-demo-dashboard`.
 
-Looking and checking touch no board: the dashboard listens for announcements (UDP 7007) and
-status lines (UDP 7010). *Build only* touches none either. *Build and flash* flashes after a
+Looking and checking touch no board: the dashboard listens for announcements (UDP 7007) and for
+status lines and results (UDP 7010; the results are what the displays show). *Build only* touches
+none either. *Build and flash* flashes after a
 confirmation; a session and *Collect from the nodes* talk to the command port of the boards
 (UDP 7012).
 
@@ -56,12 +60,15 @@ confirmation; a session and *Collect from the nodes* talk to the command port of
 
 * **Boards** (left): this PC (a sink, always) and the boards of the lab file: online (their
   announcement), on a USB port, or neither (folded into *Not available now*), each with its job
-  in the profile (*source*, *head*, *worker*, *sink*) and the sensors it has.
+  in the profile (*source*, *head*, *worker*, *sink*) and the sensors it has. A board is
+  **connected** when it is in the network or on a USB port of this PC: only connected boards are
+  offered as sources, nodes and sinks. A board of an opened profile that is not connected is
+  marked *not connected*; it stays in the profile until it is taken out.
 * **Profile**: name and notes. The *Profiles* menu: new, open (the shipped ones and the saved
   ones), save, save as, download as JSON, load from a JSON file, delete (moved to the trash
   folder). Ctrl+S saves. A shipped profile is a starting point: it is saved under `--data`, never
   written back.
-* **Data sources**: the boards with sensors, each with its sensors and their channels to tick
+* **Data sources**: the connected boards with sensors, each with its sensors and their channels to tick
   (the parts and channels come from `boards/<board>/board/sensors.c`, see `catalog.py`). A source
   that is node 0 is read by the head itself; every other source sends its raw values to the head
   and runs no model. With several sources: *fused* (their channels side by side are one window,
@@ -69,23 +76,30 @@ confirmation; a session and *Collect from the nodes* talk to the command port of
   sources then need the same number of channels).
 * **Model**: what the model gets of a window (*statistics*: mean and standard deviation of every
   channel; *samples*: every value in time order), the window and the rate, the names of the
-  classes, and the model: *Define a model…* (an MLP, a convolution over time, a GRU or an LSTM,
-  sized for the sources and the classes of the profile), a model of the store, one of the
-  repository, or its two files. The layers are drawn with the node that runs each.
-* **Processing nodes**: the boards that run the model, in node order, with the layers of each
+  classes, and the model: *Define a model…* opens the **layer editor** (below: the layers one by
+  one, each with its type and its settings), *Edit its layers…* opens it with the layers of the
+  model the profile has; or a model of the store, one of the repository, or its two files. The
+  layers are drawn with the node that runs each.
+* **Processing nodes**: the connected boards that run the model, in node order, with the layers of each
   (on the valid cuts of the model; *Divide evenly*), the RAM its part needs against what the board
   has, and whether the board can keep the trained weights. Below it the training: which layers
   are trained, optimizer, learning rate, micro batch, BPTT window, gradient clipping, rehearsal.
-* **Data sinks**: the boards with a display. Their default firmware shows the status lines of
-  the network, whatever sent them.
+* **Data sinks**: the connected boards with a display; this page is always one. A display shows
+  the class the head recognises (of every stream, with its probability) and nothing else: no
+  status lines, no addresses. A profile without a display board shows the result on the page only.
 * **Checks**: every error, warning and note as a sentence with its numbers, and for every board
   what is built for it (its job, its address, the settings of its firmware).
-* **Deploy**: *Build only*, *Build and flash…*, *Stop*; the state of every board and the log.
+* **Deploy**: *Build only*, *Build and flash…*, *Stop*; the state of every board and the log. A
+  deploy takes the profile as the page shows it: it is saved first, in its file, or under a name
+  made from the profile's name when it was never saved. The buttons are there whenever the checks
+  have no error; *Build and flash…* also needs every board that gets a firmware to be connected,
+  and says which one is not. *Stop* is for a deploy that is running.
 * **Training**: *Connect to the head*, then what every stream is recognised as (class,
   probability, the last windows), the sources and what arrived of them, a button per class to
   teach it and to check it, *Guided session* (every class taught, every class checked, saved),
-  *Save*, *Forget*, the results, the loss of the micro batches, the status lines of the network as
-  the displays show them, and what the other nodes and the sources say of themselves.
+  *Save*, *Forget*, the results, the loss of the micro batches, what a display of the network
+  shows at the moment, the status lines of the network (sources, cluster, the steps of a session;
+  the displays do not show them), and what the other nodes and the sources say of themselves.
 * **Weights**: *Collect from the nodes* reads the weights and biases from every node and keeps
   them as a model of the store; the table says what every block holds. Weights in the store can
   become the profile's model, or be flashed onto the nodes at once.
@@ -128,7 +142,7 @@ confirmation; a session and *Collect from the nodes* talk to the command port of
 | `nodes` | the boards that run the model, in node order (node 0 is the head), each with its layers `[first, last)` |
 | `training.mode` | `full` (every layer), `frozen_prefix` (from layer `frozen_prefix` on), `last_layer`, `inference` (the firmware is built without training) |
 | `training` | `optimizer` (`sgd`, `momentum`, `adam`), `learning_rate`, `batch` (windows per optimizer step), `bptt_window` (time steps the backward pass covers in LSTM and GRU layers), `clip_norm` (largest norm of a micro batch's gradient, 0: not limited), `rehearsal` (keep windows of every taught class and train them along) |
-| `sinks` | boards with a display |
+| `sinks` | boards with a display: they show the class the head recognises (an empty list: the page only) |
 | `session` | the times of a teaching session on the page |
 
 A board has one job. The head may read its own sensors (it is then a source too); a worker and a
@@ -153,7 +167,7 @@ Every board of a profile except a sink runs the sensor application (`EDGEIST_BOA
 | *head*: node 0 of several | takes the samples, builds the windows, runs its layers and leads the workers through every inference and every training step (`edgeist/distributed/node.hpp`) | its address of the lab file |
 | *worker*: another node | its layers, for the head; it trains and keeps their weights | its address of the lab file |
 | *source* | `EDGEIST_BOARD_SENSOR_ROLE=source`: reads its sensors and sends every sample to the head (UDP 7014); no model | DHCP |
-| *sink* | its default firmware, which shows the status lines (UDP 7010) on its display | DHCP |
+| *sink* | its default firmware, which shows on its display the class the head sends into the network (UDP 7010), and nothing else | DHCP |
 
 A changed profile reaches the boards by building and flashing, as in the control dashboard: job,
 partners, division and model are settings of a firmware build (*Checks* lists them for every
@@ -164,13 +178,15 @@ python3 boards/common/tools/demo_dashboard/deploy.py --profile examples/gestures
 python3 boards/common/tools/demo_dashboard/deploy.py --profile build/demo_dashboard/profiles/<file>.json
 ```
 
-1. **Profile and model.** The profile is checked as the page checks it; an error stops the run.
+1. **Profile and model.** From the page the profile is saved first: a run reads a file. The
+   profile is checked as the page checks it; an error stops the run.
    The memory of every node's layers is planned with `edgeist-plan-model`, and its arena is sized
    from that plan (plus 15 % and 2 KiB, as `cluster_test.py` sizes it).
 2. **Builds**, one directory per board and job (`<data>/builds/<board>-node`, `-source`,
    `-sink`), with the build and flash functions of `examples/train_compare/cluster_test.py`.
    A firmware that does not fit its board fails here. *Build only* ends here.
-3. **Boards.** Nobody else may answer on the addresses of the nodes (`net_addresses.py`); no
+3. **Boards.** Every board that gets a firmware must be connected to this PC (the page refuses
+   to start otherwise and names the board). Nobody else may answer on the addresses of the nodes (`net_addresses.py`); no
    other program may use the boards. The head is flashed first (a head of an earlier profile
    that still ran would take the new workers into its cluster), then the workers, then the
    sources. Then every board is asked with `info` until it runs its part of the profile (its
@@ -218,19 +234,67 @@ with the reason. What was learned is then kept by the **Weights** menu:
 
 Collecting works on every profile; where the nodes keep their weights it is a copy on the PC.
 
-## Defining a model
+## Defining a model: the layer editor
+
+A model is a list of layers, and every layer has its own settings. *Define a model…* starts with
+`Linear`, `ReLU`, `Linear`; *Edit its layers…* starts with the layers of the profile's model.
+
+```text
+ #  Layer    Settings                Gives   Parameters
+ 0  Linear   units 24                24      312        + ↑ ↓ ×
+ 1  Tanh     no settings             24      –          + ↑ ↓ ×
+ 2  Linear   units 3 = the classes   3       75         + ↑ ↓ ×
+ 3  Softmax  always the last layer   3       –
+ + Add a layer   Start from: MLP  Convolution  GRU  LSTM   seed of the weights 1
+ the model reads 12 values · 387 parameters, 1,548 bytes of weights     Create the model  Cancel
+```
+
+Every row has a list for the type of the layer, its settings, `+` (a new layer in front of it), `↑`
+and `↓` (its place) and `×` (take it out). After every change the server says what each layer
+gives and how many parameters it has (`POST /api/models/preview`), and names, at its row, a layer
+that does not fit what comes in. Two things the page keeps right itself: the last layer with
+units gives as many values as the profile has classes, and `Softmax` follows it. *Create the
+model* writes the model and puts it into the profile; its layers are divided evenly among the
+nodes again.
+
+| Layer | Settings | Reads | Gives |
+| --- | --- | --- | --- |
+| `Linear` | units | a vector | units values |
+| `ReLU`, `ReLU6`, `Sigmoid`, `Tanh`, `HardSigmoid`, `HardSwish` | none | anything | the same shape |
+| `Conv2d` | filters, kernel: samples, × channels (0: all that come in), stride | the window as an image: planes × samples × channels | filters planes; fewer samples; the channels the kernel leaves |
+| `AdaptiveAvgPool2d` | none | an image | the mean of every plane over time: planes × 1 × 1 |
+| `Flatten` | none | anything | one vector |
+| `Dropout` | rate | anything | the same shape (leaves values out in a training step) |
+| `GRU`, `LSTM` | units, *state after every sample* | a sequence: samples × values | its last state (units values), or the state after every sample for a recurrent layer behind it |
+| `Softmax` | none | a vector | the probabilities of the classes |
+
+The first layer decides how the model reads the window: a `Conv2d` as an image (1 × samples ×
+channels), a `GRU` or `LSTM` as a sequence (samples × channels), anything else as a vector (the
+statistics: 2 × channels values; the samples: samples × channels values). A convolution and a
+recurrent layer need the samples: with *statistics* as model input the page says so at the layer.
+A `Linear` layer behind a convolution needs a `Flatten` in front of it.
+
+Not offered, although the runtime has them: `MaxPool2d` (the model format stores one kernel size
+for a pooling layer, so it cannot pool over time alone; found by the test that writes a model of
+every offered type), `BatchNorm` (it needs the statistics of a training), `Add` and `Mul` (they
+join two branches; this is a chain).
 
 `models.py` writes the files with the exporter's graph builder (`nmcm_common`,
 [`doc/exporter.md`](../../../../doc/exporter.md)) and NumPy; PyTorch is not needed. The weights
-are random, drawn like PyTorch's defaults from a seed: the same definition gives the same files.
+are random, drawn like PyTorch's defaults (uniform in ±1/√fan-in; a recurrent layer in
+±1/√units) from the seed, layer by layer: the same layers and the same seed give the same files.
+Changing a layer is a new model with new start weights; what was trained belongs to the old one.
+A definition is kept with its model (`meta.json`), as `{"kind": "layers", "layers": [...],
+"seed": 1}`. The four short forms of the first version are still read and give the same files as
+their layers:
 
 | Kind | Layers | Input |
 | --- | --- | --- |
 | `mlp` | `Linear`, `ReLU`, …, `Linear`, `Softmax`; the widths of the hidden layers | statistics or samples |
-| `conv` | `Conv2d(1, filters, kernel × channels, stride)` over time across all channels, `ReLU`, the mean over time, `Linear`, `Softmax` | samples |
+| `conv` | `Conv2d(1, filters, kernel × channels, stride)` over time across all channels, `ReLU`, the mean over time, `Flatten`, `Linear`, `Softmax` | samples |
 | `gru`, `lstm` | one recurrent layer over the samples of the window, `Linear` on its last state, `Softmax` | samples; training needs a BPTT window |
 
-How fast each kind learns the three movements of the showcase, with the teaching of the firmware
+How fast each family learns the three movements of the showcase, with the teaching of the firmware
 and movements made by a program (`tests/test_sensor_teaching.cpp` describes them; 50 sessions
 each, 15 s per class unless said, share of the windows of each movement that got its class):
 
@@ -245,8 +309,12 @@ each, 15 s per class unless said, share of the windows of each movement that got
 
 The models that read the samples themselves learn lying still and tilting, and shaking in about
 half of the sessions; the statistics of a window say it at once. The page proposes the training
-settings of the table when a model of a kind is created. These are movements made by a program,
-and the search over settings was short: two optimizers and five learning rates per kind.
+settings of the table when a model of another family than the profile's is created (an MLP, a
+convolution, a GRU, an LSTM, by the layers it has); a change of layers within a family keeps the
+settings. These are movements made by a program, and the search over settings was short: two
+optimizers and five learning rates per kind. Other layers than those of the table (more of them,
+other activations, two convolutions) were not taught in sessions: the editor makes them, how
+well they learn is open.
 
 ## Where every number comes from
 
@@ -278,6 +346,23 @@ and nobody moved the sensor boards: what was run is what boards lying on the tab
 | the same, the H563 reset through its probe | | the head lost the session, had it back 3 s after the reset, every node on the weights of its firmware, and classified again |
 | a `conv` and a `gru` model of the form on the CodeCell C6 | | a window in 4.3 ms and in 27 to 31 ms (no FPU); a class taught for 10 s: loss 1.28 to 0.84 and 1.26 to 0.04; recognised in 5 of 5 windows; saved |
 
+**Later that day**, after the layer editor, the deploy from the page and the displays that show
+the class only: a new profile was put together on the page as a user would (a name; the CodeCell
+C6 as source without its VCNL4040, 6 channels; a model defined in the layer editor,
+`Linear(12, 24), Tanh, Linear(24, 3), Softmax`; NUCLEO-F767ZI [0, 2) and NUCLEO-H563ZI [2, 4) as
+nodes; no display).
+
+| What | Result |
+| --- | --- |
+| *Build only* with the profile never saved | saved as `Test_C6_ohne_VCNL4040.json`, three firmwares built, no board touched |
+| *Build and flash…* after the class names were changed | the changes saved, built, the three boards flashed and running their parts 62 s after the click; the head on the factory weights, saved as generation 1 |
+| *Connect to the head* | head NUCLEO-F767ZI with layers [0, 2) of 2 nodes, the C6 alive as source (2,238 samples received, 23 lost), a window through both nodes in 0.26 ms |
+| *Guided session* (6 s teaching, 4 s checking per class) | three classes taught on the nodes (12 to 13 windows each, 17 optimizer steps on the head; loss 1.19 to 0.83, 1.20 to 0.91, 1.37 to 1.15), checked, saved as generation 2 on both nodes; the boards lay still, so only *Ruhe* was recognised (5 of 5 windows) |
+| *Collect from the nodes* | 1,248 bytes from the F767 (683 of the 1,152 bytes of its weights changed since the flash) and 300 from the H563 (227 of 288), each with the CRC its node reports |
+| What the head sends for the displays | read on UDP 7010: `class<TAB><TAB>Kippen<TAB>36` every 2.4 s (63 of them in the run), and besides them only status lines (`Quelle c6: sendet`, the steps of the session); the page showed `Kippen` and `36 %` as a display would |
+| A status line and a result sent from the PC to the CodeCell C6 (its console prints status lines) | `Status: Testzeile vom PC` printed, the result not: it went to the table of results |
+| The shipped `s1_c6.json`, opened and flashed without saving it first | saved under its name, the C6 running the showcase again 80 s later |
+
 Found on the way: the PSOC kit as a source sent nothing, because lwIP had no UDP control block
 left for the datagrams while DHCP held one (`MEMP_NUM_UDP_PCB` was 5, now 7); a cluster with a
 node that keeps no checkpoints could not recover after a reset of that node, because going back
@@ -288,7 +373,9 @@ restarted without a word on its streams. The head is flashed first now, it sends
 frame at least once a second, and a worker that hears nothing from its head for 8 s brings its
 streams up again.
 
-**Not checked**: the look of the displays (MCBSTM32F200, Heltec WiFi Kit 8) with these profiles;
+**Not checked**: the displays themselves (MCBSTM32F200, Heltec WiFi Kit 8 were not in the lab):
+their firmware builds, what a board sends for them was read in the network, and the rows and the
+large letters are tested on the PC (`tests/test_display_results.cpp`), but nobody has seen them;
 a session with movements done by a hand; other boards as nodes or sources (the Raspberry Pi, the
 NUCLEO-N657X0-Q from RAM, the ESP32 boards, the Sipeed M0S Dock build, are not flashed from this
 page yet); the head reading its own sensors and taking a source besides (`local,psoc:6`: built
@@ -300,26 +387,35 @@ and checked by the tests, not run).
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s boards/common/tools/demo_dashboard/tests -v
 ```
 
-59 tests, none of which touches a board or builds a firmware:
+75 tests, none of which touches a board, builds a firmware or sends into the network:
 
 * `test_profiles.py`: the sensor catalogue against the board sources; the profile format (the
   shipped profiles, the normal form, what is refused), what a profile means, the files.
-* `test_models.py`: the definitions; every kind becomes a model the runtime reads; the store.
+* `test_models.py`: the definitions; a list of layers in its normal form, what every layer gives,
+  what does not fit said at its layer; a model of every type the editor offers is one the runtime
+  reads; a short form and its layers are the same model; the layers of a loaded model; the store.
 * `test_checks.py`: where a board keeps its checkpoints; the shipped profiles fit their boards;
-  what is built for each board; every finding; a node that cannot keep the weights.
+  what is built for each board; every finding; a node that cannot keep the weights; what the
+  displays get of a profile (class names, the firmware of a sink).
+* `test_displays.py`: the line of a result and the rows a display makes of results, as the tools
+  on the PC read and write them (the same cases as the firmware's test).
 * `test_link.py`: the answers of the boards; commands among the lines of a stream; weights
   collected from three nodes, with a node of another profile, a node that is taught meanwhile
   and a node that is gone; the steps of a session against a stand-in board
   (`tests/helpers.py`, `FakeNode`: a UDP port of the loopback interface that answers as the
   sensor application does).
 * `test_api.py`: the server through its HTTP API: a shipped profile opened, rebuilt and saved
-  under a new name; models defined, loaded and downloaded; a session and the collecting of the
+  under a new name; models defined, loaded and downloaded; a model layer by layer (preview,
+  what is refused, its layers back for a change); a deploy that takes the profile the page shows
+  (saved first, the same profile found again, nothing saved when it has errors, flashing refused
+  while a board is not connected); what the displays show; a session and the collecting of the
   weights against the stand-in board; what is refused; the parts of `deploy.py` that touch no
   board.
 
 The tests need the host build and NumPy and are skipped where one is missing. The firmware side
 is tested with the runtime on the PC (`tests/test_sensor_streams.cpp`,
-`tests/test_sensor_teaching.cpp`, `tests/test_distributed.cpp`) and on the boards (above).
+`tests/test_sensor_teaching.cpp`, `tests/test_distributed.cpp`, `tests/test_display_results.cpp`)
+and on the boards (above).
 
 ## Files of the dashboard
 
@@ -348,14 +444,15 @@ build/demo_dashboard/               (--data)
 
 | Request | |
 | --- | --- |
-| `GET /api/state` | the boards (availability, sensors, checkpoint slot), this PC, the status lines, a running deploy |
-| `POST /api/check` | `{"profile"}`: findings, the numbers of the nodes, `persistent`, the builds |
+| `GET /api/state` | the boards (connected or not, sensors, checkpoint slot), this PC, the status lines, what the displays show (`display`), the layer types of the editor with their defaults, a running deploy |
+| `POST /api/check` | `{"profile"}`: findings, the numbers of the nodes, `persistent`, the builds, `connected` (the boards of the profile that are missing or cannot be flashed from here) |
 | `POST /api/divide` | `{"profile"}`: its layers divided evenly over its nodes |
 | `GET /api/profiles`, `GET`/`DELETE /api/profiles/<file>`, `POST /api/profiles` | shipped (`?example=1`) and saved profiles (`POST`: `{"profile", "file", "overwrite"}`) |
 | `GET /api/models`, `GET /api/models/<id>`, `GET /api/models/<id>/model.hex` | the store; one model with its description and the weights that belong to it; its files |
-| `POST /api/models/define` | `{"definition", "profile"}`: a model for the sources, the input and the classes of the profile, with proposed training settings |
+| `POST /api/models/define` | `{"definition", "profile"}`: a model for the sources, the input and the classes of the profile, with proposed training settings and its family (`mlp/statistics`, ...) |
+| `POST /api/models/preview` | `{"definition", "profile"}`: what the definition would give, layer by layer (`output`, `parameters`), and what does not fit (`errors`, each with its layer); nothing is stored |
 | `POST /api/models`, `POST /api/models/import`, `GET /api/repo-models` | a model by its two files (base64), or by a path of the repository |
-| `POST /api/deploys` | `{"file", "build_only", "sinks", "keep_weights", "only", "model"}`; flashing also needs `"confirm": true` |
+| `POST /api/deploys` | `{"profile", "file", "build_only", "sinks", "keep_weights", "only", "model"}`: the profile is saved first (in `file`, or under a name made from its own) and the answer names the file; without `profile` the saved `file` is taken. Flashing also needs `"confirm": true` and every board connected |
 | `GET /api/deploys`, `GET /api/deploys/<id>`, `POST /api/deploys/<id>/stop` | the runs; one with its state and the end of its log |
 | `POST /api/live/open`, `GET /api/live`, `POST /api/live/close` | a session with the head of a profile; what it recognises, its steps, the other nodes |
 | `POST /api/live/steps` | `{"steps": [{"kind": "teach"\|"check"\|"save"\|"forget", "class", "seconds", "stream"}]}`, `{"guided": true}` or `{"stop": true}` |
@@ -377,8 +474,11 @@ build/demo_dashboard/               (--data)
   repeats. Sources and head each run on their own clock; the head takes one sample of each
   source per tick, repeats the newest when none waits and leaves one out when more than three
   wait.
-* Sinks are not addressed: every display shows every status line of its network. Two
-  demonstrations in one network share the displays.
+* Sinks are not addressed: every display shows the class of every stream that is sent in its
+  network, up to four rows. Two demonstrations in one network share the displays (their streams
+  are told apart by sender and name, so each has its row).
+* The displays show the class and its probability, nothing else: not what is being taught, not
+  the state of the cluster. That is on this page.
 * The kept windows are not part of a checkpoint.
 * The sensor application trains with the cross entropy of probabilities: a model must end in
   `Softmax`.

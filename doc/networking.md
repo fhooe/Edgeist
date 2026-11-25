@@ -118,11 +118,29 @@ it. Further interfaces ask DHCP.
 The services are the same everywhere: the address is printed and announced to the laptop
 (`edgeist board=... ip=... mac=... via=dhcp link=wlan rssi=-52 echo=7 uptime=42`, UDP broadcast
 to port 7007 into the subnet of every ready interface, `boards/common/tools/net_discover.py`),
-UDP and TCP echo on port 7, test status lines on UDP port 7010. A WLAN station whose association
+UDP and TCP echo on port 7, status lines and results on UDP port 7010. A WLAN station whose association
 is lost is brought back by the layer (a new association every 2 s for as long as it takes); the
 address is kept over a short loss on every stack, so TCP streams survive it. Every new address of
 the primary interface also goes to `board_status_address()`, an optional function of
-`edgeist_board.h` for a display (the Heltec WiFi Kit 8 shows it in the header of its OLED).
+`edgeist_board.h` (the Heltec WiFi Kit 8 shows it in the header of its OLED when it is built as a
+status display, `-DEDGEIST_BOARD_DISPLAY=status`).
+
+**Status lines and results.** Port 7010 carries two kinds of lines of UTF-8 text, both as
+broadcasts. A *status line* says what a test or an application is doing
+(`edgeist_net_status(text)`, at most 120 bytes; `boards/common/tools/net_status.py "text"` from
+the PC): every board passes it to `board_status_line()`, which prints it on the console of the
+boards that have a use for it, and the dashboards list it. A *result* is the class a model
+recognised (`edgeist_net_result(stream, label, per_cent)`): the line
+`class<TAB>stream<TAB>label<TAB>per cent`, with a stream name of up to 11 bytes ("" for the only
+stream of a board), a label of up to 27 bytes (cut between two characters of UTF-8) and 0 to 100.
+A board sends it when the class of a stream changes and again every 2 s. Every board keeps the
+newest result of up to four streams, told apart by sender and stream name
+(`boards/common/firmware/edgeist_results.c`), and passes their rows to `board_display_rows()`: one
+result of a stream without a name is two rows, the label and `93 %`; otherwise a row per result,
+`c6: Kippen 93 %`. A result not heard of for 10 s leaves the table. The boards with a display
+(MCBSTM32F200, Heltec WiFi Kit 8) show these rows, in large letters, and nothing else: status
+lines do not reach a display unless the board is built with `-DEDGEIST_BOARD_DISPLAY=status`,
+which shows the log of status lines the displays had until 2026-11-25, and no results.
 
 **Commands to the application.** `edgeist_net_command()` hands the application the command lines
 that arrive as UDP datagrams on `EDGEIST_BOARD_COMMAND_PORT` (7012; up to 4 wait), and

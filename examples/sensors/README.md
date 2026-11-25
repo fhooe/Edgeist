@@ -82,10 +82,18 @@ such a configuration together on a web page, builds and flashes it and leads thr
 | `forget` | the factory weights again, in a cluster on every node (the checkpoints stay until the next `save`); the kept windows go as well |
 | `record on` / `record off` | every sample: `s <ms> <value> <value> ...` (`sensor_teach.py record` writes a CSV) |
 
-A change of the predicted class goes to the console and, as a status line, into the network:
-`Sensoren: Klasse 1 46 %`, or with [names](#names-of-the-classes) `Sensoren: Kippen 93 %`. The
-MCBSTM32F200 and the Heltec WiFi Kit 8 show it on their displays; with a name of up to nine
-characters the line fits a row of the smaller one (25 characters).
+The predicted class of every stream goes into the network as a **result**
+(`edgeist_net_result()`: a UDP broadcast to port 7010 with the line
+`class<TAB>stream<TAB>label<TAB>per cent`), when it changes and again every two seconds; a change
+also goes to the console. The MCBSTM32F200 and the Heltec WiFi Kit 8 show the newest result on
+their displays, and nothing else: `Klasse 1` and `46 %`, with [names](#names-of-the-classes)
+`Kippen` and `93 %`, in large letters (a name of up to 12 characters keeps them large on the
+smaller display); with several streams a row each, `c6: Kippen 93 %`. A display forgets a class it
+did not hear of for ten seconds. What happens to the sources and to the cluster (`Quelle c6:
+keine Daten`, `Verbund: bereit`) are status lines: the dashboards list them, the displays do not
+show them. Until 2026-11-25 the class was a status line itself (`Sensoren: Kippen 93 %`) and the
+displays showed every status line; a display board built with `-DEDGEIST_BOARD_DISPLAY=status`
+still does.
 
 ### What `info` says
 

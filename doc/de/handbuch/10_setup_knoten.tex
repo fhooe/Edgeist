@@ -767,8 +767,11 @@ $T record --time 30 --out daten.csv
         (\code{EDGEIST_BOARD_SENSOR_RATE_HZ}), bildet aus den letzten \emph{Schritten} ein Fenster
         (Eingänge des Modells = Schritte $\times$ Kanäle, jeder Wert durch die typische Größe seines
         Kanals geteilt) und schickt es alle halbe Fensterlänge durch das Modell. Mit \code{label}
-        trainiert jedes Fenster das Modell (Micro-Batches zu 5 Fenstern, SGD); ein Klassenwechsel
-        geht als Statuszeile ins Netz (\enquote{Sensoren: Klasse 1 46\,\%}).
+        trainiert jedes Fenster das Modell (Micro-Batches zu 5 Fenstern, SGD); die erkannte Klasse
+        geht als \emph{Ergebnis} ins Netz, bei jedem Wechsel und alle zwei Sekunden
+        (\code{edgeist_net_result()}; bis zum 25.11.2026 als Statuszeile
+        \enquote{Sensoren: Klasse 1 46\,\%}). Die Displays zeigen sie, und nur sie
+        (Abschnitt~\ref{sec:displays-klasse}).
   \item[Seit dem 24.11.2026] drei Ergänzungen (\pfad{sensor_window.hpp},
         Abschnitt~\ref{sec:gesten}). \emph{Eingang:} Mit
         \code{EDGEIST_BOARD_SENSOR_INPUT=statistics} bekommt das Modell statt der Abtastwerte den
@@ -779,7 +782,7 @@ $T record --time 30 --out daten.csv
         trainiert mit jedem neuen Fenster eines von jeder anderen Klasse mit; so lassen sich die
         Klassen nacheinander anlernen, ohne dass die letzte die früheren überschreibt.
         \emph{Namen:} \code{EDGEIST_BOARD_LABELS} nennt eine Datei mit einem Klassennamen je
-        Zeile; die Statuszeile lautet dann \enquote{Sensoren: Kippen 93\,\%}.
+        Zeile; die Displays zeigen dann \enquote{Kippen} und \enquote{93\,\%}.
   \item[Seit dem 25.11.2026] über mehrere Boards (\pfad{sensor_streams.hpp},
         Abschnitt~\ref{sec:demo-dashboard}). Ein Board ist \emph{Quelle}
         (\code{EDGEIST_BOARD_SENSOR_ROLE=source}: Es sendet jeden Abtastwert an das Board in
@@ -870,15 +873,19 @@ Stack of the application: 3080 of 6144 bytes used at most
 Network: address 192.168.178.101 on wlan0 (dhcp, wlan)
 \end{lstlisting}
 
-\textbf{Die Statusanzeige.} Vier Zeilen zu 25 Zeichen (X11-Schrift misc-fixed 5\,$\times$\,8 mit
-Latin-1, also mit Umlauten): oben invers \enquote{Edgeist} und die Adresse des Boards (ohne Netz
-\enquote{ohne Netz}), darunter die neuesten Statuszeilen des Netzes, lange Zeilen umbrochen und um
-zwei Leerzeichen eingerückt. Es sind dieselben Zeilen wie auf dem Display des MCB: vom Laptop
-(\code{net_status.py}), von anderen Boards (die Klassenwechsel der Sensor-Anwendung des CodeCell
-C6, der Fortschritt eines \code{train_compare}-Koordinators) und eigene (Adresse;
-\enquote{FEHLER: Anwendung gestoppt}). Die Adresse für die Kopfzeile meldet die Netzwerkschicht über
-\code{board_status_address()}, eine optionale Funktion in \pfad{edgeist_board.h}, die jedes Board
-ohne Display ignoriert. Die Hardware dahinter: \pfad{board/display.c} auf dem gemeinsamen Treiber
+\textbf{Das Display.} Seit dem 25.11.2026 zeigt das OLED \emph{nur die Klasse, die ein Modell im
+Netz erkennt}, wie das Display des MCB (Abschnitt~\ref{sec:displays-klasse}): bei einem Strom den
+Namen der Klasse und darunter ihre Wahrscheinlichkeit in doppelter Schriftgröße (zwei Zeilen zu 12
+Zeichen), bei mehreren Strömen je eine Zeile in der kleinen Schrift (\enquote{c6: Kippen 93\,\%};
+vier Zeilen zu 25 Zeichen, X11-Schrift misc-fixed 5\,$\times$\,8 mit Latin-1, also mit Umlauten),
+ohne Ergebnis \enquote{Edgeist}. Statuszeilen gehen auf die Konsole (\enquote{Status: \ldots}).
+\emph{Die frühere Statusanzeige} baut \code{tools/sdk.sh -DEDGEIST_BOARD_DISPLAY=status build}: oben
+invers \enquote{Edgeist} und die Adresse des Boards (ohne Netz \enquote{ohne Netz}), darunter die
+neuesten Statuszeilen des Netzes, lange Zeilen umbrochen und um zwei Leerzeichen eingerückt: vom
+Laptop (\code{net_status.py}), von anderen Boards (der Fortschritt eines
+\code{train_compare}-Koordinators) und eigene (Adresse; \enquote{FEHLER: Anwendung gestoppt}). Die
+Adresse für die Kopfzeile meldet die Netzwerkschicht über \code{board_status_address()}, eine
+optionale Funktion in \pfad{edgeist_board.h}. Die Hardware dahinter: \pfad{board/display.c} auf dem gemeinsamen Treiber
 \pfad{boards/common/drivers/ssd1306}; ein verkehrt herum eingebautes Panel dreht
 \code{OLED_ROTATE_180} in \pfad{board/board_pins.h}.
 
@@ -917,8 +924,10 @@ viel Heap frei ist und wie viel davon Datenspeicher.
         von 18\,432~Byte, Stack 3\,080 von 6\,144~Byte.
   \item \textbf{WLAN:} DHCP (192.168.178.101), Meldung (\code{link=wlan rssi=-33} bis \code{-50}),
         Ping, UDP-Echo 100 von 100 bei 21--67\,ms, TCP-Echo 256~KiB mit 165~KiB/s.
-  \item \textbf{Statusanzeige:} Zeilen vom Laptop (mit Umlauten) und vom CodeCell C6 (seine
-        Klassenwechsel) angezeigt, die Adresse in der Kopfzeile; am Display abgelesen.
+  \item \textbf{Statusanzeige} (das Display, wie es bis zum 25.11.2026 war; heute die Bauvariante
+        \code{-DEDGEIST_BOARD_DISPLAY=status}): Zeilen vom Laptop (mit Umlauten) und vom CodeCell
+        C6 (seine Klassenwechsel) angezeigt, die Adresse in der Kopfzeile; am Display abgelesen.
+        Die Anzeige der Klasse in großer Schrift ist am Board noch nicht angesehen.
   \item \textbf{Cluster mit dem PC, Heltec als Worker:} das sechsschichtige Modell von
         \code{examples/mnist_tiny/make_model.py --hidden 16}, Knoten~0 und~2 auf dem PC, Knoten~1 auf
         dem Heltec mit den Schichten [3,\,5) über WLAN: 5~Epochen in 0,5--0,7\,s, Checkpoint auf
@@ -1711,7 +1720,8 @@ TCP-Echo über WLAN (Handy-Hotspot) bis 219~KiB/s.
         Datenspeicher achten: Arena, Stacks und ein kleines Standardmodell (\code{MODEL},
         \code{TRAINABLE} von \code{edgeist_espidf_firmware()}) entscheiden, wie viel für die
         Paketpuffer von TCP bleibt; die Firmware nennt es beim Start. Ein Board mit Display definiert
-        \code{board_status_line()} und \code{board_status_address()}.
+        \code{board_display_rows()} (was es zeigt: die Klassen, die die Modelle des Netzes erkennen)
+        und für seine Konsole \code{board_status_line()}.
   \item \textbf{Ein Linux-Board} (ein anderer Raspberry Pi, ein anderer Einplatinenrechner):
         \pfad{boards/raspberry-pi-zero-w/} kopieren und \pfad{board/board.c} (Name, Pfad der LED),
         \pfad{network/network.c} (Namen der Schnittstellen) und für einen anderen Prozessor die

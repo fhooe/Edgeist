@@ -44,7 +44,8 @@ as well: Edgeist on the PC gets the accuracy of PyTorch (58.5 %,
 NUCLEO-H563ZI `relu1, conv2`, the NUCLEO-F767ZI `relu2, conv3`, the FRDM-MCXN947 `relu3,
 flatten` (all inference), the NUCLEO-N657X0-Q the head (retraining). The same accuracies as
 above, bit-identical to one process; 4,000 training samples in 58.4 s and 11,204 frames, since
-every sample now crosses four links. (The MCBSTM32F200 shows the status on its display.)
+every sample now crosses four links. (The MCBSTM32F200 showed the status on its display, as its
+firmware did until 2026-11-25.)
 
 Earlier attempts lost a frame between two boards (`inference failed: Timeout: a remote node
 reported an error`; the worker in front reported *1 requests refused*, the next board had
@@ -107,7 +108,7 @@ most RAM the head, the N657; `--head` picks another.
 
 | Step | What happens |
 | --- | --- |
-| nodes | this PC is node 0; the head board is the board of the lab file (default `examples/train_compare/lab_5boards.json`) on USB with the most RAM for a node, or `--head <name>`; boards with a display (MCB, Heltec) show the status instead; a board whose checkpoint slots cannot hold the head is left out |
+| nodes | this PC is node 0; the head board is the board of the lab file (default `examples/train_compare/lab_5boards.json`) on USB with the most RAM for a node, or `--head <name>`; boards with a display (MCB, Heltec: the two smallest) are left out (`--with-displays`: they compute too; since 2026-11-25 a display shows the class a model reports and no status lines; built with `-DEDGEIST_BOARD_DISPLAY=status` it logs them as before); a board whose checkpoint slots cannot hold the head is left out |
 | addresses | stops when another device answers on a board's fixed address (`boards/common/tools/net_addresses.py`: ping and the kernel's ARP, at most 15 s; it names addresses nobody answers on); `--no-address-check` skips it |
 | division | the backbone `[0, 7)` on this PC (and with `--all-boards` evenly on further boards), the head `[7, 11)` on the head board |
 | dry run | the whole cluster once on this PC, one process per node: the division works, and every node's RAM is measured: the runtime's planned peak and the node's frame buffers (`Node::arena_bytes`), plus 25 % and 4 KiB, is the arena of its board |
@@ -116,7 +117,7 @@ most RAM the head, the N657; `--head` picks another.
 | afterwards | every board gets its default firmware back (`--keep`: not); the N657's node is stopped (it ran in RAM) |
 
 Every phase goes into `build/showcase/run/state.json` (the dashboard reads it) and as a status
-line into the network (UDP 7010). Options: `--epochs`, `--learning-rate` (SGD on the mean gradient
+line into the network (UDP 7010; the dashboards list it). Options: `--epochs`, `--learning-rate` (SGD on the mean gradient
 of every micro-batch of 5, as PyTorch's `SGD` with the default `mean` reduction of its loss),
 `--batch-size`, `--no-verify`, `--dry-run`, `--build-only`, `--lab`, `--boards`, `--skip`,
 `--all-boards`, `--head`, `--no-address-check`, `--trace-transport` (the boards print on their
@@ -141,4 +142,4 @@ takes the address on the way to the boards.
 | Log | the status lines in the network, or the coordinator's output | UDP 7010, the run state |
 
 It updates every second and runs next to everything else: UDP 7007 and 7010 are opened with
-`SO_REUSEPORT`, so `net_discover.py` and the boards' displays keep working.
+`SO_REUSEPORT`, so `net_discover.py` and the boards keep hearing them.
