@@ -21,6 +21,9 @@ python3 boards/common/tools/sensor_teach.py 192.168.178.96 label 1 --time 15    
 python3 boards/common/tools/sensor_teach.py 192.168.178.96 save                 # keep it across resets
 ```
 
+[`examples/gestures`](../gestures/README.md) is a showcase built on it: a board learns three
+movements one after the other, and the displays in the network show the class by its name.
+
 ## How it works
 
 ```text
@@ -29,13 +32,15 @@ python3 boards/common/tools/sensor_teach.py 192.168.178.96 save                 
     the board's drivers)      │ record on              ▼
                               ▼                window: steps x channels, each value divided
                      "s <ms> v0 v1 ..."        by the typical magnitude of its channel
-                     to the laptop                    │
+                     to the laptop                    │  model input: the samples, or the mean
+                                                      │  and the deviation of every channel
                                                       ▼
                                         model (inference) ──► class, probabilities
                                                       │          "pred ..." (watch on), a status
                                                       │          line when the class changes
                                     label <k> on ──►  ▼
-                                        train_sample(window, class k), SGD step per micro batch
+                                        train_sample(window, class k), and a kept window of
+                                        every class taught before; SGD step per micro batch
                                                       │
                                               save ──► checkpoint (A/B slots in flash)
 ```
@@ -49,24 +54,73 @@ python3 boards/common/tools/sensor_teach.py 192.168.178.96 save                 
   bus, the touch pad on its TSI); every other board has none
   (`boards/common/firmware/sensors_none.c`).
 * **Edgeist side** (`boards/common/app/app_sensors.cpp`): samples all channels at
-  `EDGEIST_BOARD_SENSOR_RATE_HZ` (25), keeps the last `steps` samples, builds the window (time order,
-  the channels of the oldest sample first, each value divided by its typical magnitude) and runs the
-  model every `steps / 2` samples. `steps` follows from the model: inputs / channels.
+  `EDGEIST_BOARD_SENSOR_RATE_HZ` (25), keeps the last `steps` samples, builds the model input from
+  this window and runs the model every `steps / 2` samples. What the model gets
+  (`EDGEIST_BOARD_SENSOR_INPUT`, [the model input](#the-model-input-samples-or-statistics) below):
+  with `samples`, the default, every value in time order (the channels of the oldest sample
+  first), and `steps` follows from the model: inputs / channels; with `statistics` the mean and the
+  standard deviation of every channel over the window, and `steps` is
+  `EDGEIST_BOARD_SENSOR_WINDOW` (25). Each value is divided by the typical magnitude of its channel.
 * **Commands** come as UDP lines on `EDGEIST_BOARD_COMMAND_PORT` (7012) through the network layer
   (`edgeist_net_command()`, `edgeist_net_reply()`; [`doc/networking.md`](../../doc/networking.md)),
   and are answered to the sender:
 
 | Command | Answer, effect |
 | --- | --- |
-| `info` | `info board=... channels=accel_x:m/s2,... rate=25 steps=25 hop=12 classes=3 generation=1 updates=0 training=1` |
-| `watch on` / `watch off` | every prediction: `pred class=2 p=0.403 scores=0.343,0.254,0.403 window=17 us=3519`; while teaching also `train class=1 loss=0.765 windows=5 updates=2` |
-| `label <k>` / `label off` | the following windows train the model with class k: micro batches of `EDGEIST_BOARD_BATCH_SIZE` (5) windows, SGD with `EDGEIST_BOARD_LEARNING_RATE` |
+| `info` | `info board=... channels=accel_x:m/s2,... rate=25 steps=25 hop=12 classes=3 generation=1 updates=0 training=1 input=samples rehearsal=13`, and `labels=Ruhe,Kippen,Schütteln` when the classes have names |
+| `watch on` / `watch off` | every prediction: `pred class=2 p=0.403 scores=0.343,0.254,0.403 window=17 us=3519`; while teaching also `train class=1 loss=0.765 windows=5 updates=2` (a micro batch: its mean loss and its samples, the kept windows of other classes included) |
+| `label <k>` / `label off` | the following windows train the model with class k, each together with one kept window of every class taught before ([teaching](#teaching-one-class-after-the-other-rehearsal) below): micro batches of `EDGEIST_BOARD_BATCH_SIZE` (5) samples, SGD with `EDGEIST_BOARD_LEARNING_RATE`. Answer: `ok label 1`, with the name when the class has one: `ok label 1 (Kippen)` |
 | `save` | the trained weights as a new checkpoint generation: `ok saved generation 1` |
-| `forget` | the factory weights again (the checkpoints stay until the next `save`) |
+| `forget` | the factory weights again (the checkpoints stay until the next `save`); the kept windows go as well |
 | `record on` / `record off` | every sample: `s <ms> <value> <value> ...` (`sensor_teach.py record` writes a CSV) |
 
-A change of the predicted class goes to the console and, as a status line (`Sensoren: Klasse 1
-(p 0.463)`), into the network: the MCBSTM32F200 shows it on its display.
+A change of the predicted class goes to the console and, as a status line, into the network:
+`Sensoren: Klasse 1 46 %`, or with [names](#names-of-the-classes) `Sensoren: Kippen 93 %`. The
+MCBSTM32F200 and the Heltec WiFi Kit 8 show it on their displays; with a name of up to nine
+characters the line fits a row of the smaller one (25 characters).
+
+## The model input: samples or statistics
+
+| `EDGEIST_BOARD_SENSOR_INPUT` | The model gets | Model inputs | A window is |
+| --- | --- | --- | --- |
+| `samples` (default) | every value of the window, in time order | steps x channels | inputs / channels samples |
+| `statistics` | of every channel its mean over the window, then of every channel its standard deviation | 2 x channels | `EDGEIST_BOARD_SENSOR_WINDOW` samples (25: one second) |
+
+With the samples themselves a small model learns in seconds what is in their mean: how the board
+lies, how bright it is. It does not learn a movement such as shaking, whose mean is that of lying
+still and whose phase differs from window to window. The standard deviation says how much a
+channel moves whatever the phase, so with `statistics` a model of a few hundred parameters tells
+lying still, tilting and shaking apart after 15 s of each. `tests/test_sensor_teaching.cpp` runs
+both on the PC, with the runtime and on samples it makes itself (numbers in
+[`examples/gestures/README.md`](../gestures/README.md)). The code is
+`boards/common/app/sensor_window.hpp`.
+
+## Teaching one class after the other: rehearsal
+
+You teach `label 0`, then `label 1`, then `label 2`. Stochastic gradient descent on windows of one
+class only moves the model towards that class for every input: without a counterweight the class
+taught last wins everywhere, and the first one is lost (in the test: lying still, taught first, is
+recognised in none of its windows afterwards). So the application keeps the newest windows of
+every class it was taught, and while a class is taught it trains, with every new window, one kept
+window of each other class as well. Every optimizer step then sees all classes, as a shuffled data
+set would give them.
+
+* `EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES` (32768) is the RAM for the kept windows, shared by the
+  classes: at most 32 windows per class, fewer when a window is large (with 200 inputs and 3
+  classes: 13). `0` turns rehearsal off; `info` says how many are kept (`rehearsal=13`).
+* The windows live in RAM. After a reset the classes are still known (the weights are in the
+  checkpoint), but teaching another class then needs the earlier ones taught again, a few seconds
+  each. `forget` empties them.
+* The learning rate: `EDGEIST_BOARD_LEARNING_RATE` is shared with the other applications (0.01).
+  With `statistics` the inputs are few and of the order of 1, and teaching in seconds needs about
+  0.2 (the test: 0.1 to 0.5 work).
+
+## Names of the classes
+
+`EDGEIST_BOARD_LABELS=<file>` names the classes, one per line (UTF-8), as in the camera
+application; without it, a `labels.txt` next to the model is taken, and without that the classes
+are numbers. The names are embedded in the firmware; they appear in the status line, in the answer
+to `label`, in `info`, and on the console at start (`Sensors: class 1 is "Kippen"`).
 
 ## The model
 

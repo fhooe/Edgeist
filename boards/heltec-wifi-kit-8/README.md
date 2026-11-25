@@ -78,13 +78,15 @@ font misc-fixed 5x8 with the Latin-1 characters, so German umlauts show).
  │Edgeist   192.168.178.101│   header (inverse): the board's address, "ohne Netz" without one
  │Test 2/3: Umlaute        │   the newest status lines, the newest at the bottom;
  │Größe ÄÖÜ äöü ß µ        │   long lines wrap, continued two blanks in
- │Sensoren: Klasse 2 (p 0.3│
+ │Sensoren: Schütteln 97 % │
  └─────────────────────────┘
 ```
 
 * The lines are the status lines of the network: those the laptop sends
   (`boards/common/tools/net_status.py "Test 3/6: ..."`), those of the other boards (the class
-  changes of the CodeCell C6's sensor application, the progress of a train_compare coordinator)
+  changes of a sensor application, which fit a row with a class name of up to nine characters:
+  the showcase [`examples/gestures`](../../examples/gestures/README.md); the progress of a
+  train_compare coordinator)
   and this board's own (its address, `FEHLER: Anwendung gestoppt` when the application stops with
   an error). They also go to the console as `Status: ...`.
 * The header shows the address of the primary interface: the network layer reports it through

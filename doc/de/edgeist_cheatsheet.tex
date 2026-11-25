@@ -291,6 +291,7 @@ boards/d1-mini-esp32/tools/idf.sh -p /dev/ttyUSB0 flash   # D1 Mini
 boards/heltec-wifi-kit-8/tools/sdk.sh -p /dev/ttyUSB0 flash # ESP8266
 boards/common/tools/net_status.py "Test 1/3"   # Display MCB, Heltec
 boards/common/tools/sensor_teach.py <ip> label 1  # Sensoren, Kamera
+examples/gestures/prepare.py c6; examples/gestures/run.py  # Gesten
 boards/common/tools/camera_stream.py --show  # Kamerabilder (TCP 7013)
 boards/common/tools/camera_vlc.py --pi --vlc  # Kamera in VLC
 cmake --preset raspberry-pi-zero-w-release   # Pi Zero W (Linux)

@@ -116,8 +116,8 @@ most RAM the head, the N657; `--head` picks another.
 | afterwards | every board gets its default firmware back (`--keep`: not); the N657's node is stopped (it ran in RAM) |
 
 Every phase goes into `build/showcase/run/state.json` (the dashboard reads it) and as a status
-line into the network (UDP 7010). Options: `--epochs`, `--learning-rate` (SGD; with micro-batches
-of 5 the runtime adds up the gradients of a batch: 0.002 here is about 0.01 of PyTorch's mean),
+line into the network (UDP 7010). Options: `--epochs`, `--learning-rate` (SGD on the mean gradient
+of every micro-batch of 5, as PyTorch's `SGD` with the default `mean` reduction of its loss),
 `--batch-size`, `--no-verify`, `--dry-run`, `--build-only`, `--lab`, `--boards`, `--skip`,
 `--all-boards`, `--head`, `--no-address-check`, `--trace-transport` (the boards print on their
 console what their cluster transport does: connections made and accepted with their ports, links

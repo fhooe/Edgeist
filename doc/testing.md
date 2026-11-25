@@ -14,7 +14,7 @@ STRICT_WARNINGS=1 tools/run_host_presets.sh         # a compiler warning fails t
 The script configures, builds and tests each preset and prints one line per preset:
 
 ```
-host-debug: build OK, warnings=0, 100% tests passed, 0 tests failed out of 99
+host-debug: build OK, warnings=0, 100% tests passed, 0 tests failed out of 101
 ```
 
 Logs are in `build/logs/`. One preset by hand:
@@ -27,11 +27,11 @@ ctest --preset host-debug --output-on-failure
 
 | Preset | Build | Purpose | Tests |
 | --- | --- | --- | ---: |
-| `host-debug` | `-O0 -g` | the default for development | 99 |
-| `host-release` | `-O3` | the same results with optimisation: the tests compare bits | 99 |
-| `asan` | debug with AddressSanitizer | buffer overruns, use after free, leaks | 99 |
-| `ubsan` | debug with UndefinedBehaviorSanitizer | overflow, misaligned access, invalid casts | 99 |
-| `inference-only` | release, `EDGEIST_ENABLE_TRAINING=OFF` | training is compiled out; inference, checkpoints, distributed inference | 88 |
+| `host-debug` | `-O0 -g` | the default for development | 101 |
+| `host-release` | `-O3` | the same results with optimisation: the tests compare bits | 101 |
+| `asan` | debug with AddressSanitizer | buffer overruns, use after free, leaks | 101 |
+| `ubsan` | debug with UndefinedBehaviorSanitizer | overflow, misaligned access, invalid casts | 101 |
+| `inference-only` | release, `EDGEIST_ENABLE_TRAINING=OFF` | training is compiled out; inference, checkpoints, distributed inference | 90 |
 
 All presets build with `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` and with
 `EDGEIST_DETERMINISTIC_MATH` (no floating-point contraction, no fast-math). The rule of
@@ -139,6 +139,7 @@ assertion macros, the model builder and the shared helpers):
 | `edgeist_partition_image_tests` | [`file_format.md`](file_format.md) section 3.3, [`distributed_protocol.md`](distributed_protocol.md) "Partition images": cutting every partition of seven models, broken images, the runtime and a loopback cluster in which every node holds its own layers only, bit for bit against one device, commit and reboot |
 | `edgeist_end_to_end_tests`, `edgeist_golden_end_to_end_check` | whole networks, section 5 |
 | `edgeist_board_budget_tests` | [`memory_budget.md`](memory_budget.md): every row of its tables against the memory planner, the constants against the linker script of the firmware |
+| `edgeist_sensor_teaching_tests` | the sensor application's teaching (`boards/common/app/sensor_window.hpp`, [`examples/sensors/README.md`](../examples/sensors/README.md)): the model input of a window (samples in time order; mean and standard deviation of every channel, whatever the start of the ring), the kept windows of the taught classes, and three movements taught one after the other with the runtime and the models of `examples/gestures` and `examples/sensors`, on samples the test makes: with statistics and rehearsal every class in at least 90 % of its windows in 20 of 20 sessions, without rehearsal the class taught first is lost, with the samples as input shaking is not learned |
 | `edgeist_legacy_parity_models`, `edgeist_legacy_parity` | comparison with version 2.0.0, section 4 |
 | `edgeist_stm32h5_flash_layout_tests`, `edgeist_stm32f7_`, `edgeist_stm32f2_`, `edgeist_mcxn_`, `edgeist_bl616_flash_layout_tests` | sector arithmetic of the flash drivers of the STM32H5, STM32F7, STM32F2, MCX N94x and BL616: which sectors a region covers, what a region must look like to hold the two slots |
 | `edgeist_net_echo_tests` | the echo service of the firmware on lwIP (`boards/common/network/lwip/edgeist_net_echo.c`) against the lwIP sources of the host test, over a loopback interface |
@@ -158,6 +159,7 @@ Examples:
 | CTest | Covers |
 | --- | --- |
 | `edgeist_desktop_*`, `edgeist_mnist_training_smoke` | `edgeist-desktop`: version, validation, evaluation, a short MNIST training on the fixture, a truncated data set |
+| `edgeist_gestures_python_tests` | `examples/gestures/tests`: the session of the gesture showcase (`run.py`) against a stand-in board on the loopback interface: the lines of the sensor application, commands that are sent again when a datagram is lost, whole sessions (taught, checked, saved; a movement taken for another; a board that stops answering), the exit status |
 | `edgeist_default_partitions_tests`, `edgeist_distributed_host_*` | the default split on valid cuts; one model in three processes over TCP, also a model with skip connections |
 | `edgeist_train_compare_device_tests`, `edgeist_train_compare_python_tests`, `edgeist_train_compare_flow_*` | `examples/train_compare`: the device program, the Python package, and the whole flow (export, PC training with the numpy backend, device program on the host, comparison) for MobileNetV1, V2 and V3-Small, LSTM and GRU recipes, fp32 and int8, on one device and on an in-process cluster of five nodes |
 

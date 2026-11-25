@@ -132,6 +132,12 @@ in the same WLAN:
   both sensors found, all 8 channels read in 1.0 ms at 25.0 Hz, plausible values (gravity on z,
   rotation 0, room light 25.7 lux); a window through the model in 3.5 ms; a class taught over the
   network from the live data, saved, and loaded again after a reset.
+* **The gesture showcase** ([`examples/gestures/README.md`](../../examples/gestures/README.md),
+  2026-11-24, in the WLAN of the lab bridge): the sensor application with the statistics of a
+  window as model input, three named classes and rehearsal. A window through its model in 0.9 to
+  1.0 ms; a class taught for 8 s, saved and loaded after a reset; its status lines
+  (`Sensoren: Kippen 82 %`) arrive in the network. The movements themselves were not done by a
+  hand that day.
 
 Not tested: a cluster with the Thing Plus ESP32 or the Ethernet boards (not connected), Bluetooth
 and 802.15.4.
@@ -141,6 +147,7 @@ and 802.15.4.
 ```bash
 EDGEIST_ESP_BUILD_DIR=$PWD/build/codecell-c6-sensors boards/codecell-c6/tools/idf.sh -D EDGEIST_BOARD_APP=sensors -p /dev/ttyACM0 flash
 python3 boards/common/tools/sensor_teach.py 192.168.178.96 watch --time 10
+python3 examples/gestures/prepare.py c6      # or: the firmware of the gesture showcase, built and flashed
 ```
 
 `board_sensors_start()` (`board/sensors.c`) switches the sensors' regulator on (GPIO 18), sets up

@@ -8,6 +8,54 @@ versioned separately.
 
 ## Unreleased
 
+### Gesture showcase; the sensor application learns classes one after the other (2026-11-24)
+
+- **New: `examples/gestures`**, the showcase S1 of `doc/roadmap.md`: a board with a motion
+  sensor (CodeCell C6, or the PSOC Edge E84 AI Kit) learns to tell lying still, tilting and
+  shaking apart, 15 s each, and the displays of the MCBSTM32F200 and the Heltec WiFi Kit 8 show
+  the class by its name. `prepare.py` builds the sensor application with the showcase's settings
+  and flashes it (`--display`: a display board's default firmware; `--restore`); `run.py` finds
+  the board, leads through teaching, checking and saving with a countdown, sends the steps as
+  status lines and writes the share of recognised windows and the times to `build/gestures`.
+- **The sensor application** (`boards/common/app/app_sensors.cpp`, new `sensor_window.hpp`):
+  - `EDGEIST_BOARD_SENSOR_INPUT=statistics`: the model gets the mean and the standard deviation
+    of every channel over a window of `EDGEIST_BOARD_SENSOR_WINDOW` samples (2 x channels inputs)
+    instead of the samples. Default `samples`, as before.
+  - **Rehearsal**, on by default: the application keeps the newest windows of every taught class
+    (`EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES`, 32 KiB of RAM, at most 32 per class) and trains one
+    of each other class along with every new window. Before, the class taught last won: in the
+    test, the class taught first was recognised in none of its windows. `0` gives the earlier
+    behaviour. `forget` empties the kept windows.
+  - `EDGEIST_BOARD_LABELS` (or a `labels.txt` next to the model) names the classes, as in the
+    camera application.
+  - **Changed:** the status line of a change of class is `Sensoren: Klasse 1 46 %` (with a name:
+    `Sensoren: Kippen 93 %`) instead of `Sensoren: Klasse 1 (p 0.463)`: it fits a row of the
+    Heltec's display. `info` has the fields `input=`, `rehearsal=` and, with names, `labels=`;
+    `label <k>` answers with the name.
+- **Why** (`tests/test_sensor_teaching.cpp`, the application's teaching with the runtime on
+  samples the test makes; 50 sessions, 15 s per class): statistics with rehearsal recognise every
+  class in 100 % of its windows in 50 of 50 sessions (learning rates 0.1 to 0.5); without
+  rehearsal in none; with the samples as input shaking is recognised in 37 % of its windows.
+- **Fixed, PSOC Edge E84 AI Kit:** a checkpoint commit could stop the firmware for good (`save`
+  after teaching: 10 of 12 tries). `board/board_qspi.c` switched the SMIF back to memory mode
+  before it had finished its last transfer; the next read of the mapped flash never returned.
+  It now waits for `Cy_SMIF_BusyCheck()` after every transfer and before every change of mode,
+  as the PDL asks: 10 of 10. The default application had not run into it.
+- **Fixed:** the MAC check before an ESP board is flashed (`cluster_test.py`,
+  `distribute_model.py`) read the wrong line of `esptool read-mac` for an ESP32-C6, which prints
+  an 8-byte address as `MAC:` and the one of its WLAN as `BASE MAC:`; the CodeCell C6 could not
+  be flashed by these scripts. `net_addresses.esptool_mac()` reads it for both now.
+- **Corrected:** `examples/showcase/README.md` said that the runtime adds up the gradients of a
+  micro batch; an optimizer step uses their mean (`doc/on_device_training.md`).
+- **Tests:** `edgeist_sensor_teaching_tests` and `edgeist_gestures_python_tests` (21 tests of
+  `run.py` against a stand-in board; also a step of the build workflow). The host suite has
+  101 tests, 90 without training.
+- **On the boards** (CodeCell C6 and PSOC Edge E84 AI Kit in the WLAN of the lab bridge, lying
+  still): built, flashed and found with `prepare.py`; a class taught in 8 s, saved, recognised
+  again after a reset; the status lines arrived at the PC; a window through the model in 0.9 to
+  1.0 ms on the C6. **Not done:** a session with the movements done by a hand, and the look of
+  the two displays, which were not in the network that day.
+
 ### Second review: structure, method and scope; corrections (2026-11-24)
 
 - **The list of open work is extended** (`doc/roadmap.md`): rows E5 to E8 (ONNX, models

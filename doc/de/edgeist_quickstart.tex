@@ -133,7 +133,7 @@ OpenOCD (ST und Distribution), pyOCD, STM32CubeProgrammer & Flashen; welches Boa
 \begin{lstlisting}[style=sh]
 cmake --preset host-release
 cmake --build --preset host-release
-ctest --preset host-release --output-on-failure     # 99 Tests
+ctest --preset host-release --output-on-failure     # 101 Tests
 python3 -m unittest discover -s nmcm/tests -p "test_*.py"
 python3 -m unittest discover -s examples/train_compare/tests -p "test_*.py"
 \end{lstlisting}
@@ -498,6 +498,14 @@ EDGEIST_ESP_BUILD_DIR=$PWD/build/codecell-c6-sensors boards/codecell-c6/tools/id
     -D EDGEIST_BOARD_APP=sensors -p /dev/ttyACM0 flash
 python3 boards/common/tools/sensor_teach.py 192.168.178.96 label 2 --time 8
 python3 boards/common/tools/sensor_teach.py 192.168.178.96 save
+\end{lstlisting}
+
+\textbf{Gesten-Showcase} (\pfad{examples/gestures/README.md}): Das Board lernt drei Bewegungen
+nacheinander, die Displays des MCBSTM32F200 und des Heltec zeigen die erkannte Klasse beim Namen.
+
+\begin{lstlisting}[style=sh]
+python3 examples/gestures/prepare.py c6    # bauen, flashen (psoc: das PSOC-Kit)
+python3 examples/gestures/run.py           # anlernen, prüfen, speichern, zusehen
 \end{lstlisting}
 
 \begin{lstlisting}[style=out]

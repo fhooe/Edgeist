@@ -768,7 +768,18 @@ $T record --time 30 --out daten.csv
         (Eingänge des Modells = Schritte $\times$ Kanäle, jeder Wert durch die typische Größe seines
         Kanals geteilt) und schickt es alle halbe Fensterlänge durch das Modell. Mit \code{label}
         trainiert jedes Fenster das Modell (Micro-Batches zu 5 Fenstern, SGD); ein Klassenwechsel
-        geht als Statuszeile ins Netz.
+        geht als Statuszeile ins Netz (\enquote{Sensoren: Klasse 1 46\,\%}).
+  \item[Seit dem 24.11.2026] drei Ergänzungen (\pfad{sensor_window.hpp},
+        Abschnitt~\ref{sec:gesten}). \emph{Eingang:} Mit
+        \code{EDGEIST_BOARD_SENSOR_INPUT=statistics} bekommt das Modell statt der Abtastwerte den
+        Mittelwert und die Standardabweichung jedes Kanals über das Fenster (2 $\times$ Kanäle
+        Eingänge; Fensterlänge \code{EDGEIST_BOARD_SENSOR_WINDOW}, 25). \emph{Mittrainieren:} Die
+        Anwendung behält die neuesten Fenster jeder gelernten Klasse im RAM
+        (\code{EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES}, 32\,KiB, höchstens 32 je Klasse) und
+        trainiert mit jedem neuen Fenster eines von jeder anderen Klasse mit; so lassen sich die
+        Klassen nacheinander anlernen, ohne dass die letzte die früheren überschreibt.
+        \emph{Namen:} \code{EDGEIST_BOARD_LABELS} nennt eine Datei mit einem Klassennamen je
+        Zeile; die Statuszeile lautet dann \enquote{Sensoren: Kippen 93\,\%}.
   \item[Befehle] über den neuen Befehlskanal der Netzwerkschicht (UDP-Port 7012,
         \code{edgeist_net_command()}, Antwort an den Absender): \code{info}, \code{watch on|off},
         \code{label <k>|off}, \code{save}, \code{forget}, \code{record on|off}.

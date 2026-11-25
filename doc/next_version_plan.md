@@ -265,7 +265,7 @@ verified. The reference documentation is in the pages that each entry names
 > with `arm-none-eabi-gcc` 14.2 and runs on thirteen boards, clusters of boards included;
 > `Mul` and MobileNetV3-Small are supported; the runtime computes its elementary functions
 > itself, so every board gives the bits of the PC; the tests that need PyTorch ran with
-> PyTorch 2.15; the host suite has 99 tests (88 without training). The current account is
+> PyTorch 2.15; the host suite has 101 tests (90 without training). The current account is
 > [`../README.md`](../README.md), "Verification status"; the current list of open work is
 > [`roadmap.md`](roadmap.md). Section 8.4 below says what became of each open point.
 

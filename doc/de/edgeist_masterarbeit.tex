@@ -121,8 +121,8 @@ Boards (\pfad{boards/}, \pfad{platform/}) & Firmware für dreizehn Boards auf ze
   eine gemeinsame Anwendung über kleine C-Schnittstellen. \\
 Werkzeuge & Zwei Dashboards (Showcase-Ansicht auf Port 8090, Steuerung auf Port 8091), ein
   Clustertest, der alle Boards baut, flasht und mit dem PC vergleicht, Labordateien. \\
-Tests & 99 Testprogramme in fünf Presets (88 ohne Training), Vergleich mit einem zweiten
-  Rechenmodell in Python; drei Python-Suiten (305, 111 und 58 Tests). \\
+Tests & 101 Tests in fünf Presets (90 ohne Training), Vergleich mit einem zweiten
+  Rechenmodell in Python; vier Python-Suiten (305, 112, 58 und 21 Tests). \\
 \bottomrule
 \end{xltabular}
 
@@ -147,10 +147,14 @@ in 8,0 statt 19,2\,ms und weicht dabei um höchstens einen Quantisierungsschritt
         Tests, 88 ohne Training, keine Warnung) und die drei Python-Suiten mit PyTorch~2.15
         (305, 111 und 58 Tests); die Firmware des NUCLEO-H563ZI und des PSOC Edge baut ohne
         Warnung.
+  \item Nachtrag vom selben Tag: Der Showcase S1 wurde vorbereitet
+        (Abschnitt~\ref{sec:showcase}). Dafür liefen der CodeCell C6 und das PSOC Edge Kit im
+        Labor; die Host-Suite hat seitdem 101 Tests (90 ohne Training), dazu kommt eine vierte
+        Python-Suite mit 21 Tests.
 \end{itemize}
 
-Nicht geprüft: Läufe auf den Boards. Messwerte von Boards in diesem Dokument stammen aus den
-READMEs und sind dort mit Datum belegt.
+Nicht geprüft: Läufe auf den Boards, außer denen für den Showcase S1. Die übrigen Messwerte von
+Boards in diesem Dokument stammen aus den READMEs und sind dort mit Datum belegt.
 
 % =====================================================================================================
 \section{Die Antworten in Kürze}\label{sec:antworten}
@@ -206,10 +210,12 @@ Speicherkarten, die Bitgleichheit als Bild und Ergebnisse über die Zeit
 
 \begin{merke}[Welcher Showcase geht einfach als Proof of Concept?]
 \textbf{Ein Board lernt Gesten, zwei andere zeigen die Klasse.} Der CodeCell C6 (oder das PSOC
-Edge Kit) lernt mit seinem Bewegungssensor in Sekunden zwei bis drei Gesten, behält sie über
-einen Reset, und das TFT des MCBSTM32F200 und das OLED des Heltec WiFi Kit~8 zeigen die erkannte
-Klasse. Alles dafür ist vorhanden und auf den Boards gelaufen; es fehlt nur eine Ansicht im
-Browser, und ohne sie geht es mit dem Kommandozeilenwerkzeug (Abschnitt~\ref{sec:showcase}, AP\,9).
+Edge Kit) lernt mit seinem Bewegungssensor in Sekunden drei Bewegungen, behält sie über einen
+Reset, und das TFT des MCBSTM32F200 und das OLED des Heltec WiFi Kit~8 zeigen die erkannte Klasse
+beim Namen. Der Showcase ist seit dem 24.11.2026 vorbereitet (\pfad{examples/gestures}). Dabei
+zeigte sich, dass der Sensoranwendung zwei Dinge fehlten, die jetzt da sind: ein Modelleingang aus
+Mittelwert und Streuung je Kanal und das Mittrainieren behaltener Fenster der schon gelernten
+Klassen. Offen ist ein Durchlauf mit den Bewegungen von Hand (Abschnitt~\ref{sec:showcase}, AP\,9).
 \end{merke}
 
 % =====================================================================================================
@@ -507,7 +513,11 @@ Person, die Edgeist nach der Einarbeitung kennt. Für alle Pakete gilt:
     Edgeist-Modelle mit Ergebnissen je Board.
   \item[Ausgangslage] Abschnitt~\ref{sec:befunde}, letzte Zeile. Die Modelle realer Größe sind
     geplant und initialisiert, nicht mit trainierten Gewichten gelaufen (\pfad{README.md},
-    \enquote{Verification status}).
+    \enquote{Verification status}). Ein erster Baustein ist seit dem Showcase S1 da: Die
+    Sensoranwendung kann dem Modell statt der Abtastwerte den Mittelwert und die
+    Standardabweichung jedes Kanals über ein Fenster geben
+    (\code{EDGEIST_BOARD_SENSOR_INPUT=statistics}, \pfad{sensor_window.hpp}); ein Gegenstück in
+    numpy und alles Spektrale fehlen.
   \item[Vorgehen] (1) \code{edgeist::dsp}: Fensterung, FFT, Mel-Filterbank, MFCC, Biquad-Filter,
     Kennwerte; float32 mit fester Reihenfolge; ein Zwilling in numpy; Referenzfälle. Sinus und
     Kosinus der FFT aus einer Tabelle oder als eigene Funktionen wie \code{exp}. (2) Ein
@@ -575,14 +585,15 @@ Person, die Edgeist nach der Einarbeitung kennt. Für alle Pakete gilt:
 \begin{description}
   \item[Ziel] Ein Aufbau, der in fünf Minuten zeigt, was Edgeist kann, und der sich wiederholen
     lässt.
-  \item[Vorgehen] Zuerst S1 (Gesten lernen, Displays zeigen die Klasse): Es braucht nichts
-    Neues. Danach nach Zuschnitt der Arbeit S5 (eine Maschine, die anders klingt oder
+  \item[Vorgehen] Zuerst S1 (Gesten lernen, Displays zeigen die Klasse): Er ist vorbereitet
+    (\pfad{examples/gestures}); es fehlen Durchläufe mit Bewegungen von Hand und ihre
+    Messwerte. Danach nach Zuschnitt der Arbeit S5 (eine Maschine, die anders klingt oder
     schwingt) als Demonstrator mit Anwendungsbezug oder S6 (Ziffern auf Papier im Cluster).
     Jeder Showcase bekommt eine Aufzeichnung (AP\,8), damit er auch ohne Hardware läuft.
   \item[Abnahme] Ablaufbeschreibung mit Stückliste; fünf Durchläufe hintereinander ohne
     Eingriff; Messwerte (Zeit bis zur ersten richtigen Erkennung, Genauigkeit nach dem
     Anlernen, nach einem Reset).
-  \item[Aufwand] S1: wenige Tage. S5 oder S6: 2 bis 3 Wochen.
+  \item[Aufwand] S1: ein bis zwei Tage für Durchläufe und Messwerte. S5 oder S6: 2 bis 3 Wochen.
   \item[Bezug] S1 bis S6; Abschnitt~\ref{sec:showcase}.
 \end{description}
 \end{paket}
@@ -612,9 +623,12 @@ Person, die Edgeist nach der Einarbeitung kennt. Für alle Pakete gilt:
     Optimierer. Der Showcase verliert beim Nachlernen von vier neuen Ziffern vier Punkte bei den
     sechs bekannten (97,9 auf 93,7\,\%). BatchNorm-Statistiken werden nicht nachgeführt; der
     Zustand des Optimierers ist nicht Teil eines Checkpoints; der Rückwärtslauf rechnet einen
-    Eingangsgradienten, den niemand liest.
+    Eingangsgradienten, den niemand liest. Die Sensoranwendung trainiert seit dem Showcase S1
+    behaltene Fenster der schon gelernten Klassen mit (im RAM, höchstens 32 je Klasse); ohne das
+    ging die zuerst gelernte Klasse verloren (\pfad{tests/test_sensor_teaching.cpp}).
   \item[Vorgehen] (1) Auswahl einzelner Schichten und reines Training der Bias-Werte.
-    (2) Ein kleiner Speicher alter Samples gegen das Vergessen. (3) Lernratenplan,
+    (2) Der Speicher alter Samples der Sensoranwendung auch für die anderen Anwendungen, über
+    einen Reset hinweg und mit einer Auswahl dessen, was er behält. (3) Lernratenplan,
     Gewichtsabnahme, Nachführen der BatchNorm-Statistiken. (4) Den ungelesenen Gradienten
     weglassen. (5) Vergleich auf den Daten des Showcase und der Sensoranwendung: Genauigkeit
     auf Altem und Neuem gegen RAM und Zeit je Schritt.
@@ -955,9 +969,10 @@ Raspberry Pi Zero W & ARM1176, Linux, WLAN & \textbf{Kamera} (OV5647), Bilder al
 \midrule
 \endhead
 S1 & Ein Board lernt Gesten, die Displays zeigen die Klasse &
-  alles: Die Sensoranwendung lernt Klassen über das Netz und behält sie im Checkpoint; ein
-  Klassenwechsel geht als Statuszeile ins Netz, beide Displays zeigen sie &
-  nichts; schöner mit V5 \\
+  seit dem 24.11.2026 alles (\pfad{examples/gestures}): Die Sensoranwendung lernt Klassen über
+  das Netz, eine nach der anderen, und behält sie im Checkpoint; ein Klassenwechsel geht mit
+  dem Namen der Klasse als Statuszeile ins Netz, beide Displays zeigen sie &
+  ein Durchlauf von Hand; schöner mit V5 \\
 S2 & Die Kamera lernt Gegenstände &
   alles: MobileNetV3-Small in 1,3\,s je Bild auf dem Raspberry Pi, Klassen über das Netz
   gelernt, Bilder mit Vorhersage als Video &
@@ -982,39 +997,88 @@ S6 & Ziffern auf Papier, vom Cluster erkannt &
 
 \begin{merke}[Ablauf in fünf Minuten]
 \begin{enumerate}[leftmargin=*]
-  \item Der CodeCell C6 liegt ruhig. Das TFT und das OLED zeigen die zuletzt erkannte Klasse.
-  \item Anlernen: Das Board wird 15 Sekunden geschüttelt, während das Werkzeug \code{label 1}
-        sendet; danach 15 Sekunden gekippt mit \code{label 2}. Das Board trainiert in dieser
+  \item Der CodeCell C6 liegt ruhig. \pfad{run.py} nennt Board, Sensoren und Klassen; das TFT
+        und das OLED zeigen \enquote{Showcase: Gesten lernen}.
+  \item Anlernen, je 15 Sekunden mit Countdown: \emph{Ruhe} (liegen lassen), \emph{Kippen} (auf
+        die Kante stellen und langsam wiegen), \emph{Schütteln}. Das Board trainiert in dieser
         Zeit selbst, in Micro-Batches von fünf Fenstern.
-  \item Erkennen: Schütteln, Kippen, Ruhe. Die Displays wechseln mit.
-  \item \code{save}, dann Reset oder Strom weg und wieder an: Das Board erkennt die Gesten
-        weiter. \code{forget} bringt die Werksgewichte zurück.
+  \item Prüfen, je 8 Sekunden: dieselben Bewegungen noch einmal. Die Displays wechseln mit
+        (\enquote{Sensoren: Kippen 97\,\%}); das Skript zählt, wie viele Fenster jeder Bewegung
+        richtig erkannt wurden.
+  \item Das Skript speichert (\code{save}). Reset oder Strom weg und wieder an: Das Board
+        erkennt die Bewegungen weiter.
 \end{enumerate}
 \end{merke}
 
 Der Showcase zeigt in dieser Reihenfolge, was man von einem Mikrocontroller nicht erwartet: Er
 lernt auf dem Gerät, er behält das Gelernte über einen Reset, und ein zweites Gerät zeigt das
-Ergebnis. Die Befehle gibt es:
+Ergebnis. Zwei Befehle genügen:
 
 {\parfillskip=0pt plus 1fil\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
-boards/codecell-c6/tools/idf.sh -D EDGEIST_BOARD_APP=sensors -p /dev/ttyACM0 flash
-python3 boards/common/tools/sensor_teach.py <adresse> info
-python3 boards/common/tools/sensor_teach.py <adresse> label 1 --time 15
-python3 boards/common/tools/sensor_teach.py <adresse> watch --time 10
-python3 boards/common/tools/sensor_teach.py <adresse> save
+python3 examples/gestures/prepare.py c6    # bauen, flashen (psoc: das PSOC-Kit)
+python3 examples/gestures/run.py           # anlernen, prüfen, speichern, zusehen
 \end{lstlisting}
 \end{minipage}\par}
 
-Gemessen auf den Boards (READMEs): Der CodeCell C6 liest seine acht Kanäle in 1,0\,ms und
-tastet mit 25\,Hz ab; auf dem PSOC Edge geht ein Fenster in 250\,\textmu s durch das Modell, und eine
-Klasse ist in zehn Sekunden angelernt.
+\textbf{Was die Vorbereitung am 24.11.2026 ergab.} Die erste Fassung dieses Abschnitts nannte
+alles vorhanden. Das stimmte für die Kette (anlernen, Statuszeile, Checkpoint), aber nicht für
+das Lernen selbst. Ein Test am PC mit der Runtime und nachgebildeten Bewegungen
+(\pfad{tests/test_sensor_teaching.cpp}, 50 Sitzungen je Zeile, 15 Sekunden je Klasse) zeigt
+zwei Lücken, und was sie schließt:
 
-\textbf{Zu tun vor der ersten Vorführung:} (1) Den CodeCell C6 und den Heltec neu bauen und
-flashen; beide sind seit dem Wechsel des Labor-WLANs am 23.11.2026 nicht geflasht und treten
-dem Netz \code{edgeist-lab} erst mit dem nächsten Build bei. (2) Den Ablauf einmal ganz
-durchgehen und die Zeiten notieren. (3) Für eine Vorführung ohne Tastatur die Ansicht V5.
-Aufwand ohne (3): ein Tag.
+\begin{xltabular}{\linewidth}{@{}P{4.6cm}P{2.6cm}rrrL@{}}
+\toprule
+Eingang des Modells & Behaltene Fenster & Ruhe & Kippen & Schütteln & Sitzungen, in denen jede
+  Klasse zu 90\,\% erkannt wird \\
+\midrule
+\endhead
+Mittelwert und Streuung je Kanal & ja & 100\,\% & 100\,\% & 100\,\% & \textbf{50 von 50} \\
+Mittelwert und Streuung je Kanal & nein & 0\,\% & 15\,\% & 100\,\% & 0 von 50 \\
+die 200 Abtastwerte des Fensters & ja & 100\,\% & 100\,\% & 37\,\% & 0 von 50 \\
+\bottomrule
+\end{xltabular}
+
+\begin{itemize}
+  \item \textbf{Nacheinander angelernte Klassen überschrieben einander.} Solange nur eine Klasse
+        trainiert wird, schiebt jeder Schritt das Modell für alle Eingänge zu ihr hin; die
+        zuletzt gelernte gewinnt. Die Sensoranwendung behält jetzt die neuesten 32 Fenster jeder
+        gelernten Klasse im RAM und trainiert mit jedem neuen Fenster eines von jeder anderen
+        Klasse mit.
+  \item \textbf{Schütteln ließ sich aus den Abtastwerten in dieser Zeit nicht lernen.} Es hat
+        den Mittelwert der Ruhe und in jedem Fenster eine andere Phase. Die Anwendung kann dem
+        Modell jetzt den Mittelwert und die Standardabweichung jedes Kanals geben
+        (\code{EDGEIST_BOARD_SENSOR_INPUT=statistics}): 16 statt 200 Eingänge auf dem CodeCell
+        C6, 323 statt 3\,267 Parameter.
+  \item \textbf{Die Klassen haben Namen} (\code{EDGEIST_BOARD_LABELS}), und die Statuszeile passt
+        mit einem Namen bis neun Zeichen in eine Zeile des OLED.
+\end{itemize}
+
+Die Bewegungen des Tests sind gerechnet, nicht von einer Hand gemacht; deshalb prüft das Skript
+jede Klasse nach dem Anlernen und schreibt die Zahlen in eine Datei.
+
+\textbf{Gelaufen auf den Boards} (CodeCell C6 und PSOC Edge Kit im WLAN der Labor-Bridge, beide
+ruhig liegend): Bauen, Flashen und Finden im Netz mit \pfad{prepare.py}; Anlernen einer Klasse in
+8 Sekunden (Verlust der Micro-Batches 1,27 auf 0,50 auf dem C6, 1,61 auf 0,05 auf dem Kit),
+danach die Klasse in allen Fenstern; \code{save}, Reset und sofort wieder dieselbe Klasse; die
+Statuszeilen des Skripts und des Boards kamen am PC an. Ein Fenster geht auf dem C6 in 0,9 bis
+1,0\,ms durch das Modell. Drei Klassen lassen sich auf einem ruhig liegenden Board nicht
+unterscheiden: Dafür braucht es die Hand.
+
+\textbf{Nebenbei gefunden:} Auf dem PSOC Edge Kit blieb die Firmware beim Speichern nach dem
+Anlernen in 10 von 12 Versuchen für immer stehen. Der QSPI-Flash-Code schaltete den Controller
+in den Lesebetrieb zurück, ohne abzuwarten, bis dieser seine letzte Übertragung beendet hatte,
+wie es der Treiber des Herstellers verlangt. Mit der Wartebedingung gelangen 10 von 10. Eine
+Ausgabe zwischen den beiden Schritten verdeckte den Fehler, und die Standardanwendung war nie
+hineingelaufen: ein Beispiel für AP\,10 (ein Board kann einen Fehler haben, den kein Test am PC
+zeigt).
+
+\textbf{Offen vor der ersten Vorführung:} (1) Ein Durchlauf mit den Bewegungen von Hand;
+\pfad{run.py} schreibt Erkennungsraten und Zeiten nach \pfad{build/gestures}. (2) Das
+MCBSTM32F200 und der Heltec waren an diesem Tag nicht im Netz: Der Heltec tritt dem
+Labor-WLAN erst mit neu gebauter Firmware bei (\code{prepare.py heltec --display}), und wie die
+Zeilen auf beiden Displays aussehen, ist noch nicht angesehen. (3) Für eine Vorführung ohne
+Tastatur die Ansicht V5.
 
 Als Demonstrator einer Masterarbeit eignet sich S5: Er hat einen Anwendungsbezug
 (Zustandsüberwachung), braucht das Signal-Frontend und ein Lernen ohne Labels, und sein Ergebnis
@@ -1042,7 +1106,7 @@ es nicht gibt. Veraltet waren Aussagen, die beim Schreiben stimmten:
   \item \textbf{Stand der Prüfung.} Die Zeile \enquote{Checkpoints} in \pfad{README.md}, die
         Seite zu den rekurrenten Schichten (\enquote{nichts lief am Board}) und der Abschnitt
         zum Cluster in \pfad{doc/stm32h563zi.md} beschrieben einen Stand ohne Hardware.
-  \item \textbf{Tests.} \pfad{doc/testing.md} führt jetzt alle Gruppen der 99 Tests, auch die
+  \item \textbf{Tests.} \pfad{doc/testing.md} führt jetzt alle Gruppen der Tests, auch die
         Flash-Tests von vier weiteren Familien, den Echo-Test und die Läufe mit ausgerichtetem
         Gleitkommazugriff.
   \item \textbf{Kleineres.} \pfad{scripts/} wird vom CI nicht aufgerufen; der Compiler ist

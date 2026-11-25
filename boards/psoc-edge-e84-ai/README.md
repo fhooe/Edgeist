@@ -95,6 +95,12 @@ quiet room, radar 2.19 m to the nearest wall. The magnetic field reads about 245
 the earth's field: probably a magnet near the sensor on the kit (not calibrated; turning the
 board shows whether it rotates with it).
 
+The sensor application ([`examples/sensors/README.md`](../../examples/sensors/README.md)) turns the
+channels into the inputs of a model; [`examples/gestures`](../../examples/gestures/README.md) is a
+showcase with it (`prepare.py psoc`: the statistics of the 16 channels as 32 inputs, three classes
+taught one after the other; on the kit, reading all channels takes 8.0 ms and 8 s of teaching bring
+the loss of a class from 1.61 to 0.05).
+
 The radar's register list is computed in `board/radar.c` from the chirp (61.02 to 61.48 GHz,
 128 samples at 2.35 MHz, 16 chirps per frame, one frame per sample) with the formulas of
 Infineon's Arduino library for the chip (MIT); the settings of the analog front end that no
@@ -312,6 +318,17 @@ What the chip needs for it:
   that for the bias. With bias and multipliers in front of the weights none of the 6000 was wrong.
   The NPU rounds an exact half upwards (-1.5 to -1), not away from zero like the software
   (`doc/hardware_acceleration.md`, section 3.5).
+* **QSPI flash, wait until the SMIF is idle** (found 2026-11-24 with the sensor application of
+  `examples/gestures`): a blocking transfer of the PDL returns when its last byte has left or
+  filled the FIFO, a little before the SMIF has finished the transfer. `board/board_qspi.c` then
+  switched back to memory mode at once. `save` after teaching stopped the firmware for good in 10
+  of 12 tries: no line on the console, no answer in the network, and after the reset the slot had
+  its header but no valid content. Prints between the steps of the commit hid it; a commit of
+  weights that had not been trained went through in 3 of 3 tries (why, is not known), and the
+  default application had not run into it. The PDL asks for `Cy_SMIF_BusyCheck()` at the end of
+  every transaction; with that wait after every transfer and before every change of mode, 10 of 10
+  commits after teaching went through. The Cortex-M55 cannot be examined through the probe, so
+  the place was found by sequences of commands with a reset between them.
 
 ## Third-party code
 

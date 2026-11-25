@@ -54,7 +54,8 @@ on the device, compare) is [`examples/train_compare/README.md`](../examples/trai
 | [`examples/mnist_tiny/README.md`](../examples/mnist_tiny/README.md) | a small MNIST model (2 KB of parameters) for boards with little RAM, and a variant to split over a cluster |
 | [`examples/distributed_host/README.md`](../examples/distributed_host/README.md) | one model in several processes over TCP |
 | [`examples/showcase/README.md`](../examples/showcase/README.md) | train on the PC, split the network, retrain only the head on a board; with a dashboard |
-| [`examples/sensors/README.md`](../examples/sensors/README.md) | the sensor application: windows of live sensor values, classes taught over the network |
+| [`examples/sensors/README.md`](../examples/sensors/README.md) | the sensor application: windows of live sensor values (the samples or their statistics), classes taught over the network one after the other |
+| [`examples/gestures/README.md`](../examples/gestures/README.md) | showcase: a board learns three movements, the displays of two other boards show what it recognises; what the teaching needs, with numbers |
 | [`examples/camera/README.md`](../examples/camera/README.md) | the camera application: torchvision's MobileNets without PyTorch, classes learnt from the camera |
 
 ## History

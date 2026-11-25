@@ -658,6 +658,12 @@ zuvor), ebenso am 22.11.2026 der Heltec WiFi Kit~8 (ESP8266, Dienst-Task höchst
   \item \textbf{Netzwerk-API}: \code{edgeist_net.h} hat drei Funktionen mehr
         (\code{edgeist_net_stream_*()}); eine eigene Netzwerkschicht muss sie liefern (Bare-Metal-lwIP
         und \code{none} geben -1 und 0 zurück). Ein Linux-Board ignoriert \code{SIGPIPE}.
+  \item \textbf{Sensoranwendung} (seit dem 24.11.2026, Abschnitt~\ref{sec:gesten}): Die Statuszeile
+        eines Klassenwechsels lautet \enquote{Sensoren: Klasse 1 46\,\%} statt
+        \enquote{Sensoren: Klasse 1 (p 0.463)}. Beim Anlernen werden behaltene Fenster der
+        anderen Klassen mittrainiert (32\,KiB RAM mehr; \code{EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES=0}
+        stellt das frühere Verhalten her). \code{info} hat die Felder \code{input}, \code{rehearsal}
+        und, mit Klassennamen, \code{labels} mehr.
 \end{itemize}
 
 \section{PSOC Edge E84 AI Kit und seine Sensoren (22.11.2026)}\label{sec:psoc-edge}
@@ -842,4 +848,57 @@ Maßstäben von 2.0.0 und einer eigenen Verteilung.
   \item[Offen] Die gemeinsamen Anwendungen haben keinen Schalter für den Beschleuniger; bisher
         nutzt ihn nur die Mess-Firmware. Jeder Aufruf kopiert die Gewichte seiner Schicht. Der
         Ethos-U55 braucht einen eigenen Weg im Exporter.
+\end{description}
+
+\section{Gesten-Showcase und die Sensoranwendung (24.11.2026)}\label{sec:gesten}
+
+\subsection*{Vorher}
+
+Die Sensoranwendung gab dem Modell die Abtastwerte eines Fensters und trainierte jedes Fenster
+mit der Klasse, die gerade angelernt wurde. Als Showcase (ein Board lernt drei Bewegungen, die
+Displays zeigen die Klasse) galt das als fertig; durchgespielt mit mehr als einer Klasse war es
+nicht.
+
+\subsection*{Nachher}
+
+\begin{description}
+  \item[Befund] Ein Test am PC mit der Runtime und nachgebildeten Bewegungen
+        (\pfad{tests/test_sensor_teaching.cpp}) zeigt: Werden Klassen nacheinander angelernt,
+        gewinnt die zuletzt gelernte, und die erste geht verloren. Schütteln wird aus den
+        Abtastwerten in 15~Sekunden nicht gelernt: Es hat den Mittelwert der Ruhe und in jedem
+        Fenster eine andere Phase.
+  \item[Sensoranwendung] Drei Ergänzungen in \pfad{boards/common/app} (\pfad{sensor_window.hpp},
+        \pfad{app_sensors.cpp}): Mittelwert und Standardabweichung je Kanal als Modelleingang
+        (\code{EDGEIST_BOARD_SENSOR_INPUT=statistics}); das Mittrainieren behaltener Fenster der
+        schon gelernten Klassen (\code{EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES}, standardmäßig an);
+        Klassennamen aus einer Datei (\code{EDGEIST_BOARD_LABELS}, wie bei der
+        Kameraanwendung). Die Statuszeile eines Klassenwechsels heißt jetzt
+        \enquote{Sensoren: Kippen 93\,\%} statt \enquote{Sensoren: Klasse 1 (p 0.463)} und passt
+        in eine Zeile des OLED.
+  \item[Showcase] \pfad{examples/gestures}: \pfad{prepare.py} baut die Firmware für den CodeCell
+        C6 oder das PSOC Edge Kit und flasht sie; \pfad{run.py} führt durch Anlernen, Prüfen und
+        Speichern, schickt die Schritte als Statuszeilen an die Displays und schreibt die
+        Erkennungsraten in eine Datei. Modelle mit 16 und 32 Eingängen, 16 versteckten Einheiten
+        und 3 Klassen.
+  \item[Gemessen am PC] 50 nachgebildete Sitzungen, 15~Sekunden je Klasse: mit Statistik und
+        Mittrainieren jede Klasse zu 100\,\% erkannt, in 50 von 50 Sitzungen (Lernrate 0,1 bis
+        0,5); ohne Mittrainieren in keiner; mit den Abtastwerten als Eingang Schütteln zu 37\,\%.
+  \item[Gemessen an den Boards] CodeCell C6 und PSOC Edge Kit im WLAN der Labor-Bridge, ruhig
+        liegend: eine Klasse in 8~Sekunden angelernt, gespeichert und nach einem Reset wieder
+        erkannt; die Statuszeilen kamen am PC an; ein Fenster auf dem C6 in 0,9 bis 1,0\,ms.
+  \item[Am Board gefunden] Auf dem PSOC Edge Kit blieb die Firmware beim Speichern nach dem
+        Anlernen in 10 von 12 Versuchen stehen: \pfad{board/board_qspi.c} schaltete den
+        Flash-Controller in den Lesebetrieb zurück, bevor dieser seine letzte Übertragung
+        beendet hatte. Mit der Wartebedingung des Herstellertreibers
+        (\code{Cy_SMIF_BusyCheck()}) gelangen 10 von 10. Außerdem las die MAC-Prüfung vor dem
+        Flashen beim ESP32-C6 die falsche Zeile von \code{esptool} (die 8-Byte-Adresse statt
+        der \enquote{BASE MAC}); \pfad{net_addresses.py} liest sie jetzt für alle Skripte.
+  \item[Tests] \pfad{tests/test_sensor_teaching.cpp} (Eingang, behaltene Fenster, drei
+        Bewegungen nacheinander) und \pfad{examples/gestures/tests} (das Skript gegen ein
+        nachgebildetes Board, 21 Tests). Die Host-Suite hat damit 101 Tests, 90 ohne Training.
+  \item[Offen] Ein Durchlauf mit den Bewegungen von Hand. Das MCBSTM32F200 und der Heltec
+        waren an diesem Tag nicht im Netz; der Heltec braucht dafür neu gebaute Firmware
+        (\code{prepare.py heltec --display}). Die behaltenen Fenster liegen im RAM: Nach einem
+        Reset sind die Klassen bekannt, aber eine weitere Klasse anzulernen verlangt, die
+        früheren noch einmal kurz zu zeigen.
 \end{description}
