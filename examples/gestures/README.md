@@ -142,10 +142,10 @@ run is everything a board lying on the table can show.
   finished its last transfer, as the vendor's driver asks; the next read of the mapped flash then
   never returned. With the wait: 10 of 10. The default application had not run into it.
 * **Still to do**: one session with the movements done by a hand (`run.py` writes the numbers),
-  and the look of the two displays, once the MCBSTM32F200 and the Heltec are in the network.
-  Since 2026-11-25 the displays show the class only, in large letters (written without the two
-  boards in the lab; what a board sends for them was read in the network: `class<TAB><TAB>Kippen<TAB>36`
-  every 2.4 s from the head of a cluster).
+  and a look at the display of the MCBSTM32F200. Since 2026-11-25 the displays show the class
+  only, in large letters; that afternoon both display boards were flashed with it, and the OLED
+  of the Heltec showed the class the CodeCell C6 sent (its user confirmed it). The MCBSTM32F200
+  had no Ethernet link then.
 
 ## The showcase as profiles of the demo dashboard
 

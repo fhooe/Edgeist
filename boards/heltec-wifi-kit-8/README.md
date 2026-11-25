@@ -110,7 +110,11 @@ of the network recognise, and nothing else**.
   `display.c` tries GPIO 14/12 as well (the console says which pair answered).
 * The class display was written on 2026-11-25 without the board in the lab: it builds without a
   warning, the rows and the double-size text are tested on the PC
-  (`tests/test_display_results.cpp`), how it looks on the OLED has not been seen.
+  (`tests/test_display_results.cpp`). Later that day the board was flashed with it from the demo
+  dashboard: it found its OLED, joined the lab's WLAN (10.42.1.122), printed its address as a
+  status line on the console only, and the OLED showed the class a CodeCell C6 in the same WLAN
+  recognised (the board's user looked and confirmed it). Not looked at: several streams as rows,
+  the idle screen, a class name with umlauts.
 
 ## Memory: the data RAM decides
 
@@ -176,7 +180,7 @@ The default application therefore runs the small MNIST model of
 * **WLAN:** DHCP (192.168.178.101), address announcement (`net_discover.py`: link wlan, -33 to
   -50 dBm), ping, UDP echo 100 of 100 (21 to 67 ms per round trip), TCP echo of 256 KiB at 165 KiB/s.
 * **Status display** (the display as it was until 2026-11-25; it shows the recognised class
-  since, which has not been looked at on the board): status lines from the laptop (with umlauts)
+  since, see "Display" above): status lines from the laptop (with umlauts)
   and from the CodeCell C6 (its class changes) shown, the address in the header; read off the
   display.
 * **Cluster with the PC, Heltec as worker:** a 6-layer MLP of `examples/mnist_tiny/make_model.py

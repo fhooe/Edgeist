@@ -98,7 +98,10 @@ status lines of a test are listed by the dashboards.
 Without the display (another board) the hooks are empty weak functions
 (`boards/common/firmware/board_status.c`). The class display was written on 2026-11-25 without
 the board in the lab: it builds without a warning, the rows it gets are tested on the PC
-(`tests/test_display_results.cpp`), how it looks on the TFT has not been seen.
+(`tests/test_display_results.cpp`). Later that day the board was flashed with it from the demo
+dashboard: its display controller answered and the default application ran, but the board had no
+Ethernet link then (the PHY reported none), so no class reached it: how a class looks on the TFT
+has not been seen.
 
 ## Ethernet driver
 

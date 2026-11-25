@@ -345,7 +345,8 @@ getrennt klassifizierten Quellen steht je Quelle eine Zeile (\enquote{c6: Kippen
 \begin{itemize}
   \item Display-Boards, die \emph{vor} dem 25.11.2026 geflasht wurden, zeigen noch das alte Protokoll
         der Statuszeilen: einmal neu flashen (im Profil als Senke anhaken und beim Deploy \ui{also
-        give the sinks their default firmware} wählen).
+        give the sinks their default firmware} wählen). Ein Display-Board braucht dafür USB und,
+        um die Klasse zu empfangen, das Netz (das MCB sein Ethernet-Kabel).
   \item Ein Display ohne Modell ausprobieren:
         \code{python3 boards/common/tools/net_status.py --result 93 --keep 20 Kippen}
   \item Die Seite zeigt unter \ui{Training} dasselbe, was ein Display zeigt (\enquote{What a display
@@ -355,10 +356,12 @@ getrennt klassifizierten Quellen steht je Quelle eine Zeile (\enquote{c6: Kippen
         nicht mehr.
 \end{itemize}
 
-\begin{achtung}[Noch nicht angesehen]
-MCBSTM32F200 und Heltec waren am 25.11.2026 nicht im Labor. Ihre Firmware baut ohne Warnung, was der
-Kopfknoten für sie sendet, wurde im Netz mitgelesen, und Zeilen und große Schrift sind am PC getestet.
-Wie es auf den beiden Displays aussieht, hat noch niemand gesehen.
+\begin{achtung}[Stand an den Boards]
+Beide Display-Boards wurden am 25.11.2026 aus dem Dashboard geflasht (64\,s für beide). Das
+\textbf{Heltec} trat dem Labor-WLAN bei, und sein OLED zeigte die Klasse, die das CodeCell~C6
+erkannte (am Board angesehen und bestätigt). Das \textbf{MCBSTM32F200} hatte dabei keinen
+Ethernet-Link: Wie eine Klasse auf seinem Display aussieht, hat noch niemand gesehen. Ohne Netz
+zeigt es nur seine Kopfzeile.
 \end{achtung}
 
 \section{Wenn etwas nicht geht}\label{sec:fehler}
