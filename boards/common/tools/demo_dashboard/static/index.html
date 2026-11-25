@@ -49,6 +49,16 @@
   </div>
 </main>
 <input type="file" id="profile-file" accept=".json,application/json" hidden>
+<!-- The questions of the page (ask() in app.js). Not the browser's confirm() and prompt(): a browser
+     embedded in another program may answer those with "cancel" without showing anything. -->
+<dialog id="ask-dialog">
+  <form method="dialog" id="ask-form">
+    <h3 id="ask-title"></h3>
+    <p class="ask-text" id="ask-text"></p>
+    <input type="text" id="ask-input" maxlength="80" hidden>
+    <div class="dialog-actions"><button type="button" id="ask-cancel">Cancel</button><button value="ok" id="ask-ok" class="primary">OK</button></div>
+  </form>
+</dialog>
 <script src="app.js"></script>
 </body>
 </html>

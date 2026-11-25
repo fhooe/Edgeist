@@ -39,6 +39,44 @@ function banner(text) {
   if (text) window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+// A question on the page, instead of the browser's confirm() and prompt(): a browser embedded in
+// another program may answer those with "cancel" at once, without showing anything, and then the
+// button that asked does nothing. Resolves to the text typed (with `value`), to true (without), or
+// to null when cancelled. It answers on the form's submit (OK, or Enter in the field), on Cancel and
+// on Escape itself: the dialog's own close event comes late or not at all in some embedded browsers.
+function ask({ title, text = "", value = null, ok = "OK", danger = false }) {
+  return new Promise((resolve) => {
+    const dialog = $("#ask-dialog"), form = $("#ask-form"), input = $("#ask-input"), okButton = $("#ask-ok");
+    $("#ask-title").textContent = title;
+    $("#ask-text").textContent = text;
+    $("#ask-text").hidden = !text;
+    input.hidden = value === null;
+    input.value = value ?? "";
+    okButton.textContent = ok;
+    okButton.className = danger ? "danger" : "primary";
+    let answered = false;
+    const answer = (result) => {
+      if (answered) return;
+      answered = true;
+      form.onsubmit = null;
+      $("#ask-cancel").onclick = null;
+      dialog.onkeydown = null;
+      if (dialog.open) dialog.close();
+      resolve(result);
+    };
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      answer(value === null ? true : input.value.trim() || null);
+    };
+    $("#ask-cancel").onclick = () => answer(null);
+    dialog.onkeydown = (event) => { if (event.key === "Escape") { event.preventDefault(); answer(null); } };
+    if (dialog.open) dialog.close(); // a question that was never answered
+    dialog.showModal();
+    (value === null ? okButton : input).focus();
+    if (value !== null) input.select();
+  });
+}
+
 async function attempt(work) {
   try {
     banner("");
@@ -122,11 +160,11 @@ async function openProfile(file, example) {
   });
 }
 
-async function saveProfile(ask) {
+async function saveProfile(asNew) {
   if (!state.profile) return;
   let file = state.file;
-  if (ask || !file) {
-    const name = prompt("Save the profile under this name:", state.profile.name);
+  if (asNew || !file) {
+    const name = await ask({ title: "Save the profile as", text: "Its name; the file in the data folder of this PC is named after it.", value: state.profile.name, ok: "Save" });
     if (!name) return;
     state.profile.name = name;
     file = null;
@@ -156,8 +194,29 @@ function fieldKey(element) {
 // Draws the page from the state. A section in which somebody is typing is left alone, unless `force`:
 // then it is drawn too, and the field gets back the focus and what was typed into it (the layer
 // editor, whose numbers change with every setting).
+// While a mouse button or a finger is down, the page is not drawn anew: a click needs the element it
+// started on to be there when it ends, and a section that is drawn again replaces its buttons (the
+// Training section changes with every window of the head). What was held back is drawn on release;
+// a pointer that is never released (a list that opened) holds nothing back after a second and a half.
+let pressedAt = 0; // when the pointer went down (performance.now()); 0: it is up
+let drawOnRelease = false;
+document.addEventListener("pointerdown", () => { pressedAt = performance.now(); }, true);
+for (const type of ["pointerup", "pointercancel"]) {
+  document.addEventListener(type, () => {
+    pressedAt = 0;
+    if (drawOnRelease) {
+      drawOnRelease = false;
+      setTimeout(render, 0); // after the click that this release makes
+    }
+  }, true);
+}
+
 function render(force = false) {
   if (!state.server || !state.profile) return;
+  if (!force && pressedAt && performance.now() - pressedAt < 1500) {
+    drawOnRelease = true;
+    return;
+  }
   const focused = document.activeElement;
   const typing = focused && focused.matches("input[type=text], input[type=number], textarea");
   const keep = typing && !force ? focused.closest("section") : null;
@@ -598,6 +657,21 @@ function deployBlocked() {
   return { build, flash, running };
 }
 
+// What "Build and flash…" asks before it touches a board: the boards, their jobs, and what happens to
+// the weights the nodes hold.
+function flashQuestion() {
+  const builds = (state.check?.builds || []).filter((build) => build.job !== "sink" || state.deployOptions.sinks);
+  const nodes = builds.some((build) => ["head", "alone", "worker"].includes(build.job));
+  const weights = !nodes || state.profile.training.mode === "inference" ? ""
+    : state.deployOptions.keep_weights ? "\nThe nodes then start from the last checkpoint they saved, if it is one of this model."
+      : "\nThe nodes then take the factory weights of this firmware and save them: what they learned before is gone. To start from their last checkpoint instead, cancel and tick \"keep the weights the nodes hold\".";
+  return {
+    title: `Flash ${builds.length} board${builds.length === 1 ? "" : "s"}?`,
+    text: `${builds.map((build) => `${build.board}: ${JOB_TITLES[build.job]}`).join("\n")}\n\n${builds.length === 1 ? "It gets" : "Each of them gets"} a new firmware over its USB port or debug probe.${weights}${state.file && !state.dirty ? "" : "\nThe profile is saved first."}`,
+    ok: "Build and flash", danger: true,
+  };
+}
+
 function renderDeploy() {
   const deploy = state.deploy;
   const blocked = deployBlocked();
@@ -855,7 +929,7 @@ document.addEventListener("click", async (event) => {
   const index = Number(target.dataset.index);
   switch (target.dataset.action) {
     case "new-profile":
-      if (state.dirty && !confirm("The profile has unsaved changes. Start a new one?")) return;
+      if (state.dirty && !(await ask({ title: "Changes not saved", text: "The profile on the page has changes that are not saved. Start a new one anyway?", ok: "New profile", danger: true }))) return;
       setProfile(JSON.parse(JSON.stringify(state.server.defaults)), null, false);
       break;
     case "open-menu":
@@ -865,7 +939,7 @@ document.addEventListener("click", async (event) => {
       break;
     case "close-open": state.showOpen = false; render(); break;
     case "open-profile":
-      if (state.dirty && !confirm("The profile has unsaved changes. Open another one?")) return;
+      if (state.dirty && !(await ask({ title: "Changes not saved", text: "The profile on the page has changes that are not saved. Open another one anyway?", ok: "Open", danger: true }))) return;
       await openProfile(target.dataset.file, target.dataset.example === "1");
       break;
     case "save": await saveProfile(false); break;
@@ -880,7 +954,7 @@ document.addEventListener("click", async (event) => {
     case "upload": $("#profile-file").click(); break;
     case "delete-profile":
       if (!state.file) return banner("This profile is not saved on this PC.");
-      if (!confirm(`Move ${state.file} to the trash folder?`)) return;
+      if (!(await ask({ title: `Delete ${state.file}?`, text: "The saved profile is moved to the trash folder of the data folder; the page keeps it, unsaved.", ok: "Delete", danger: true }))) return;
       await attempt(async () => { await api(`/api/profiles/${encodeURIComponent(state.file)}`, undefined, "DELETE"); state.file = null; state.dirty = true; render(); });
       break;
     case "set": setPath(target.dataset.field, target.dataset.value); changed(); break;
@@ -936,8 +1010,7 @@ document.addEventListener("click", async (event) => {
     case "divide": await divide(); break;
     case "deploy-build": await startDeploy({ build_only: true }); break;
     case "deploy-flash": {
-      const builds = (state.check?.builds || []).filter((build) => build.job !== "sink" || state.deployOptions.sinks);
-      if (!confirm(`Flash ${builds.length} board(s)?\n\n${builds.map((build) => `${build.board}: ${JOB_TITLES[build.job]}`).join("\n")}\n\nEach of them gets a new firmware over its USB port or debug probe.${state.file && !state.dirty ? "" : "\nThe profile is saved first."}`)) return;
+      if (!(await ask(flashQuestion()))) return;
       await startDeploy({ build_only: false, confirm: true });
       break;
     }
@@ -949,7 +1022,7 @@ document.addEventListener("click", async (event) => {
     case "guided": await steps({ guided: true, save: state.check?.persistent !== false }); break;
     case "save-weights": await steps({ steps: [{ kind: "save" }] }); break;
     case "forget":
-      if (!confirm("Give every node the factory weights of its firmware again? What was learned since the last Save is lost; the checkpoints stay until the next Save.")) return;
+      if (!(await ask({ title: "Factory weights on every node?", text: "Every node takes the factory weights of its firmware again. What was learned since the last Save is lost; the checkpoints stay until the next Save.", ok: "Factory weights", danger: true }))) return;
       await steps({ steps: [{ kind: "forget" }] });
       break;
     case "stop-steps": await steps({ stop: true }); break;
@@ -961,7 +1034,7 @@ document.addEventListener("click", async (event) => {
     }
     case "flash-weights":
       if (deployBlocked().flash) return banner(deployBlocked().flash);
-      if (!confirm("Build every node with these weights and flash it? The nodes then start from them, and save them where they can.")) return;
+      if (!(await ask({ title: "Flash the nodes with these weights?", text: "Every node is built with these weights and flashed over its USB port or debug probe. The nodes then start from them, and save them where they can.", ok: "Build and flash", danger: true }))) return;
       await startDeploy({ build_only: false, confirm: true, model: target.dataset.id });
       break;
     default:
