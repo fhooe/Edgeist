@@ -16,8 +16,9 @@ It shows, every second:
 * The run: the phase, the loss of every epoch, the accuracy before and after per class, the
   timing, the single-process check, from the state file of examples/showcase/run.py
   (default build/showcase/run/state.json).
-* The status lines that go through the network (UDP 7010; the displays of the MCBSTM32F200 and
-  the Heltec WiFi Kit 8 show the same).
+* The status lines that go through the network (UDP 7010), and what the displays of the
+  MCBSTM32F200 and the Heltec WiFi Kit 8 show: the classes the models recognise, which come
+  on the same port as results.
 
 Standard library only (and numpy for the model file, through nmcm_common of this repository).
 The page has no external resources: it works without internet in the lab. Other programs can
@@ -41,6 +42,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, HERE)
+import net_status  # noqa: E402  (what a result line is, and the rows a display makes of results)
 from net_discover import parse  # noqa: E402
 
 ANNOUNCE_PORT = 7007
@@ -63,6 +65,7 @@ class Lab:
         self.lock = threading.Lock()
         self.announced: dict[str, dict] = {}
         self.status_lines: collections.deque = collections.deque(maxlen=100)
+        self.results: dict[tuple[str, str], dict] = {}  # (sender, stream) -> the newest result of the stream
         self.boards: list[dict] = []
         for path in lab_files:
             try:
@@ -101,7 +104,29 @@ class Lab:
         self.announced[key] = info
 
     def on_status(self, data: bytes, sender: str) -> None:
-        self.status_lines.append({"time": time.time(), "from": sender, "text": data.decode("utf-8", "replace").strip()})
+        """A datagram of the status port: its results (what the displays show) are kept by stream, its other
+        lines are status lines."""
+        now = time.time()
+        lines = []
+        for line in data.decode("utf-8", "replace").splitlines():
+            result = net_status.parse_result(line)
+            if result is None:
+                lines.append(line)
+            else:
+                key = (sender, result["stream"])
+                self.results[key] = dict(result, **{"from": sender, "time": now, "since": self.results.get(key, {}).get("since", now)})
+        text = "\n".join(lines).strip()
+        if text:
+            self.status_lines.append({"time": now, "from": sender, "text": text})
+
+    def display(self, now: float | None = None) -> dict:
+        """What a display of the network shows now: the results heard of within the last ten seconds, in the
+        order their streams appeared, and the rows a display makes of them. Call with the lock held."""
+        now = time.time() if now is None else now
+        for key in [key for key, result in self.results.items() if now - result["time"] > net_status.RESULT_TIMEOUT_SECONDS]:
+            del self.results[key]
+        results = sorted(self.results.values(), key=lambda result: result["since"])
+        return {"results": [dict(result, age=now - result["time"]) for result in results], "rows": net_status.display_rows(results)}
 
     # --- USB ---------------------------------------------------------------------------------------
 
@@ -198,6 +223,7 @@ def snapshot(lab: Lab, args) -> dict:
     with lab.lock:
         announced = [dict(info) for info in lab.announced.values()]
         status_lines = list(lab.status_lines)
+        display = lab.display(now)
     usb = Lab.usb_devices()
     ports = Lab.serial_ports()
     usb_serials = {device["serial"] for device in usb if device["serial"]}
@@ -248,7 +274,7 @@ def snapshot(lab: Lab, args) -> dict:
     if run:
         run = dict(run, log=run.get("log", [])[-40:], age=now - run.get("updated", now))
     return {"now": now, "pc": {"hostname": socket.gethostname(), "interfaces": pc_interfaces(), "node": run_nodes.get("PC")},
-            "boards": boards, "usb": usb, "run": run, "model": model, "status_lines": status_lines[-40:]}
+            "boards": boards, "usb": usb, "run": run, "model": model, "status_lines": status_lines[-40:], "display": display}
 
 
 class Handler(BaseHTTPRequestHandler):

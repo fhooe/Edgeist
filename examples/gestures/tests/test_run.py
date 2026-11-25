@@ -261,7 +261,7 @@ class Sessions(unittest.TestCase):
         self.assertEqual([c for c in self.fake.commands if c.startswith("label")], ["label 0", "label off", "label 1", "label off", "label 2", "label off", "label off"])
         self.assertEqual(self.fake.commands[-3:], ["save", "label off", "watch off"])
         self.assertFalse(self.fake.watch)
-        # The displays: what is taught, what is checked, that it is saved; each line fits a row of 25 characters.
+        # The status lines of the steps, for the dashboards: what is taught, what is checked, that it is saved; short lines.
         self.assertEqual(self.status, ["Showcase: Gesten lernen", "Anlernen: Ruhe", "Anlernen: Kippen", "Anlernen: Schütteln", "Prüfen: Ruhe", "Prüfen: Kippen",
                                        "Prüfen: Schütteln", "Gespeichert: Gen. 5"])
         self.assertTrue(all(len(line) <= 25 for line in self.status))

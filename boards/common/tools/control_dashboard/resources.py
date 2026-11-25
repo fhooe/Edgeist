@@ -150,7 +150,7 @@ def _boards() -> dict[str, Board]:
                                  note="A node runs from RAM in development boot: CODE holds the program, RAM and DMA_RAM the data."),
         "frdm-mcxn947": Board("frdm-mcxn947", "FRDM-MCXN947", "NXP MCXN947", "Cortex-M33 (core 0), 150 MHz", "ethernet"),
         "mcbstm32f200": Board("mcbstm32f200", "MCBSTM32F200", "STM32F207IG", "Cortex-M3 without FPU, 120 MHz", "ethernet",
-                              note="Status display (UDP 7010)."),
+                              note="Display: shows the class a model reports (UDP 7010)."),
         "psoc-edge-e84-ai": Board("psoc-edge-e84-ai", "PSOC Edge E84 AI Kit", "Infineon PSE846GPS2DBZC4A", "Cortex-M55 with Helium, 400 MHz", "wlan",
                                   note="The heap spills into the 16 MiB HyperRAM when the SoCMEM is full."),
         "esp32-thing-plus": Board("esp32-thing-plus", "ESP32 Thing Plus", "ESP32-D0WD-V3", "2 x Xtensa LX6, 240 MHz", "wlan", [
@@ -169,7 +169,7 @@ def _boards() -> dict[str, Board]:
         "heltec-wifi-kit-8": Board("heltec-wifi-kit-8", "Heltec WiFi Kit 8", "ESP8266EX", "Xtensa L106, 160 MHz, no FPU", "wlan", [
             _stated("heltec-wifi-kit-8", "96 KiB of data RAM, 48 KiB of instruction RAM", "data RAM", 96 * KIB, "ram"),
             _stated("heltec-wifi-kit-8", "4 MiB SPI flash", "flash", 4 * MIB, "flash")],
-            note="Status display (UDP 7010). About 12 KB of data RAM are free while the default application runs."),
+            note="Display: shows the class a model reports (UDP 7010). About 12 KB of data RAM are free while the default application runs."),
         "sipeed-m0s-dock": Board("sipeed-m0s-dock", "Sipeed M0S Dock", "Bouffalo BL616", "RISC-V E907 with FPU, 320 MHz", "wlan",
                                  note="The OCRAM (RAM) holds code, data, stacks and the heap; the WRAM (WIFI_RAM) the WLAN's buffers and lwIP's heap "
                                       "and pools. Console and flashing over the chip's own USB (no probe); not a coordinator."),

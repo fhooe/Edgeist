@@ -51,16 +51,17 @@ MCU-Link or KitProg3, or the Raspberry Pi over SSH (not an ESP board).
 
 Which boards take part: a board that cannot hold even the smallest part of the model is left
 out, and so are boards beyond the number of parts the model can be divided into; when no
-division fits, boards are left out one by one, status displays ("monitor": true) first, then
+division fits, boards are left out one by one, boards with a display ("monitor": true) first, then
 the smallest (RAM, then flash). --all-boards makes that an error (displays excepted). A display
-without a node runs its default firmware and shows the status; another board left out that
-still runs a node of an earlier scenario gets its default firmware back.
+without a node runs its default firmware; another board left out that still runs a node of an
+earlier scenario gets its default firmware back.
 
 ``--build-only`` stops after step 5's builds: the firmware of every node is linked (so it is
 known to fit its board), no board is touched and no status line is sent.
 
-Every phase is also sent as a status line into the network (UDP 7010); the boards with a
-display (MCBSTM32F200, Heltec WiFi Kit 8) show them.
+Every phase is also sent as a status line into the network (UDP 7010): the dashboards list them.
+The boards with a display (MCBSTM32F200, Heltec WiFi Kit 8) show the class a model reports and no
+status lines since 2026-11-25; built with -DEDGEIST_BOARD_DISPLAY=status they log these lines.
 
     python3 examples/train_compare/cluster_test.py --scenario mobilenet_v1
     python3 examples/train_compare/cluster_test.py --scenario all --lab examples/train_compare/lab_5boards.json
@@ -864,8 +865,8 @@ def run_scenario(args, lab, scenario, number, total, state):
         for board in members:
             if board["flash"] == "pi":
                 check_pi(board)
-        # Boards without a node: a display shows the status with its default firmware, another
-        # board that still runs a node of an earlier scenario gets its default firmware back.
+        # Boards without a node: a display keeps its default firmware, another board that still
+        # runs a node of an earlier scenario gets its default firmware back.
         for board in boards:
             if board in members:
                 continue

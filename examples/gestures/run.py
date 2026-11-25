@@ -15,10 +15,10 @@ For every class the script counts down, says "now", and you do the movement unti
 class is taught the board trains itself: micro batches of its windows, and with every new window
 one kept window of each class taught before (README.md). In the check a class counts as recognised
 when at least --require of its windows got it (0.8). The steps also go as status lines into the
-network (UDP 7010), like the board's own lines of every change of class ("Sensoren: Kippen 93 %"):
-the displays of the MCBSTM32F200 and the Heltec WiFi Kit 8 show them, and the dashboard
-(boards/common/tools/edgeist_dashboard.py). The result of the session, with its times, goes to
-build/gestures/run-<time>.json (--log).
+network (UDP 7010): the dashboards list them (boards/common/tools/edgeist_dashboard.py). The
+displays of the MCBSTM32F200 and the Heltec WiFi Kit 8 show the class the board recognises, which
+the board sends itself as a result, and nothing else: no steps, no status lines. The result of the
+session, with its times, goes to build/gestures/run-<time>.json (--log).
 
 Exit status: 0 when every class was recognised, 1 when not, 2 when the board did not answer.
 """
@@ -359,7 +359,7 @@ def describe(address, info, displays=None, out=print):
     if displays:
         out("Displays in the network: " + ", ".join(f"{name} ({address})" for address, name in displays))
     elif displays is not None:
-        out("No board with a display announces itself (MCBSTM32F200, Heltec WiFi Kit 8): the status lines still go into the network.")
+        out("No board with a display announces itself (MCBSTM32F200, Heltec WiFi Kit 8): the board still sends its class into the network.")
     if not info["training"]:
         raise ShowcaseError("this firmware was built without training (EDGEIST_ENABLE_TRAINING)")
     if not statistics or not info["rehearsal"]:

@@ -14,9 +14,10 @@
    computes the whole frozen backbone. --all-boards (or --boards a,b,...) puts further boards in
    between, which compute parts of the backbone; on 2026-11-23 such runs failed on the boards
    (a frame from one board to the next did not arrive; README.md), while the same clusters ran
-   bit-identically on this PC and this PC with one board passed. Boards with a status
-   display ("monitor" in the lab file: the MCBSTM32F200, the Heltec) show the progress instead of
-   computing (--with-displays: they compute too). A board whose node does not fit after all (its
+   bit-identically on this PC and this PC with one board passed. Boards with a display
+   ("monitor" in the lab file: the MCBSTM32F200, the Heltec, the two smallest) are left out
+   (--with-displays: they compute too). Their displays show the class a model reports, and no
+   status lines, since 2026-11-25; built with -DEDGEIST_BOARD_DISPLAY=status they log the progress. A board whose node does not fit after all (its
    build overflows: the default application keeps a RAM copy of the whole trainable image on every
    node) is left out, and the division is made again.
 2. Division: the frozen backbone (layers in front of the frozen prefix of showcase.json) evenly
@@ -35,7 +36,7 @@
 
 Every phase goes into <work>/state.json, which the dashboard shows (nodes, the division, which
 node infers and which one retrains, the loss of every epoch, the accuracy per digit), and as a
-status line into the network (UDP 7010: the displays of the MCBSTM32F200 and the Heltec show it).
+status line into the network (UDP 7010: the dashboards list it).
 
 The boards must reach this PC: it is node 0, and the boards connect to it on TCP port 47000.
 """
@@ -205,7 +206,7 @@ def choose_nodes(args, lab: dict) -> tuple[list[dict], dict]:
     if not args.with_displays and not args.boards:
         displays = [board["name"] for board in chosen if board.get("monitor")]
         if displays:
-            log(f"display boards show the status instead of computing: {', '.join(displays)} (--with-displays: they compute too)")
+            log(f"boards with a display are left out: {', '.join(displays)} (--with-displays: they compute too)")
         chosen = [board for board in chosen if not board.get("monitor")]
     if not chosen:
         raise ShowcaseError("no board of the lab file is on USB (or --boards names none)")
@@ -429,7 +430,7 @@ def main() -> int:
     parser.add_argument("--boards", action="append", default=[], help="the boards that take part, by name (default: those on USB)")
     parser.add_argument("--skip", action="append", default=[], help="a board to leave out")
     parser.add_argument("--head", help="the board that retrains the head (default: the one with the most RAM)")
-    parser.add_argument("--with-displays", action="store_true", help="boards with a status display compute as well")
+    parser.add_argument("--with-displays", action="store_true", help="boards with a display compute as well")
     parser.add_argument("--all-boards", action="store_true", help="every board on USB computes a part of the backbone (see README.md)")
     parser.add_argument("--trace-transport", action="store_true", help="the boards print what their cluster transport does (console)")
     parser.add_argument("--epochs", type=int, default=20, help="epochs of the retraining on the cluster (default 20)")

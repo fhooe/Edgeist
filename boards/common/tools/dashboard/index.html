@@ -125,6 +125,7 @@
     </section>
     <section>
       <h2>Log <span class="tabs"><button id="tab-status" class="active">status lines (UDP 7010)</button><button id="tab-run">coordinator</button></span></h2>
+      <div class="facts" id="display" title="The displays of the network show the classes the models recognise, and nothing else"></div>
       <div class="log" id="log"></div>
     </section>
   </div>
@@ -307,6 +308,8 @@ function drawLoss(losses, epochs) {
 }
 
 function renderLog(state) {
+  const rows = state.display?.rows || [];
+  $("display").textContent = `The displays show: ${rows.length ? rows.join(" · ") : "nothing (no model reports a class)"}`;
   const box = $("log");
   const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
   if (logTab === "status") {
