@@ -232,6 +232,10 @@ target_compile_definitions(edgeist_board_budget_tests PRIVATE EDGEIST_SOURCE_DIR
 edgeist_add_test(edgeist_sensor_teaching_tests test_sensor_teaching.cpp)
 target_include_directories(edgeist_sensor_teaching_tests PRIVATE ${PROJECT_SOURCE_DIR}/boards/common/app)
 target_compile_definitions(edgeist_sensor_teaching_tests PRIVATE EDGEIST_SOURCE_DIR="${EDGEIST_TEST_SOURCE_DIR}")
+# Where the samples of the sensor application come from (boards/common/app/sensor_streams.hpp): the
+# datagram of a sample, the queue between a sensor node and the board that processes its samples.
+edgeist_add_test(edgeist_sensor_streams_tests test_sensor_streams.cpp)
+target_include_directories(edgeist_sensor_streams_tests PRIVATE ${PROJECT_SOURCE_DIR}/boards/common/app)
 # The session of the gesture showcase (examples/gestures/run.py) against a stand-in board on the
 # loopback interface. On the PC only: a cross build runs test programs on its board, not scripts.
 if(NOT CMAKE_CROSSCOMPILING)

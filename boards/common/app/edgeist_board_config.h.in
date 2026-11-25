@@ -25,6 +25,9 @@
 #define EDGEIST_BOARD_STATUS_PORT @EDGEIST_BOARD_STATUS_PORT@U
 /* Commands to the application (UDP, edgeist_net_command()); 0: off. */
 #define EDGEIST_BOARD_COMMAND_PORT @EDGEIST_BOARD_COMMAND_PORT@U
+/* The samples a source of the sensor application sends to the board that processes them (UDP,
+   edgeist_net_datagram_*()). */
+#define EDGEIST_BOARD_SAMPLE_PORT @EDGEIST_BOARD_SAMPLE_PORT@U
 /* The stream of the application to its clients (TCP, edgeist_net_stream_*()); 0: off. */
 #define EDGEIST_BOARD_STREAM_PORT @EDGEIST_BOARD_STREAM_PORT@U
 
@@ -43,6 +46,12 @@
 /* 0: every layer with a trainable block is trained; N: only the layers from N on (FrozenLayerTraining). */
 #define EDGEIST_BOARD_FROZEN_PREFIX @EDGEIST_BOARD_FROZEN_PREFIX@U
 #define EDGEIST_BOARD_ARENA_BYTES @EDGEIST_BOARD_ARENA_BYTES@U
+/* Sensor application: the optimizer of its training (0 SGD, 1 momentum, 2 Adam, as
+   edgeist::OptimizerKind), the time steps its backward pass covers in LSTM and GRU layers, and the
+   largest norm of the gradient of a micro batch (0: not limited). */
+#define EDGEIST_BOARD_OPTIMIZER_KIND @_optimizer_kind@
+#define EDGEIST_BOARD_BPTT_WINDOW @EDGEIST_BOARD_BPTT_WINDOW@U
+#define EDGEIST_BOARD_CLIP_NORM @EDGEIST_BOARD_CLIP_NORM@F
 /* Sensor application: samples per second of every channel; whether the model gets the statistics
    of a window (1) or its samples (0), and the samples per window of the statistics; RAM for the
    windows kept of every taught class (rehearsal), 0: none. */
@@ -50,6 +59,19 @@
 #define EDGEIST_BOARD_SENSOR_STATISTICS @_sensor_statistics@
 #define EDGEIST_BOARD_SENSOR_WINDOW @EDGEIST_BOARD_SENSOR_WINDOW@U
 #define EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES @EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES@U
+/* Sensor application: where the samples come from and where the model runs
+   (boards/common/app/sensor_streams.hpp). SOURCE_ONLY 1: this board only sends the samples of its
+   sensors, under NAME, to the board at TARGET. Else it runs the model: on the samples of SOURCES
+   ("local" and "<name>:<channels>"), side by side as one window or (SEPARATE 1) one window per
+   source. CHANNELS names the channels of this board that are used (empty: all). */
+#define EDGEIST_BOARD_SENSOR_SOURCE_ONLY @_sensor_source_only@
+#define EDGEIST_BOARD_SENSOR_NAME "@EDGEIST_BOARD_SENSOR_NAME@"
+#define EDGEIST_BOARD_SENSOR_TARGET { @_sensor_target_0@U, @_sensor_target_1@U, @_sensor_target_2@U, @_sensor_target_3@U }
+#define EDGEIST_BOARD_SENSOR_CHANNELS "@EDGEIST_BOARD_SENSOR_CHANNELS@"
+#define EDGEIST_BOARD_SENSOR_SOURCES "@EDGEIST_BOARD_SENSOR_SOURCES@"
+#define EDGEIST_BOARD_SENSOR_SOURCE_COUNT @_sensor_source_count@U /* entries of SOURCES */
+#define EDGEIST_BOARD_SENSOR_REMOTE_COUNT @_sensor_remote_count@U /* those that are not "local" */
+#define EDGEIST_BOARD_SENSOR_SEPARATE @_sensor_separate@
 /* Camera application: size and rate of the camera's frames (0 x 0 in the other applications). */
 #define EDGEIST_BOARD_CAMERA_WIDTH @_camera_width@U
 #define EDGEIST_BOARD_CAMERA_HEIGHT @_camera_height@U
