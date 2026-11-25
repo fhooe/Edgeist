@@ -37,14 +37,19 @@ versioned separately.
     shows.
   - **On the boards**: both display boards were flashed that afternoon, as sinks from the demo
     dashboard (64 s for the two). The Heltec WiFi Kit 8 found its OLED, joined the lab's WLAN and
-    showed the class the CodeCell C6 sent: its user looked and confirmed it (one stream). The
-    MCBSTM32F200 found its display controller; once its Ethernet cable was plugged in it got its
-    address and showed the same class in letters three times the size of the font (`Kippen`,
-    `48 %`), which its user confirmed as well. Before that, without the boards: both build
-    without a warning (MCBSTM32F200: 129,688 of 131,072 bytes of RAM), the head's results were
-    read in the network (every 2.4 s from a cluster of two boards), a CodeCell C6 with the new
-    firmware printed a status line and kept a result out of its status lines, and the rows and
-    the double-size text are tested on the PC (`edgeist_display_results_tests`).
+    showed the class the CodeCell C6 sent: its user looked and confirmed it. The MCBSTM32F200
+    found its display controller; once its Ethernet cable was plugged in it got its address and
+    showed the same class in letters three times the size of the font (`Kippen`, `48 %`), which
+    its user confirmed as well. Several streams were tried with two results sent from the PC
+    beside the one of the C6 (`net_status.py --result 93 --stream pc1 --keep 300 Kippen`, and
+    `pc2` with `Schütteln`): both displays showed three rows, `Ruhe 45 %`, `pc1: Kippen 93 %`
+    and `pc2: Schütteln 71 %`, the MCBSTM32F200 twice the size of the font, the Heltec in its
+    small font (confirmed by a look at both); 15 s after the last of the two the RAM of the
+    MCBSTM32F200 held the one class in large letters again. Before that, without the boards:
+    both build without a warning (MCBSTM32F200: 129,688 of 131,072 bytes of RAM), the head's
+    results were read in the network (every 2.4 s from a cluster of two boards), a CodeCell C6
+    with the new firmware printed a status line and kept a result out of its status lines, and
+    the rows and the double-size text are tested on the PC (`edgeist_display_results_tests`).
 - **Demo dashboard** (`boards/common/tools/demo_dashboard`):
   - **Fixed: *Build only* and *Build and flash…* were greyed out** for every profile that was
     not saved or had unsaved changes, with only a faint line saying why; that was the state of

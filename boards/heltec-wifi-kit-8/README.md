@@ -113,8 +113,12 @@ of the network recognise, and nothing else**.
   (`tests/test_display_results.cpp`). Later that day the board was flashed with it from the demo
   dashboard: it found its OLED, joined the lab's WLAN (10.42.1.122), printed its address as a
   status line on the console only, and the OLED showed the class a CodeCell C6 in the same WLAN
-  recognised (the board's user looked and confirmed it). Not looked at: several streams as rows,
-  the idle screen, a class name with umlauts.
+  recognised (the board's user looked and confirmed it). Several streams were tried the same
+  afternoon, with two results sent from the PC beside the one of the C6
+  (`net_status.py --result 93 --stream pc1 --keep 300 Kippen`, and `pc2` with `Schütteln`): the
+  OLED showed three rows in its small font, `Ruhe 45 %`, `pc1: Kippen 93 %` and
+  `pc2: Schütteln 71 %` (confirmed by a look; three rows do not fit in double size). Not looked
+  at: the idle screen.
 
 ## Memory: the data RAM decides
 

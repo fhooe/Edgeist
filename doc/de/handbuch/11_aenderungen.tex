@@ -1085,7 +1085,13 @@ angeschlossene. Ein Modell ließ sich als eine von vier Arten mit wenigen Zahlen
         Das MCBSTM32F200 fand seinen Display-Controller; sobald sein Ethernet-Kabel steckte,
         bekam es seine Adresse und zeigte dieselbe Klasse in dreifacher Schriftgröße
         (\enquote{Kippen}, \enquote{48\,\%}; aus dem RAM des Boards gelesen und am Display
-        bestätigt).
-  \item[Offen] Auf beiden Displays mehrere Ströme als einzelne Zeilen und der Zustand ohne
-        Klasse.
+        bestätigt). Mehrere Ströme: Neben dem Ergebnis des C6 sendete der PC fünf Minuten lang
+        zwei benannte (\code{net_status.py --result 93 --stream pc1 --keep 300 Kippen}, ebenso
+        \code{pc2} mit \enquote{Schütteln}). Beide Displays zeigten drei Zeilen,
+        \enquote{Ruhe 45\,\%}, \enquote{pc1: Kippen 93\,\%} und
+        \enquote{pc2: Schütteln 71\,\%}: das MCB in doppelter Schriftgröße (aus dem RAM gelesen),
+        das Heltec in seiner kleinen Schrift; an beiden angesehen und bestätigt. 15~Sekunden nach
+        dem letzten der beiden stand im RAM des MCB wieder die eine Klasse in dreifacher
+        Schriftgröße.
+  \item[Offen] Auf beiden Displays der Zustand ohne Klasse.
 \end{description}

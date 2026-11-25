@@ -360,9 +360,11 @@ getrennt klassifizierten Quellen steht je Quelle eine Zeile (\enquote{c6: Kippen
 Beide Display-Boards wurden am 25.11.2026 aus dem Dashboard geflasht (64\,s für beide), und beide
 zeigten danach die Klasse, die das CodeCell~C6 erkannte (an den Boards angesehen und bestätigt):
 das \textbf{Heltec} im Labor-WLAN auf seinem OLED, das \textbf{MCBSTM32F200} auf seinem TFT in
-dreifacher Schriftgröße, sobald sein Ethernet-Kabel steckte. Ohne Netz zeigt ein Display-Board
-keine Klasse (das MCB dann nur seine Kopfzeile). Nicht angesehen: mehrere Quellen als einzelne
-Zeilen und der Zustand ohne Klasse.
+dreifacher Schriftgröße, sobald sein Ethernet-Kabel steckte. Mit zwei weiteren Ergebnissen vom PC
+(\code{net_status.py --result 93 --stream pc1 --keep 300 Kippen}, ebenso \code{pc2}) zeigten
+beide drei Zeilen, eine je Strom: das MCB in doppelter Schriftgröße, das Heltec in seiner kleinen
+Schrift (ebenfalls angesehen und bestätigt). Ohne Netz zeigt ein Display-Board keine Klasse (das
+MCB dann nur seine Kopfzeile); diesen Zustand hat noch niemand angesehen.
 \end{merke}
 
 \section{Wenn etwas nicht geht}\label{sec:fehler}

@@ -103,7 +103,13 @@ dashboard: its display controller answered and the default application ran. Once
 cable was plugged in it got its address by DHCP, and the display showed the class a CodeCell C6
 sent, `Kippen` and `48 %`, three times the size of the font: read from the board's RAM through
 the probe (the table of results and the rows the driver drew) and confirmed by a look at the
-display. Not looked at: several streams as rows, the smaller letters of long rows.
+display. Several streams were tried the same afternoon, with two results sent from the PC
+beside the one of the C6 (`net_status.py --result 93 --stream pc1 --keep 300 Kippen`, and `pc2`
+with `Schütteln`): the display showed three rows, `Ruhe 45 %`, `pc1: Kippen 93 %` and
+`pc2: Schütteln 71 %`, twice the size of the font (read from the RAM again, confirmed by a look).
+15 s after the last of the two the RAM held the class of the C6 alone again, three times the size
+of the font: a result that is not repeated leaves the display. Not looked at: rows in the size
+of the font (longer than 20 characters), the display without a class.
 
 ## Ethernet driver
 
