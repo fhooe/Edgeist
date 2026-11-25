@@ -99,9 +99,11 @@ Without the display (another board) the hooks are empty weak functions
 (`boards/common/firmware/board_status.c`). The class display was written on 2026-11-25 without
 the board in the lab: it builds without a warning, the rows it gets are tested on the PC
 (`tests/test_display_results.cpp`). Later that day the board was flashed with it from the demo
-dashboard: its display controller answered and the default application ran, but the board had no
-Ethernet link then (the PHY reported none), so no class reached it: how a class looks on the TFT
-has not been seen.
+dashboard: its display controller answered and the default application ran. Once its Ethernet
+cable was plugged in it got its address by DHCP, and the display showed the class a CodeCell C6
+sent, `Kippen` and `48 %`, three times the size of the font: read from the board's RAM through
+the probe (the table of results and the rows the driver drew) and confirmed by a look at the
+display. Not looked at: several streams as rows, the smaller letters of long rows.
 
 ## Ethernet driver
 

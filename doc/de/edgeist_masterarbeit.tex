@@ -839,8 +839,8 @@ Anzeige &
   Seit dem 25.11.2026 zeigen die Displays die Klasse, die ein Modell im Netz erkennt, mit ihrer
   Wahrscheinlichkeit in großer Schrift und nichts sonst (\code{board_display_rows()}; bis dahin
   ein Protokoll aller Statuszeilen); zweimal umgesetzt: TFT 320\,$\times$\,240 des MCBSTM32F200
-  (mit einer Klasse noch nicht angesehen) und OLED 128\,$\times$\,32 des Heltec (zeigte am
-  25.11.2026 die Klasse des CodeCell C6). Eine Schnittstelle
+  und OLED 128\,$\times$\,32 des Heltec; beide zeigten am 25.11.2026 die Klasse des CodeCell C6.
+  Eine Schnittstelle
   mit wenigen Grundformen (Balken, Kurve) zeigt alle Wahrscheinlichkeiten oder den Verlust auf
   dem Board. &
   Klasse als Text da (AP\,4, AP\,8) \\
@@ -997,8 +997,7 @@ S1 & Ein Board lernt Gesten, die Displays zeigen die Klasse &
   ihrem Namen ins Netz, beide Displays zeigen sie (seit dem 25.11.2026 nur noch sie). Seit dem
   25.11.2026 auch als Profile des Demo-Dashboards: auf einem Board, ein Modell über zwei
   Boards geteilt, und zwei Boards als Rohwert-Quellen für drei, die rechnen &
-  ein Durchlauf von Hand; ein Blick auf das Display des MCBSTM32F200 (das des Heltec zeigte am
-  25.11.2026 die Klasse) \\
+  ein Durchlauf von Hand (beide Displays zeigten am 25.11.2026 die Klasse) \\
 S2 & Die Kamera lernt Gegenstände &
   alles: MobileNetV3-Small in 1,3\,s je Bild auf dem Raspberry Pi, Klassen über das Netz
   gelernt, Bilder mit Vorhersage als Video &
@@ -1104,8 +1103,9 @@ zeigt).
 MCBSTM32F200 und der Heltec waren an diesem Tag nicht im Netz: Der Heltec tritt dem
 Labor-WLAN erst mit neu gebauter Firmware bei (\code{prepare.py heltec --display}), und wie die
 Zeilen auf beiden Displays aussehen, war noch nicht angesehen. Am 25.11.2026 wurden beide
-geflasht: Das OLED des Heltec zeigte die Klasse des CodeCell C6; das MCBSTM32F200 hatte keinen
-Ethernet-Link, sein Display ist mit einer Klasse noch nicht angesehen. (3) Für eine Vorführung ohne
+geflasht, und beide zeigten die Klasse des CodeCell C6: das OLED des Heltec und, sobald sein
+Ethernet-Kabel steckte, das TFT des MCBSTM32F200; offen ist hier nur noch, wie mehrere Ströme
+als einzelne Zeilen aussehen. (3) Für eine Vorführung ohne
 Tastatur die Ansicht V5; sie gibt es seit dem 25.11.2026 (nächster Absatz).
 
 \textbf{Seit dem 25.11.2026: der Showcase als Profil.} Das Demo-Dashboard

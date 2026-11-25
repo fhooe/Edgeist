@@ -141,11 +141,10 @@ run is everything a board lying on the table can show.
   switched the flash controller back to memory mode without waiting until the controller had
   finished its last transfer, as the vendor's driver asks; the next read of the mapped flash then
   never returned. With the wait: 10 of 10. The default application had not run into it.
-* **Still to do**: one session with the movements done by a hand (`run.py` writes the numbers),
-  and a look at the display of the MCBSTM32F200. Since 2026-11-25 the displays show the class
-  only, in large letters; that afternoon both display boards were flashed with it, and the OLED
-  of the Heltec showed the class the CodeCell C6 sent (its user confirmed it). The MCBSTM32F200
-  had no Ethernet link then.
+* **Still to do**: one session with the movements done by a hand (`run.py` writes the numbers).
+  Since 2026-11-25 the displays show the class only, in large letters; that afternoon both
+  display boards were flashed with it, and both showed the class the CodeCell C6 sent, the OLED
+  of the Heltec and the TFT of the MCBSTM32F200 (their user confirmed it).
 
 ## The showcase as profiles of the demo dashboard
 

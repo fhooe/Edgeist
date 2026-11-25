@@ -362,7 +362,7 @@ nodes; no display).
 | What the head sends for the displays | read on UDP 7010: `class<TAB><TAB>Kippen<TAB>36` every 2.4 s (63 of them in the run), and besides them only status lines (`Quelle c6: sendet`, the steps of the session); the page showed `Kippen` and `36 %` as a display would |
 | A status line and a result sent from the PC to the CodeCell C6 (its console prints status lines) | `Status: Testzeile vom PC` printed, the result not: it went to the table of results |
 | The shipped `s1_c6.json`, opened and flashed without saving it first | saved under its name, the C6 running the showcase again 80 s later |
-| The two display boards, flashed as the sinks of that profile (`"sinks": true`, only these two) | built and flashed in 64 s; the Heltec WiFi Kit 8 found its OLED, joined the WLAN and showed the class the C6 sent (its user confirmed it); the MCBSTM32F200 found its display controller but had no Ethernet link |
+| The two display boards, flashed as the sinks of that profile (`"sinks": true`, only these two) | built and flashed in 64 s; the Heltec WiFi Kit 8 found its OLED, joined the WLAN and showed the class the C6 sent (its user confirmed it); the MCBSTM32F200 found its display controller and, once its Ethernet cable was plugged in, showed the same class in letters three times the size of the font (confirmed too) |
 
 Found on the way: the PSOC kit as a source sent nothing, because lwIP had no UDP control block
 left for the datagrams while DHCP held one (`MEMP_NUM_UDP_PCB` was 5, now 7); a cluster with a
@@ -374,9 +374,8 @@ restarted without a word on its streams. The head is flashed first now, it sends
 frame at least once a second, and a worker that hears nothing from its head for 8 s brings its
 streams up again.
 
-**Not checked**: the display of the MCBSTM32F200 with a class (the board had no Ethernet link
-when it was flashed), and on the Heltec anything but one stream (several streams as rows, the
-idle screen); the rows and the large letters are tested on the PC
+**Not checked**: on the two displays anything but one stream (several streams as rows, the
+state without a class); the rows and the large letters are tested on the PC
 (`tests/test_display_results.cpp`);
 a session with movements done by a hand; other boards as nodes or sources (the Raspberry Pi, the
 NUCLEO-N657X0-Q from RAM, the ESP32 boards, the Sipeed M0S Dock build, are not flashed from this
