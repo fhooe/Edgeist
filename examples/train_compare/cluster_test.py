@@ -300,8 +300,7 @@ def read_mac(port):
         result = subprocess.run([IDF_PYTHON, "-m", "esptool", "--port", port, "read-mac"], capture_output=True, text=True, timeout=60)
     except subprocess.TimeoutExpired:
         return None
-    found = re.findall(r"MAC:\s*([0-9a-f:]{17})", result.stdout, re.IGNORECASE)
-    return found[0].lower() if result.returncode == 0 and found else None
+    return net_addresses.esptool_mac(result.stdout) if result.returncode == 0 else None
 
 
 def usb_id(port):

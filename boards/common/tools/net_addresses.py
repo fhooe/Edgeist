@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -54,6 +55,15 @@ def route_kind(address: str) -> str:
     if routes[0].get("type") == "local":
         return "local"
     return "routed" if routes[0].get("gateway") else "link"
+
+
+def esptool_mac(text: str) -> str | None:
+    """The MAC address in the output of `esptool read-mac`, in lower case, or None. A chip that also
+    has an 802.15.4 radio (ESP32-C6) prints its 8-byte address as "MAC:" and the 6-byte one, which
+    its WLAN uses and the lab files name, as "BASE MAC:"."""
+    six = r"((?:[0-9a-f]{2}:){5}[0-9a-f]{2})(?![0-9a-f:])"
+    found = re.findall(r"BASE MAC:\s*" + six, text, re.IGNORECASE) or re.findall(r"(?<![A-Z_] )\bMAC:\s*" + six, text, re.IGNORECASE)
+    return found[0].lower() if found else None
 
 
 #: Boards whose board_name() is not their directory's name in capitals.

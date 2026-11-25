@@ -45,6 +45,7 @@ sys.dont_write_bytecode = True  # no __pycache__ in the sources
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, HERE)
+from net_addresses import esptool_mac  # noqa: E402
 from net_discover import parse  # noqa: E402
 
 PORT = 47000
@@ -149,8 +150,7 @@ def mac_of_port(port, work):
                          timeout=60, check=False)
     except Failure:
         return None
-    found = re.findall(r"MAC:\s*([0-9a-f:]{17})", text, re.IGNORECASE)
-    return found[0].lower() if code == 0 and found else None
+    return esptool_mac(text) if code == 0 else None
 
 
 def local_address(remote):

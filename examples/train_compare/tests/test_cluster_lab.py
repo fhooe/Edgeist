@@ -122,6 +122,16 @@ class AddressCheckTest(unittest.TestCase):
     """net_addresses.py, which cluster_test.py and the showcase run before flashing: how it reads the
     kernel's neighbour table, and which answers it counts as conflicts. No network is used."""
 
+    def test_the_mac_esptool_reports(self):
+        # An ESP32 prints its MAC (twice); an ESP32-C6, which has an 802.15.4 radio as well, prints the
+        # 8-byte address as "MAC:" and the one of its WLAN, which the lab file names, as "BASE MAC:".
+        esp32 = "esptool v5.1.0\nChip type:          ESP32-D0WD-V3\nMAC:                B8:D6:1A:00:00:0C\nMAC:                b8:d6:1a:00:00:0c\n"
+        c6 = "Chip type:          ESP32-C6FH8 (QFN32) (revision v0.2)\nMAC:                cc:ba:97:ff:fe:00:00:c6\nBASE MAC:           cc:ba:97:00:00:c6\nMAC_EXT:            ff:fe\n"
+        self.assertEqual(net_addresses.esptool_mac(esp32), "b8:d6:1a:00:00:0c")
+        self.assertEqual(net_addresses.esptool_mac(c6), "cc:ba:97:00:00:c6")
+        self.assertIsNone(net_addresses.esptool_mac("A fatal error occurred: Could not open /dev/ttyUSB7"))
+        self.assertIsNone(net_addresses.esptool_mac("MAC:                cc:ba:97:ff:fe:00:00:c6\n"))  # no 6-byte address: nothing to compare
+
     def test_the_lab_files_use_distinct_addresses(self):
         for name in ("lab_5boards.json", "lab_mixed.json"):
             with self.subTest(name):
