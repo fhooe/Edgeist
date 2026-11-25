@@ -780,9 +780,20 @@ $T record --time 30 --out daten.csv
         Klassen nacheinander anlernen, ohne dass die letzte die früheren überschreibt.
         \emph{Namen:} \code{EDGEIST_BOARD_LABELS} nennt eine Datei mit einem Klassennamen je
         Zeile; die Statuszeile lautet dann \enquote{Sensoren: Kippen 93\,\%}.
+  \item[Seit dem 25.11.2026] über mehrere Boards (\pfad{sensor_streams.hpp},
+        Abschnitt~\ref{sec:demo-dashboard}). Ein Board ist \emph{Quelle}
+        (\code{EDGEIST_BOARD_SENSOR_ROLE=source}: Es sendet jeden Abtastwert an das Board in
+        \code{EDGEIST_BOARD_SENSOR_TARGET}, UDP-Port 7014, und rechnet kein Modell) oder
+        \emph{Knoten}. Ein Knoten nimmt Abtastwerte seiner eigenen Sensoren, von Quellen oder von
+        beidem (\code{EDGEIST_BOARD_SENSOR_SOURCES}, etwa \code{local,psoc:6};
+        \code{EDGEIST_BOARD_SENSOR_FUSION}: \code{fused} oder \code{separate}) und rechnet das
+        Modell allein oder, mit \code{EDGEIST_BOARD_PEERS}, seine Schichten als Knoten eines
+        Clusters; Knoten~0 führt die anderen. Das Demo-Dashboard stellt solche Aufbauten als
+        Profile zusammen, baut und flasht sie.
   \item[Befehle] über den neuen Befehlskanal der Netzwerkschicht (UDP-Port 7012,
         \code{edgeist_net_command()}, Antwort an den Absender): \code{info}, \code{watch on|off},
-        \code{label <k>|off}, \code{save}, \code{forget}, \code{record on|off}.
+        \code{label <k>|off}, \code{save}, \code{forget}, \code{record on|off}; seit dem
+        25.11.2026 auch \code{weights <offset> <bytes>} (auf jedem Knoten) und \code{sources}.
   \item[Startmodell] \pfad{examples/sensors/model.hex}: MLP mit 200 Eingängen (25 Schritte
         $\times$ 8 Kanäle), 16 versteckten Einheiten und 3 Klassen mit zufälligen Werksgewichten.
         Was die Klassen bedeuten, bestimmt allein das Anlernen.

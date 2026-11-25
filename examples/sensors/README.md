@@ -24,6 +24,12 @@ python3 boards/common/tools/sensor_teach.py 192.168.178.96 save                 
 [`examples/gestures`](../gestures/README.md) is a showcase built on it: a board learns three
 movements one after the other, and the displays in the network show the class by its name.
 
+One board can do all of it, as above. The work can also be spread
+([several boards](#several-boards-sources-nodes-a-cluster) below): boards that only read their
+sensors and send the samples, and boards that share the layers of the model. The demo dashboard
+([`boards/common/tools/demo_dashboard`](../../boards/common/tools/demo_dashboard/README.md)) puts
+such a configuration together on a web page, builds and flashes it and leads through the teaching.
+
 ## How it works
 
 ```text
@@ -67,17 +73,33 @@ movements one after the other, and the displays in the network show the class by
 
 | Command | Answer, effect |
 | --- | --- |
-| `info` | `info board=... channels=accel_x:m/s2,... rate=25 steps=25 hop=12 classes=3 generation=1 updates=0 training=1 input=samples rehearsal=13`, and `labels=Ruhe,Kippen,Schütteln` when the classes have names |
+| `info` | what the board is and holds: `info board=... role=alone node=0/1 layers=0-4 model=e11100cf trainable=1292 own=1292 crc=80d71958 generation=1 persistent=1 capacity=524208 training=1`, then what it samples: `channels=accel_x:m/s2,... rate=25 steps=25 hop=12 classes=3 updates=0 input=samples rehearsal=13 kept=0,11,0 fusion=fused streams=c6:8 sources=local:8:sensors cluster=up`, and `labels=Ruhe,Kippen,Schütteln` when the classes have names ([the fields](#what-info-says) below) |
+| `weights <offset> <bytes>` | bytes of the board's trainable image (at most 448 at a time), as hex: `weights 0 448 3f1a...` |
+| `sources` | what arrived of every source: `sources strangers=0 c6:6:alive:received=2274:lost=42:late=0:repeated=0:skipped=3:mismatched=0 ...` |
 | `watch on` / `watch off` | every prediction: `pred class=2 p=0.403 scores=0.343,0.254,0.403 window=17 us=3519`; while teaching also `train class=1 loss=0.765 windows=5 updates=2` (a micro batch: its mean loss and its samples, the kept windows of other classes included) |
-| `label <k>` / `label off` | the following windows train the model with class k, each together with one kept window of every class taught before ([teaching](#teaching-one-class-after-the-other-rehearsal) below): micro batches of `EDGEIST_BOARD_BATCH_SIZE` (5) samples, SGD with `EDGEIST_BOARD_LEARNING_RATE`. Answer: `ok label 1`, with the name when the class has one: `ok label 1 (Kippen)` |
-| `save` | the trained weights as a new checkpoint generation: `ok saved generation 1` |
-| `forget` | the factory weights again (the checkpoints stay until the next `save`); the kept windows go as well |
+| `label <k>` / `label off` | the following windows train the model with class k, each together with one kept window of every class taught before ([teaching](#teaching-one-class-after-the-other-rehearsal) below): micro batches of `EDGEIST_BOARD_BATCH_SIZE` (5) samples, with `EDGEIST_BOARD_LEARNING_RATE`. Answer: `ok label 1`, with the name when the class has one: `ok label 1 (Kippen)`. `label <k> <stream>` takes the windows of one stream only |
+| `save` | the trained weights as a new checkpoint generation, in a cluster on every node: `ok saved generation 1`; `error ...` with the reason when a node cannot keep them |
+| `forget` | the factory weights again, in a cluster on every node (the checkpoints stay until the next `save`); the kept windows go as well |
 | `record on` / `record off` | every sample: `s <ms> <value> <value> ...` (`sensor_teach.py record` writes a CSV) |
 
 A change of the predicted class goes to the console and, as a status line, into the network:
 `Sensoren: Klasse 1 46 %`, or with [names](#names-of-the-classes) `Sensoren: Kippen 93 %`. The
 MCBSTM32F200 and the Heltec WiFi Kit 8 show it on their displays; with a name of up to nine
 characters the line fits a row of the smaller one (25 characters).
+
+### What `info` says
+
+| Field | |
+| --- | --- |
+| `role` | `alone` (the board runs the whole model), `head` (node 0 of a cluster), `worker`, or `source` (it only sends its samples; a source says `name=`, `target=`, `sent=`, `failed=` and nothing of a model) |
+| `node`, `layers` | its node number of how many, and the layers it runs: `node=1/3 layers=1-2` is layer 1 |
+| `model` | the CRC-32 of the model image, by which a tool knows which model the board runs |
+| `trainable`, `own`, `crc` | the bytes of its trainable image; how many of them its own layers train; the CRC-32 over those, in the order of the layers (weights, then bias): what a tool that read them with `weights` compares |
+| `generation`, `persistent`, `capacity` | its checkpoint generation; whether it can keep the weights at all; the largest trainable image a checkpoint slot of the board holds |
+| `streams`, `sources`, `fusion`, `cluster` | head and board alone: the windows it builds (`name:channels`), where their samples come from (`name:channels:sensors\|alive\|silent`), and whether the session with the workers stands |
+| `kept` | the windows it keeps of every class |
+
+A worker answers `info` and `weights` only; the head of its cluster takes the other commands.
 
 ## The model input: samples or statistics
 
@@ -121,6 +143,89 @@ set would give them.
 application; without it, a `labels.txt` next to the model is taken, and without that the classes
 are numbers. The names are embedded in the firmware; they appear in the status line, in the answer
 to `label`, in `info`, and on the console at start (`Sensors: class 1 is "Kippen"`).
+
+## Several boards: sources, nodes, a cluster
+
+A board has one of two jobs (`EDGEIST_BOARD_SENSOR_ROLE`):
+
+* A **source** reads its sensors and sends every sample to the board at
+  `EDGEIST_BOARD_SENSOR_TARGET`. It runs no model and keeps nothing.
+* A **node** (the default) runs the model. Alone it runs every layer. With `EDGEIST_BOARD_PEERS`
+  it is a node of a cluster, as in the default application: node 0, the **head**, takes the
+  samples, builds the windows and leads the other nodes, the **workers**, through every inference
+  and every training step; each node computes its layers (`EDGEIST_BOARD_SPLIT`) and trains and
+  keeps their weights. `save` is a two-phase commit on every node, `forget` gives every node the
+  weights of its firmware again.
+
+| Setting | Default | |
+| --- | --- | --- |
+| `EDGEIST_BOARD_SENSOR_ROLE` | `node` | `node` or `source` |
+| `EDGEIST_BOARD_SENSOR_NAME` | | up to 8 characters: the name a source sends its samples under; the name of a node's own sensors where the streams are named |
+| `EDGEIST_BOARD_SENSOR_TARGET` | | source: the IPv4 address of the board that processes its samples |
+| `EDGEIST_BOARD_SENSOR_CHANNELS` | all | the channels of this board that are used, by name: `accel_x,accel_y,accel_z` |
+| `EDGEIST_BOARD_SENSOR_SOURCES` | `local` | node: where its samples come from, in the order of the model input: `local` (its own sensors) and `<name>:<channels>` for a source, as `local,psoc:6` or `c6:6,psoc:6` (at most 4) |
+| `EDGEIST_BOARD_SENSOR_FUSION` | `fused` | several sources: `fused` (their channels side by side are one window, with one class) or `separate` (one window per source, each through the same model; they need the same number of channels) |
+| `EDGEIST_BOARD_SAMPLE_PORT` | 7014 | UDP port of the samples |
+| `EDGEIST_BOARD_OPTIMIZER` | `sgd` | `sgd`, `momentum` or `adam` |
+| `EDGEIST_BOARD_BPTT_WINDOW` | 0 | time steps the backward pass covers in LSTM and GRU layers; a model with such layers cannot be trained with 0 |
+| `EDGEIST_BOARD_CLIP_NORM` | `0.0` | largest L2 norm of the gradient of a micro batch (with a decimal point); 0.0: not limited |
+| `EDGEIST_BOARD_FROZEN_PREFIX` | 0 | train only the layers from this one on |
+
+All nodes of a cluster need the same model and the same training settings; the head alone needs
+the sources and the rehearsal. The demo dashboard writes these settings for every board of a
+profile.
+
+**The datagram of a sample** (`boards/common/app/sensor_streams.hpp`), one per sample, to UDP
+port 7014 of the node, all numbers little-endian:
+
+| Offset | Bytes | |
+| ---: | ---: | --- |
+| 0 | 4 | `EGSM` |
+| 4 | 1 | version, 1 |
+| 5 | 1 | n: the number of channels, 1 to 16 |
+| 6 | 2 | flags; bit 0: a sensor could not be read for this sample |
+| 8 | 4 | sequence: one more with every sample |
+| 12 | 4 | time of the sample on the source's clock, ms |
+| 16 | 8 | the name of the source, filled up with zero bytes |
+| 24 | 4n | the value of every channel, float32, in its unit |
+| 24 + 4n | 4n | the typical magnitude of every channel: the node divides by it |
+
+A datagram describes itself, so the node needs no table of the source's channels; what the build
+of the node fixes is the name of every source and how many channels it sends. Nothing is
+acknowledged: with 25 samples per second a lost datagram is a sample the node repeats.
+
+**Two clocks.** A source samples on its clock, the node builds its windows on its own, one
+sample of every source per tick. Between them every source has a queue on the node (`SampleFifo`,
+8 samples): when none waits at a tick, the node takes the newest sample again; when more than
+three wait (the source's clock runs ahead, or a burst came after a pause), the oldest ones are
+left out, so that the node is never more than three samples behind a source. A source without a
+sample for a second is *silent*: a window that needs it starts again when it is back, and a
+status line says so (`Quelle psoc: keine Daten`). `sources` counts what happened.
+
+**A node that goes away.** When a worker does not answer, the head stops classifying, says
+`Verbund: getrennt`, brings every stream up again and starts the session anew (`Verbund: bereit`).
+Every node then takes the weights of its last checkpoint: a worker that was reset has them
+anyway, and the layers of the nodes must fit each other. What was taught since the last `save`
+is lost in that case. A board that is reset says nothing on its TCP streams, and a worker has
+nothing to send that would find out; so the head sends every worker a frame at least once a
+second (one that changes nothing, when no window went through them), and a worker that hears
+nothing from its head for 8 s brings its streams up again. A head answers commands while it
+waits for its workers (`info`: `cluster=down`); a worker that is connecting answers between two
+tries of 5 s.
+
+**A board that cannot keep the weights.** A checkpoint slot of the board must hold the trainable
+image (in a cluster the complete one, on every node). Where it does not, the board runs the model
+all the same: it starts from the weights of its firmware, says `persistent=0`, and `save` is
+refused with the reason. The trained weights can be read from the nodes (`weights`; the demo
+dashboard's *Collect from the nodes*) and flashed as the weights of a firmware. A cluster with
+such a node has no checkpoint to go back to after a node was lost: every node then takes the
+weights of its firmware.
+
+Run on the boards on 2026-11-25 (numbers in the
+[demo dashboard's README](../../boards/common/tools/demo_dashboard/README.md#checked-on-the-boards-2026-11-25)):
+the CodeCell C6 and the PSOC Edge E84 AI Kit as two nodes of one model over WLAN (a window in
+9.6 ms); both as sources of a NUCLEO-F767ZI that leads a NUCLEO-H563ZI and a FRDM-MCXN947 (a
+window in 0.64 ms).
 
 ## The model
 

@@ -68,7 +68,7 @@
 
 \title{Edgeist -- Quick-Start}
 \subtitle{Jede Funktion mit einem Beispiel, das sofort läuft}
-\date{Stand: 24.~November~2026 \quad·\quad Edgeist 2.1.0}
+\date{Stand: 25.~November~2026 \quad·\quad Edgeist 2.1.0}
 \author{}
 
 \begin{document}
@@ -133,7 +133,7 @@ OpenOCD (ST und Distribution), pyOCD, STM32CubeProgrammer & Flashen; welches Boa
 \begin{lstlisting}[style=sh]
 cmake --preset host-release
 cmake --build --preset host-release
-ctest --preset host-release --output-on-failure     # 101 Tests
+ctest --preset host-release --output-on-failure     # 102 Tests
 python3 -m unittest discover -s nmcm/tests -p "test_*.py"
 python3 -m unittest discover -s examples/train_compare/tests -p "test_*.py"
 \end{lstlisting}
@@ -506,6 +506,15 @@ nacheinander, die Displays des MCBSTM32F200 und des Heltec zeigen die erkannte K
 \begin{lstlisting}[style=sh]
 python3 examples/gestures/prepare.py c6    # bauen, flashen (psoc: das PSOC-Kit)
 python3 examples/gestures/run.py           # anlernen, prüfen, speichern, zusehen
+\end{lstlisting}
+
+\textbf{Demo-Dashboard} (\pfad{boards/common/tools/demo_dashboard/README.md}): Derselbe Showcase
+und seine Umbauten als Profile aus Datenquellen, Verarbeitungsknoten und Datensenken: Boards
+wählen, Modell definieren, bauen und flashen, mit einem Knopf je Klasse anlernen, Gewichte von
+den Knoten einsammeln.
+
+\begin{lstlisting}[style=sh]
+python3 boards/common/tools/demo_dashboard/demo_dashboard.py   # dann http://127.0.0.1:8092
 \end{lstlisting}
 
 \begin{lstlisting}[style=out]

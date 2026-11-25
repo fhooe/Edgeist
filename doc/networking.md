@@ -131,6 +131,19 @@ have it (lwip: a UDP pcb served from `edgeist_net_poll()`; espidf, esp8266 and l
 the service task and a queue); the sensor application and the camera application use it
 (`examples/sensors/README.md`, `examples/camera/README.md`, `boards/common/tools/sensor_teach.py`).
 
+**Datagrams between boards.** For data that one board sends to another as it comes: the sensor
+application of a board that only collects sends every sample to the board that processes it
+(`examples/sensors/README.md`, "Several boards"). `edgeist_net_datagram_send(address, port, data,
+length)` sends up to `EDGEIST_NET_DATAGRAM_BYTES` (160) as one UDP datagram and needs no open port;
+`edgeist_net_datagram_open(port, storage, bytes)` listens on one UDP port
+(`EDGEIST_BOARD_SAMPLE_PORT`, 7014, for the samples) and `edgeist_net_datagram_receive()` hands
+out the oldest datagram that waits, with its sender. On bare-metal lwIP the waiting datagrams are
+kept in the storage the application gives (a slot of 168 bytes each; what arrives while all are
+taken is dropped), served from `edgeist_net_poll()` like the commands; on the socket stacks they
+wait in the socket buffer of the stack and the storage is not used. Nothing is acknowledged. The
+lwIP configuration has seven UDP control blocks for it (DHCP, echo, announcement, status lines,
+commands, datagrams, one spare): with five, a board on DHCP had none left for its datagrams.
+
 **A stream to several clients.** For data that programs on the network follow as it comes, the
 application opens a stream (`edgeist_net_stream_open(name, port)`) and hands it messages
 (`edgeist_net_stream_send(head, body)`); the board listens on the TCP port

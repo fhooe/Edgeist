@@ -8,6 +8,74 @@ versioned separately.
 
 ## Unreleased
 
+### Demo dashboard; the sensor application over several boards (2026-11-25)
+
+- **New: the demo dashboard** (`boards/common/tools/demo_dashboard`, port 8092), a third web page
+  beside the showcase dashboard and the control dashboard. A demonstration is a **profile**:
+  data sources (boards with sensors and the channels that are used), processing nodes (the boards
+  that run the model and the layers of each) and data sinks (boards with a display; the page
+  itself always), with the model, the classes and the training. A profile is opened, changed and
+  saved under another name; the gesture showcase is shipped as three
+  (`examples/gestures/profiles`: on one board, one model split over the CodeCell C6 and the PSOC
+  Edge E84 AI Kit, and both as sources of raw values for NUCLEO-F767ZI, NUCLEO-H563ZI and
+  FRDM-MCXN947). The page checks a profile while it is put together (the model against the
+  sources and the classes, every node against its board, whether every node can keep the trained
+  weights), builds and flashes it (`deploy.py`, with the functions of `cluster_test.py`), leads
+  through teaching, checking and saving (the boards compute, the PC only tells the class), and
+  reads the weights and biases from the nodes (*Collect from the nodes*) and flashes them again.
+  A model is defined on the page (MLP, convolution over time, GRU, LSTM; written with the
+  exporter's graph builder and NumPy), loaded from two files or from the repository, and kept
+  after a training.
+- **The sensor application** (`boards/common/app/app_sensors.cpp`, new `sensor_streams.hpp`):
+  - **A board as a source** (`EDGEIST_BOARD_SENSOR_ROLE=source`): it reads its sensors and sends
+    every sample as a datagram to the board at `EDGEIST_BOARD_SENSOR_TARGET` (UDP 7014); no model.
+  - **Samples from other boards** (`EDGEIST_BOARD_SENSOR_SOURCES`, as `local,psoc:6`): a node
+    takes one sample of every source per tick of its own clock, from a queue per source that
+    repeats the newest sample when none waits and leaves out the oldest when more than three do.
+    `EDGEIST_BOARD_SENSOR_FUSION`: all sources side by side in one window (`fused`), or a window
+    per source through the same model (`separate`). `EDGEIST_BOARD_SENSOR_CHANNELS` names the
+    channels of a board that are used.
+  - **A node of a cluster**: with `EDGEIST_BOARD_PEERS` the application runs its layers of the
+    model, as the default application does: node 0 takes the samples and leads the workers
+    through inference and training, `save` commits on every node, `forget` gives every node the
+    weights of its firmware. A worker that does not answer is waited for and the session started
+    again, every node on its last checkpoint. Before, the application ran on one board only (the
+    build refused `EDGEIST_BOARD_PEERS`).
+  - **A board that cannot keep the weights** (its checkpoint slot is smaller than the trainable
+    image) runs the model all the same, says `persistent=0`, and `save` is refused with the
+    reason. Before, the application stopped at start.
+  - New commands: `weights <offset> <bytes>` (the trainable image as hex, on every node),
+    `sources` (what arrived of every source), `label <k> <stream>` (teach with one stream).
+    `info` also says `role`, `node`, `layers`, `model`, `trainable`, `own`, `crc`, `persistent`,
+    `capacity`, `kept`, `fusion`, `streams`, `sources` and `cluster`; a worker and a source
+    answer it too.
+  - New settings for the training: `EDGEIST_BOARD_OPTIMIZER` (`sgd`, `momentum`, `adam`),
+    `EDGEIST_BOARD_BPTT_WINDOW` and `EDGEIST_BOARD_CLIP_NORM`; `EDGEIST_BOARD_FROZEN_PREFIX` now
+    also in this application. Models with LSTM, GRU and convolution layers can be taught.
+  - The memory for sources follows the build: a board alone with its own sensors takes none
+    (the FRDM-MCXN947 has 3 KiB of RAM left with the default arena).
+- **Network layer**: datagrams between boards, `edgeist_net_datagram_open()`, `_receive()` and
+  `_send()` (`edgeist_net.h`), on lwIP without an RTOS and on the socket stacks. lwIP gets seven
+  UDP control blocks instead of five: with DHCP, echo, announcement, status lines and commands a
+  board on DHCP had none left.
+- **Distributed library**: `Coordinator::push_trainable(offset, bytes)` writes a range of node
+  0's trainable image to the workers that hold it, for weights that did not come from the
+  session's training.
+- **`edgeist-plan-model describe`** (the control dashboard's planner) lists the blocks of the
+  trainable image, layer by layer (`"blocks"`).
+- **Tests**: `edgeist_sensor_streams_tests` (the datagram of a sample, the queue between a source
+  and a node, the settings); `test_weights_from_outside_reach_every_node` in the distributed
+  tests; `boards/common/tools/demo_dashboard/tests` (59 tests against stand-in boards on the
+  loopback interface, a step of the workflow).
+- **Run on the boards on 2026-11-25**: the three shipped profiles, flashed from the dashboard
+  (five boards in 70 s once built); a window through CodeCell C6 and PSOC kit over WLAN in 9.6 ms,
+  through three Ethernet boards in 0.6 ms; fused and separate sources; a model whose weights do
+  not fit the checkpoint slot of the NUCLEO-H563ZI (refused `save`, weights collected, nodes
+  flashed with them, the same CRCs afterwards); resets of a worker and of the head (the session
+  back after 3 to 5 s, weights and generation of the checkpoint); a convolution and a GRU model
+  of the form on the CodeCell C6. Not checked: the displays, a session with movements done by a
+  hand. Numbers in `boards/common/tools/demo_dashboard/README.md`.
+
 ### Gesture showcase; the sensor application learns classes one after the other (2026-11-24)
 
 - **New: `examples/gestures`**, the showcase S1 of `doc/roadmap.md`: a board with a motion

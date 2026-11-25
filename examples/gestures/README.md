@@ -17,6 +17,10 @@ python3 examples/gestures/prepare.py c6     # builds the firmware and flashes th
 python3 examples/gestures/run.py            # leads through teaching, checking and saving: 2 min, then watches
 ```
 
+The same showcase, and what can be rebuilt from it, is a set of profiles of the demo dashboard
+([below](#the-showcase-as-profiles-of-the-demo-dashboard)): there the boards are chosen on a
+web page, built and flashed from it, and taught with a click per class.
+
 ## What you need
 
 | Role | Board | What it runs |
@@ -139,6 +143,31 @@ run is everything a board lying on the table can show.
 * **Still to do**: one session with the movements done by a hand (`run.py` writes the numbers),
   and the look of the two displays, once the MCBSTM32F200 and the Heltec are in the network.
 
+## The showcase as profiles of the demo dashboard
+
+```bash
+python3 boards/common/tools/demo_dashboard/demo_dashboard.py          # then open http://127.0.0.1:8092
+```
+
+The demo dashboard ([`boards/common/tools/demo_dashboard`](../../boards/common/tools/demo_dashboard/README.md))
+describes a demonstration as data sources, processing nodes and data sinks. [`profiles/`](profiles)
+holds this showcase in three forms; each is opened on the page, changed there and saved under a
+name of your own:
+
+| Profile | Who reads the sensors | Who runs the model | |
+| --- | --- | --- | --- |
+| `s1_c6.json` | the CodeCell C6 | the CodeCell C6 | what `prepare.py c6` builds |
+| `s1_c6_psoc_split.json` | the CodeCell C6 | the CodeCell C6 `Linear` and `ReLU`, the PSOC Edge E84 AI Kit the second `Linear` and `Softmax` | one model over two boards on WLAN: both train and keep their layers |
+| `s1_raw_three_nodes.json` | the CodeCell C6 and the PSOC kit: each sends the six channels of its motion sensor as raw values | NUCLEO-F767ZI, NUCLEO-H563ZI and FRDM-MCXN947, one layer block each | the sensor boards only collect; each of them is classified on its own with the same model (`motion6/`: 12 inputs) |
+
+On the page a rebuild is a few clicks: take a board out of the nodes, add it to the sources, add
+other boards as nodes, *Define a model…* for the new number of channels, *Divide evenly*, save,
+*Build and flash*. The dashboard checks while you do it that the model takes what the sources
+give, that every node fits its board and that every node can keep the trained weights; where one
+cannot, it says so, and its *Weights* menu reads the trained weights from the nodes and flashes
+them again. What was run on the boards with these profiles on 2026-11-25 is in the dashboard's
+README; `run.py` works with a head of such a profile as with a single board.
+
 ## Other boards, other classes
 
 * **Other classes**: write their names into a labels file, one per line (a name of up to nine
@@ -163,5 +192,6 @@ run is everything a board lying on the table can show.
 | `prepare.py` | builds the sensor application for the showcase and flashes it; `--display` for a display board's default firmware, `--restore`, `--build-only` |
 | `run.py` | the session: finds the board, teaches, checks, saves, watches; `--help` lists the options |
 | `labels.txt` | the names of the three classes |
-| `codecell_c6/`, `psoc_edge_e84_ai/` | the models: `Linear(2 x channels, 16)`, ReLU, `Linear(16, 3)`, Softmax, random factory weights |
+| `codecell_c6/`, `psoc_edge_e84_ai/`, `motion6/` | the models: `Linear(2 x channels, 16)`, ReLU, `Linear(16, 3)`, Softmax, random factory weights; `motion6/` for the six motion channels that both sensor boards have |
+| `profiles/` | the showcase as profiles of the demo dashboard: on one board, split over two, and with two boards that send raw values to three that compute |
 | `tests/test_run.py` | `run.py` against a stand-in board on the loopback interface: `python3 -m unittest discover -s examples/gestures/tests` |

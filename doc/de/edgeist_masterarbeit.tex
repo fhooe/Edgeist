@@ -73,7 +73,7 @@
 \subtitle{Struktur, Funktionsbibliotheken, Verteilung und Sichtbarkeit\\[6pt]
 \large Befunde einer Durchsicht des gesamten Codes, Antworten auf die offenen Fragen\\
 und Arbeitspakete, formuliert als Aufgabenstellung für eine Masterarbeit}
-\date{Stand: 24.~November~2026 \quad·\quad Edgeist 2.1.0, Zweig \texttt{feat/models-boards-cluster}}
+\date{Stand: 25.~November~2026 \quad·\quad Edgeist 2.1.0, Zweig \texttt{feat/models-boards-cluster}}
 \author{}
 
 \begin{document}
@@ -119,10 +119,11 @@ Exporter (\pfad{nmcm/}) & Python: von einem PyTorch-Modell über einen neutralen
 Boards (\pfad{boards/}, \pfad{platform/}) & Firmware für dreizehn Boards auf zehn Plattformen
   (neun Chipfamilien und Linux): fünf über Ethernet, acht über WLAN, eines davon mit Linux;
   eine gemeinsame Anwendung über kleine C-Schnittstellen. \\
-Werkzeuge & Zwei Dashboards (Showcase-Ansicht auf Port 8090, Steuerung auf Port 8091), ein
-  Clustertest, der alle Boards baut, flasht und mit dem PC vergleicht, Labordateien. \\
-Tests & 101 Tests in fünf Presets (90 ohne Training), Vergleich mit einem zweiten
-  Rechenmodell in Python; vier Python-Suiten (305, 112, 58 und 21 Tests). \\
+Werkzeuge & Drei Dashboards (Showcase-Ansicht auf Port 8090, Steuerung auf Port 8091,
+  Demo-Profile auf Port 8092), ein Clustertest, der alle Boards baut, flasht und mit dem PC
+  vergleicht, Labordateien. \\
+Tests & 102 Tests in fünf Presets (91 ohne Training), Vergleich mit einem zweiten
+  Rechenmodell in Python; fünf Python-Suiten (305, 112, 58, 21 und 59 Tests). \\
 \bottomrule
 \end{xltabular}
 
@@ -151,6 +152,11 @@ in 8,0 statt 19,2\,ms und weicht dabei um höchstens einen Quantisierungsschritt
         (Abschnitt~\ref{sec:showcase}). Dafür liefen der CodeCell C6 und das PSOC Edge Kit im
         Labor; die Host-Suite hat seitdem 101 Tests (90 ohne Training), dazu kommt eine vierte
         Python-Suite mit 21 Tests.
+  \item Nachtrag vom 25.11.2026: Ein drittes Dashboard beschreibt Vorführungen als Profile aus
+        Datenquellen, Verarbeitungsknoten und Datensenken (Abschnitt~\ref{sec:showcase}); die
+        Sensoranwendung läuft seitdem auch über mehrere Boards. Dafür liefen CodeCell C6, PSOC
+        Edge Kit, NUCLEO-F767ZI, NUCLEO-H563ZI und FRDM-MCXN947 im Labor. Die Host-Suite hat
+        102 Tests (91 ohne Training), die fünfte Python-Suite 59.
 \end{itemize}
 
 Nicht geprüft: Läufe auf den Boards, außer denen für den Showcase S1. Die übrigen Messwerte von
@@ -277,8 +283,8 @@ Kein Schlüssel im Protokoll &
   Rahmen tragen eine Prüfsumme, die Sitzung vergleicht die Einstellungen; Kommandos auf UDP 7012
   nimmt die Firmware von jedem Absender. &
   Für ein Labornetz richtig, für ein WLAN im Feld nicht. \\
-Zwei Dashboards, Daten aus Konsolentext &
-  Zwei Server, die die Seite alle ein bis zwei Sekunden abfragt; der Verlauf eines Laufs kommt
+Drei Dashboards, Daten aus Konsolentext &
+  Drei Server, die die Seite alle ein bis zwei Sekunden abfragt; der Verlauf eines Laufs kommt
   aus einer Zustandsdatei und aus gelesenen Konsolenzeilen. &
   Was die Firmware weiß (Zeit je Schicht, Speicherspitze, Rahmen je Knoten), erreicht keine
   Ansicht. \\
@@ -865,12 +871,17 @@ Werkzeuge in Python &
   \item \textbf{Steuer-Dashboard} (\pfad{control_dashboard/}, Port 8091): Tests zusammenstellen,
         Modelle hochladen, Schichten den Boards zuweisen, Speicher jedes Knotens prüfen, Zeit je
         Sample vorhersagen, bauen und auf den Boards laufen lassen.
+  \item \textbf{Demo-Dashboard} (\pfad{demo_dashboard/}, Port 8092, seit dem 25.11.2026):
+        Vorführungen als Profile aus Datenquellen (Boards mit Sensoren), Verarbeitungsknoten
+        (ein Modell, nach Schichten geteilt) und Datensenken (Displays); Modell definieren,
+        laden und nach dem Training behalten; bauen und flashen; Anlernen mit einem Knopf je
+        Klasse; Gewichte von den Knoten einsammeln.
   \item \textbf{Auf den Boards}: Statuszeilen auf dem TFT des MCBSTM32F200 und dem OLED des
         Heltec; die Kamerabilder mit ihren Vorhersagen als Video.
 \end{itemize}
 
-Beide Dashboards sind Server auf der Standardbibliothek von Python, die die Seite alle ein bis
-zwei Sekunden abfragt. Was sie von einem Lauf zeigen, stammt aus einer Zustandsdatei und aus
+Die drei Dashboards sind Server auf der Standardbibliothek von Python, die die Seite alle ein
+bis zwei Sekunden abfragt. Was sie von einem Lauf zeigen, stammt aus einer Zustandsdatei und aus
 gelesenen Konsolenzeilen.
 
 \subsection{Erweiterungen}
@@ -916,7 +927,8 @@ V4 & Der Weg eines Samples durch den Cluster &
 V5 & Anlernen im Browser &
   Signal oder Bild in Echtzeit, die Vorhersage, ein Knopf je Klasse (\code{label <k>}),
   daneben \code{save} und \code{forget}. Ersetzt für eine Vorführung
-  \pfad{sensor_teach.py}. \\
+  \pfad{sensor_teach.py}. Für die Sensoranwendung seit dem 25.11.2026 im Demo-Dashboard;
+  offen sind das Signal als Kurve und die Kameraanwendung. \\
 V6 & Speicher als Bild &
   Die Puffer der Arena und die Bereiche des Flash (Modell, Trainable-Abbild, Checkpoint A und
   B) je Knoten: zeigt, warum eine Aufteilung nicht passt. \\
@@ -971,8 +983,10 @@ Raspberry Pi Zero W & ARM1176, Linux, WLAN & \textbf{Kamera} (OV5647), Bilder al
 S1 & Ein Board lernt Gesten, die Displays zeigen die Klasse &
   seit dem 24.11.2026 alles (\pfad{examples/gestures}): Die Sensoranwendung lernt Klassen über
   das Netz, eine nach der anderen, und behält sie im Checkpoint; ein Klassenwechsel geht mit
-  dem Namen der Klasse als Statuszeile ins Netz, beide Displays zeigen sie &
-  ein Durchlauf von Hand; schöner mit V5 \\
+  dem Namen der Klasse als Statuszeile ins Netz, beide Displays zeigen sie. Seit dem
+  25.11.2026 auch als Profile des Demo-Dashboards: auf einem Board, ein Modell über zwei
+  Boards geteilt, und zwei Boards als Rohwert-Quellen für drei, die rechnen &
+  ein Durchlauf von Hand; ein Blick auf die Displays \\
 S2 & Die Kamera lernt Gegenstände &
   alles: MobileNetV3-Small in 1,3\,s je Bild auf dem Raspberry Pi, Klassen über das Netz
   gelernt, Bilder mit Vorhersage als Video &
@@ -1078,7 +1092,30 @@ zeigt).
 MCBSTM32F200 und der Heltec waren an diesem Tag nicht im Netz: Der Heltec tritt dem
 Labor-WLAN erst mit neu gebauter Firmware bei (\code{prepare.py heltec --display}), und wie die
 Zeilen auf beiden Displays aussehen, ist noch nicht angesehen. (3) Für eine Vorführung ohne
-Tastatur die Ansicht V5.
+Tastatur die Ansicht V5; sie gibt es seit dem 25.11.2026 (nächster Absatz).
+
+\textbf{Seit dem 25.11.2026: der Showcase als Profil.} Das Demo-Dashboard
+(\pfad{boards/common/tools/demo_dashboard}, Port 8092) beschreibt eine Vorführung als Profil:
+Datenquellen (Boards mit Sensoren und die Kanäle, die genutzt werden), Verarbeitungsknoten (die
+Boards, die das Modell rechnen, und die Schichten jedes Boards) und Datensenken (Boards mit
+Display; die Seite selbst immer). Ein Profil wird geöffnet, geändert und unter neuem Namen
+gespeichert; S1 liegt in drei Formen bei (\pfad{examples/gestures/profiles}): auf dem CodeCell
+C6 allein, ein Modell über C6 und PSOC Edge Kit geteilt, und beide als Quellen, die nur
+Rohwerte senden, während NUCLEO-F767ZI, NUCLEO-H563ZI und FRDM-MCXN947 das Modell rechnen. Die
+Seite baut und flasht (fünf Boards in 70~Sekunden, wenn sie einmal gebaut sind), führt durch
+Anlernen, Prüfen und Speichern und prüft bei der Konfiguration, ob jeder Knoten die Gewichte
+halten kann. Wo nicht, sagt sie es; das Modell lernt trotzdem auf den Knoten, und ein eigener
+Menüpunkt holt Gewichte und Bias von den Knoten und flasht sie bei Bedarf wieder. Gerechnet
+wird nur auf den Boards. Dafür kann die Sensoranwendung jetzt Quelle sein (sie sendet jeden
+Abtastwert), Abtastwerte anderer Boards annehmen (zusammengeführt zu einem Fenster oder je
+Quelle ein Fenster) und als Knoten eines Clusters laufen. Auf den Boards gelaufen: alle drei
+Profile; ein Fenster über C6 und PSOC Edge Kit im WLAN in 9,6\,ms, über drei Ethernet-Boards
+in 0,6\,ms; ein Modell, dessen Gewichte nicht in den Checkpoint-Slot des H563 passen
+(Speichern abgelehnt, Gewichte eingesammelt, Knoten damit neu geflasht, danach dieselben
+Prüfsummen); Reset eines Arbeiters und des Kopfknotens (Sitzung nach 3 bis 5~Sekunden wieder
+da, Gewichte und Generation des Checkpoints). Für die Arbeit heißt das: G2 (eine Anwendung,
+mehrere Datenquellen) und V5 haben einen ersten Baustein; G3 (Einstellungen zur Laufzeit)
+bleibt offen, ein Profil ist weiterhin eine Firmware je Board.
 
 Als Demonstrator einer Masterarbeit eignet sich S5: Er hat einen Anwendungsbezug
 (Zustandsüberwachung), braucht das Signal-Frontend und ein Lernen ohne Labels, und sein Ergebnis

@@ -9,7 +9,10 @@ when asked for, run on them, with the steps of `examples/train_compare/cluster_t
 ([Running a test](#running-a-test)).
 
 It is developed apart from the showcase dashboard (`../edgeist_dashboard.py`, port 8090, which
-shows a running showcase and stays as it is) and looks like it: the nodes on the left (Ethernet,
+shows a running showcase and stays as it is) and looks like it. A third one, the demo dashboard
+([`../demo_dashboard`](../demo_dashboard/README.md), port 8092), puts demonstrations together
+from boards with sensors, boards that run the model and boards that show the result; it uses the
+lab part, the planner and the stylesheet of this one. The page here: the nodes on the left (Ethernet,
 WLAN, the boards not available now folded away), the test, the model, the checks and the run on
 the right.
 

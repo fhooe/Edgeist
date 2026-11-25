@@ -133,7 +133,7 @@ the chip's own USB and read the firmware's own USB serial port ([`sipeed-m0s-doc
 | --- | --- |
 | `include/` | `edgeist_board.h`, `edgeist_net.h`, `edgeist_net_cluster.hpp`, `edgeist_netif.h`, `edgeist_netif_espidf.h`, `edgeist_netif_wlan.h`, `edgeist_netif_linux.h`, `edgeist_sensors.h`, `edgeist_camera.h`, `edgeist_app.h` |
 | `firmware/` | `main.c` (`main()` of every bare-metal board and of a Linux board's program), `main_espidf.c` (`app_main()` of every board on Espressif's SDKs), `storage_region.c` (the checkpoint region of the linker scripts), `board_status.c` (the defaults of the optional `board_status_line()` and `board_status_address()`), `sensors_none.c`, `camera_none.c` (a board without sensors, without a camera) |
-| `app/` | `app_default.cpp` (sequence, checkpoints, cluster), `inference.cpp`, `retraining.cpp`, `app_common.cpp`, `app_train_compare.cpp`, `app_sensors.cpp` with `sensor_window.hpp` (the sensors as data source: the model input of a window, the kept windows of the taught classes; [`examples/sensors/README.md`](../examples/sensors/README.md), the showcase [`examples/gestures/README.md`](../examples/gestures/README.md)), `app_camera.cpp` (the camera as data source, [`examples/camera/README.md`](../examples/camera/README.md)), `assets.S`, the template of `edgeist_board_config.h` |
+| `app/` | `app_default.cpp` (sequence, checkpoints, cluster), `inference.cpp`, `retraining.cpp`, `app_common.cpp`, `app_train_compare.cpp`, `app_sensors.cpp` with `sensor_window.hpp` and `sensor_streams.hpp` (the sensors as data source: the model input of a window, the kept windows of the taught classes; a board as a source of samples for another one, as a node of a cluster that shares the model, or alone; [`examples/sensors/README.md`](../examples/sensors/README.md), the showcase [`examples/gestures/README.md`](../examples/gestures/README.md)), `app_camera.cpp` (the camera as data source, [`examples/camera/README.md`](../examples/camera/README.md)), `assets.S`, the template of `edgeist_board_config.h` |
 | `network/lwip/` | `edgeist_net_lwip.c`, the echo and status services, `edgeist_net_cluster.cpp` (lwip_tcp) and the lwIP port (`port/lwipopts.h`, `port/arch/`) |
 | `network/sockets/` | shared by `espidf/`, `esp8266/` and `linux/`: `edgeist_net_services.c` (service task: announcements, echo, status lines, commands), `edgeist_net_stream.c` (the stream: one TCP port, the application's messages to up to four clients), `edgeist_net_cluster.cpp` (posix_tcp), `edgeist_net_sockets.h` (the seam: interface table, backend functions, the operating-system calls of the services) |
 | `network/espressif/` | shared by `espidf/` and `esp8266/`: `edgeist_net_wlan.c` (WLAN station), `edgeist_net_os_freertos.c` (the services' task, mutex and queue on FreeRTOS), `edgeist_net_espressif.h` (the seam to the backends) |
@@ -262,6 +262,11 @@ and ESP8266 boards do it on their WLAN from a task of their own
 * **Commands:** UDP port 7012 takes command lines for the application (`edgeist_net_command()`),
   which answers the sender (`edgeist_net_reply()`); the sensor and camera applications use it
   (`boards/common/tools/sensor_teach.py`).
+* **Datagrams between boards:** an application sends up to 160 bytes to a UDP port of another
+  board (`edgeist_net_datagram_send()`) and reads what arrives on a port of its own
+  (`edgeist_net_datagram_open()`, `edgeist_net_datagram_receive()`); the sensor application sends
+  the samples of a board that only collects to the board that processes them (UDP port 7014,
+  [`../examples/sensors/README.md`](../examples/sensors/README.md)).
 * **Stream:** on the socket stacks (ESP-IDF, ESP8266, Linux) an application can open a TCP port
   (`edgeist_net_stream_open()`, `EDGEIST_BOARD_STREAM_PORT` 7013) whose clients, up to four, all get
   its messages, a slow client skipping and holding up nobody; the announcement then says
@@ -399,6 +404,7 @@ and the ESP32-POE-ISO bridge on the lab switch; the WLAN boards in the bridge's 
 | see which boards are in the network | `python3 boards/common/tools/net_discover.py` |
 | check that nobody else answers on the cluster's fixed addresses | `python3 boards/common/tools/net_addresses.py check --lab examples/train_compare/lab_5boards.json` (free ones: `net_addresses.py free 10.42.1`) |
 | watch the lab in the browser: nodes (Ethernet, WLAN, USB), the model, who infers and who retrains, the training | `python3 boards/common/tools/edgeist_dashboard.py`, then `http://127.0.0.1:8090` |
+| put a demonstration together (which boards read sensors, which run the model, which show the result), flash it and teach it from the browser | `python3 boards/common/tools/demo_dashboard/demo_dashboard.py`, then `http://127.0.0.1:8092` ([README](common/tools/demo_dashboard/README.md)) |
 | show a line on the displays | `python3 boards/common/tools/net_status.py "text"` |
 | train on the PC, split the network, retrain only the head on a board | [`examples/showcase`](../examples/showcase/README.md) |
 | one model over all boards and the PC, compared bit for bit with one process | `python3 boards/common/tools/distribute_model.py` (PC, ESP boards, Pi) |

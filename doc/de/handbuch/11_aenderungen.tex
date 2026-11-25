@@ -664,6 +664,15 @@ zuvor), ebenso am 22.11.2026 der Heltec WiFi Kit~8 (ESP8266, Dienst-Task höchst
         anderen Klassen mittrainiert (32\,KiB RAM mehr; \code{EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES=0}
         stellt das frühere Verhalten her). \code{info} hat die Felder \code{input}, \code{rehearsal}
         und, mit Klassennamen, \code{labels} mehr.
+  \item \textbf{Sensoranwendung} (seit dem 25.11.2026, Abschnitt~\ref{sec:demo-dashboard}):
+        \code{info} beginnt mit Rolle, Knoten, Schichten und Gewichten des Boards
+        (\code{role}, \code{node}, \code{layers}, \code{model}, \code{trainable}, \code{own},
+        \code{crc}, \code{generation}, \code{persistent}, \code{capacity}), die bisherigen
+        Felder folgen; das Feld \code{generation} steht dadurch weiter vorn. Ein Board, dessen
+        Checkpoint-Slot kleiner ist als das Trainable-Abbild, hält nicht mehr beim Start an,
+        sondern läuft mit den Gewichten der Firmware und lehnt \code{save} ab. Mit
+        \code{EDGEIST_BOARD_PEERS} baut die Anwendung jetzt einen Clusterknoten (vorher brach
+        der Build ab). lwIP hat sieben statt fünf UDP-Kontrollblöcke.
 \end{itemize}
 
 \section{PSOC Edge E84 AI Kit und seine Sensoren (22.11.2026)}\label{sec:psoc-edge}
@@ -901,4 +910,98 @@ nicht.
         (\code{prepare.py heltec --display}). Die behaltenen Fenster liegen im RAM: Nach einem
         Reset sind die Klassen bekannt, aber eine weitere Klasse anzulernen verlangt, die
         früheren noch einmal kurz zu zeigen.
+\end{description}
+
+\section{Demo-Dashboard und die Sensoranwendung über mehrere Boards (25.11.2026)}\label{sec:demo-dashboard}
+
+\subsection*{Vorher}
+
+Die Sensoranwendung lief auf einem Board: Es las seine Sensoren, rechnete das ganze Modell und
+lernte. Ein Modell über mehrere Boards gab es nur mit der Standardanwendung und ihren
+eingebetteten Samples und mit \pfad{train_compare}. Der Showcase S1 wurde mit zwei Skripten
+gebaut und geführt; was welches Board tut, stand in Build-Einstellungen.
+
+\subsection*{Nachher}
+
+\begin{description}
+  \item[Demo-Dashboard] \pfad{boards/common/tools/demo_dashboard} (Port 8092), neben der
+        Showcase-Ansicht (8090) und dem Steuer-Dashboard (8091), in deren Aussehen. Eine
+        Vorführung ist ein \textbf{Profil}: \emph{Datenquellen} (Boards mit Sensoren und die
+        Kanäle, die genutzt werden), \emph{Verarbeitungsknoten} (die Boards, die das Modell
+        rechnen, mit den Schichten jedes Boards) und \emph{Datensenken} (Boards mit Display; die
+        Seite selbst immer), dazu Modell, Klassen und Training. Ein Profil wird geöffnet,
+        geändert und unter neuem Namen gespeichert (JSON, \code{edgeist-demo-profile}).
+        Start: \code{python3 boards/common/tools/demo_dashboard/demo_dashboard.py}, dann
+        \code{http://127.0.0.1:8092}.
+  \item[Mitgelieferte Profile] \pfad{examples/gestures/profiles}: S1 auf dem CodeCell C6
+        allein; ein Modell über C6 und PSOC Edge Kit geteilt; C6 und Kit als Quellen, die nur
+        Rohwerte senden, und NUCLEO-F767ZI, NUCLEO-H563ZI und FRDM-MCXN947 als Knoten.
+  \item[Modell] Auf der Seite definiert (MLP, Faltung über die Zeit, GRU, LSTM; geschrieben mit
+        dem Graph-Baukasten des Exporters und NumPy, ohne PyTorch), aus zwei Dateien oder aus
+        dem Repository geladen, und nach einem Training behalten. Die Seite prüft, ob das
+        Modell so viele Eingänge hat, wie Quellen und Fenster liefern, und so viele Ausgänge
+        wie Klassen.
+  \item[Bauen und Flashen] \pfad{deploy.py}, von der Seite oder von Hand: plant den Speicher
+        jedes Knotens (\code{edgeist-plan-model}), baut je Board und Aufgabe eine Firmware,
+        prüft die Adressen, flasht (Kopfknoten, dann Arbeiter, dann Quellen) und fragt jedes
+        Board mit \code{info}, bis es seinen Teil des Profils ausführt. Eine Änderung des
+        Profils ist weiterhin ein Build je Board.
+  \item[Training ohne Rechnung am PC] Die Seite sagt dem Kopfknoten, welche Klasse gezeigt wird
+        (\code{label <k>}), und liest, was er erkennt; gerechnet und gelernt wird auf den
+        Boards. \emph{Save} ist auf einem Board ein Checkpoint, im Cluster ein
+        Zwei-Phasen-Commit auf allen Knoten.
+  \item[Wenn ein Knoten die Gewichte nicht halten kann] Die Seite vergleicht bei der
+        Konfiguration das Trainable-Abbild mit dem Checkpoint-Slot jedes Knotens (die Hälfte
+        des Bereichs \code{CHECKPOINT} oder der Partition \code{edgeist}, minus 128~Byte) und
+        sagt es. Das Profil läuft trotzdem: Der Knoten meldet \code{persistent=0}, das Modell
+        lernt im RAM der Knoten, \code{save} wird mit Begründung abgelehnt. Der Menüpunkt
+        \emph{Weights} holt Gewichte und Bias von jedem Knoten (\code{weights}, geprüft gegen
+        die CRC-32 des Knotens), legt sie als Modell ab und flasht die Knoten bei Bedarf damit.
+  \item[Sensoranwendung] (\pfad{app_sensors.cpp}, neu \pfad{sensor_streams.hpp}) Ein Board ist
+        \emph{Quelle} (\code{EDGEIST_BOARD_SENSOR_ROLE=source}: liest seine Sensoren und
+        sendet jeden Abtastwert als Datagramm an den Kopfknoten, UDP~7014) oder \emph{Knoten}.
+        Ein Knoten nimmt Abtastwerte der eigenen Sensoren, von Quellen oder von beidem
+        (\code{EDGEIST_BOARD_SENSOR_SOURCES}, etwa \code{local,psoc:6}), zusammengeführt zu
+        einem Fenster oder je Quelle ein Fenster durch dasselbe Modell
+        (\code{EDGEIST_BOARD_SENSOR_FUSION}); \code{EDGEIST_BOARD_SENSOR_CHANNELS} wählt die
+        Kanäle eines Boards. Mit \code{EDGEIST_BOARD_PEERS} ist er Knoten eines Clusters:
+        Knoten~0 nimmt die Abtastwerte und führt die anderen. Quelle und Knoten haben je eine
+        eigene Uhr; dazwischen steht je Quelle eine Warteschlange, die den neuesten Wert
+        wiederholt, wenn keiner wartet, und die ältesten auslässt, wenn mehr als drei warten.
+        Neue Trainingseinstellungen: \code{EDGEIST_BOARD_OPTIMIZER},
+        \code{EDGEIST_BOARD_BPTT_WINDOW}, \code{EDGEIST_BOARD_CLIP_NORM}.
+  \item[Netzschicht und Cluster] \code{edgeist_net_datagram_open()}, \code{_receive()} und
+        \code{_send()}: Datagramme von Board zu Board, auf lwIP ohne RTOS und auf den
+        Socket-Stacks. \code{Coordinator::push_trainable()} schreibt Gewichte, die nicht aus dem
+        Training der Sitzung stammen, auf die Arbeiter (für \code{forget} im Cluster).
+  \item[Gemessen am PC] Dieselben nachgebildeten Bewegungen wie beim Showcase, 50 Sitzungen je
+        Modellart: Das MLP auf der Statistik erkennt jede Klasse in 50 von 50; die Modelle auf
+        den Abtastwerten lernen Ruhe und Kippen, Schütteln in etwa der Hälfte der Sitzungen
+        (Faltung 26, GRU 25, LSTM mit 30~Sekunden je Klasse 35 von 50).
+  \item[Gemessen an den Boards] Alle drei Profile, von der Seite geflasht (fünf Boards in
+        70~Sekunden, wenn sie einmal gebaut sind). Ein Fenster über C6 und PSOC Edge Kit im
+        WLAN: 9,6\,ms; über drei Ethernet-Boards: 0,6\,ms. Zusammengeführte und getrennte
+        Quellen. Ein Modell mit 78\,860~Byte Gewichten auf F767 und H563 (Slot des H563:
+        65\,408~Byte): \code{save} abgelehnt, Gewichte eingesammelt, Knoten damit geflasht,
+        danach dieselben Prüfsummen. Reset eines Arbeiters und des Kopfknotens: Sitzung nach 3
+        bis 5~Sekunden wieder da, Gewichte und Generation des Checkpoints unverändert. Faltung
+        und GRU aus dem Formular auf dem C6: 4,3 und rund 30\,ms je Fenster.
+  \item[Am Board gefunden] Das PSOC Edge Kit sendete als Quelle nichts: lwIP hatte mit DHCP
+        keinen UDP-Kontrollblock mehr frei (\code{MEMP_NUM_UDP_PCB} war 5, jetzt 7). Ein
+        Cluster mit einem Knoten ohne Checkpoints erholte sich nach dessen Reset nicht, weil
+        das Zurückgehen auf den letzten Checkpoint dort abgelehnt wird; der Kopfknoten gibt
+        dann allen die Gewichte der Firmware. Ein Profil, über ein anderes mit denselben Boards
+        geflasht, kam nicht hoch: Die neuen Arbeiter hatten sich mit dem Kopfknoten des alten
+        Profils verbunden, der zuletzt geflasht wurde und ohne ein Wort auf seinen
+        Verbindungen neu startete. Jetzt wird der Kopfknoten zuerst geflasht, er sendet seinen
+        Arbeitern mindestens einmal je Sekunde einen Rahmen, und ein Arbeiter, der 8~Sekunden
+        nichts von ihm hört, baut seine Verbindungen neu auf.
+  \item[Tests] \pfad{tests/test_sensor_streams.cpp} (Datagramm, Warteschlange,
+        Einstellungen), ein Test in \pfad{tests/test_distributed.cpp}, und
+        \pfad{boards/common/tools/demo_dashboard/tests} (59 Tests gegen nachgebildete Boards).
+        Die Host-Suite hat damit 102 Tests, 91 ohne Training.
+  \item[Offen] Das Aussehen der Displays mit diesen Profilen und ein Durchlauf mit den
+        Bewegungen von Hand (MCBSTM32F200 und Heltec waren nicht im Netz). Andere Boards als
+        Knoten oder Quelle sind von der Seite noch nicht geflasht worden. Die behaltenen
+        Fenster gehören nicht zum Checkpoint.
 \end{description}

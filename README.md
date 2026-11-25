@@ -149,13 +149,13 @@ tests/                       C++ tests; numerical tests compare against the gold
 examples/train_compare/      MobileNet V1/V2/V3-Small, LSTM or GRU: export, train on the PC and on one or several devices, compare
 examples/showcase/           train on the PC, split the network, retrain the head on a board; with a dashboard
 examples/sensors/            the sensor application: live sensor windows, classes taught over the network (model, README)
-examples/gestures/           showcase: a board learns three movements one after the other, the displays in the network show the class
+examples/gestures/           showcase: a board learns three movements one after the other, the displays in the network show the class; as profiles of the demo dashboard also over several boards
 examples/camera/             the camera application: torchvision's MobileNets without PyTorch, edgeist-classify, README
 examples/desktop/            host CLI: validation, memory report, MNIST training and evaluation
 examples/distributed_host/   one process per node over TCP, compared with a single-process run
 boards/                      board firmware, separated from the Edgeist implementation:
   common/                    shared: main(), application (inference, retraining), abstract network layer (lwIP, ESP-IDF, ESP8266, Bouffalo, Linux)
-  common/tools/              lab tools: discovery, echo, address check, the showcase dashboard, the control dashboard
+  common/tools/              lab tools: discovery, echo, address check, the showcase dashboard, the control dashboard, the demo dashboard
   nucleo-h563zi/             NUCLEO-H563ZI: startup, board init, Ethernet driver, vendor HAL
   nucleo-f767zi/             NUCLEO-F767ZI: the same layout (hand-written, no CubeMX)
   frdm-mcxn947/              FRDM-MCXN947: the same layout on the MCUXpresso SDK
@@ -356,7 +356,7 @@ part and what has not; [`doc/roadmap.md`](doc/roadmap.md) lists the open work.
 
 | Part | Verified by | Not verified |
 | --- | --- | --- |
-| Runtime: inference and training of all layer types in fp32, fp16 and int8, partitions, memory planner | host tests against the Python golden model, in five presets (debug, release, AddressSanitizer, UndefinedBehaviorSanitizer, without training): 101 tests, 90 without training; zero warnings (last run on 2026-11-24) | the test programs themselves on a microcontroller: there the runtime is exercised by the applications of the rows below (a board's C library no longer changes a result: the elementary functions are the runtime's own, `doc/testing.md`, section 7) |
+| Runtime: inference and training of all layer types in fp32, fp16 and int8, partitions, memory planner | host tests against the Python golden model, in five presets (debug, release, AddressSanitizer, UndefinedBehaviorSanitizer, without training): 102 tests, 91 without training; zero warnings (last run on 2026-11-25) | the test programs themselves on a microcontroller: there the runtime is exercised by the applications of the rows below (a board's C library no longer changes a result: the elementary functions are the runtime's own, `doc/testing.md`, section 7) |
 | Whole networks (MobileNetV1/V2-style in fp32 and int8, LSTM, GRU) | end-to-end tests: golden model, every valid partitioning, cluster, restart from a checkpoint | the reference models of real size (MobileNetV1 0.25 at 96 x 96, recurrent classifiers with 64 hidden units and 128 steps) are planned and initialised (`doc/memory_budget.md`), not run with trained weights or real data; the only real data in the tests is MNIST with a two-layer MLP |
 | Compatibility with 2.0.0 | layout-2 models against a recording of the runtime of `c31c625`: 658 results equal, 761 differ and are listed with their reason (`doc/testing.md`, section 4) | models other than those of the test |
 | Checkpoints | host tests on a simulated flash with a power loss at every byte; the sector arithmetic of the flash drivers with a layout of their own (`tests/test_*_flash_layout.cpp`); *boards*: A/B checkpoints across resets on every microcontroller board (the Raspberry Pi: across restarts of the program, in a file), and across resets during a commit where the table of `boards/README.md` says so (NUCLEO-F767ZI, NUCLEO-N657X0-Q, FRDM-MCXN947, MCBSTM32F200, PSOC Edge E84 AI Kit) | an ECC error of the checkpoint flash was never provoked, so the handling of one in the drivers ran only in the resets during a commit; a loss of power (not a reset) during a commit |

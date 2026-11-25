@@ -274,6 +274,14 @@ the trained parameters of the others this way, piece by piece, without a copy
 of the complete image (the device program of `examples/train_compare` logs them
 so).
 
+`coordinator.push_trainable(offset, bytes)` goes the other way: it writes a range of node 0's
+trainable image to the workers whose images hold it, with `WriteTrainable`: to every worker with
+`sync_full_image`, else to the worker in whose window the bytes lie. It is for parameters that did
+not come from the session's training: the factory weights again (the sensor application's
+`forget` in a cluster: node 0 copies its factory image and pushes it), or weights a tool put into
+node 0's image. It needs a session and the complete trainable image on node 0; the optimizer
+state of the nodes stays as it is (`test_weights_from_outside_reach_every_node`).
+
 ### Partition images
 
 A node may hold the partition image of its layers instead of the complete
