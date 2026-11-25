@@ -3,12 +3,14 @@
 Against stand-in boards on the loopback interface (helpers.FakeNode); the firmware itself is tested on the boards.
 """
 
+import tempfile
 import time
 import unittest
 import zlib
 
 import helpers
 import link
+import recordings
 from helpers import FakeNode
 
 
@@ -75,6 +77,23 @@ class Answers(unittest.TestCase):
         sources = link.parse_sources("sources strangers=0 local:8:sensors:read_errors=0 psoc:6:alive:received=258:lost=0:late=0:repeated=1:skipped=0:mismatched=0")
         self.assertEqual(sources[0], {"name": "local", "channels": 8, "state": "sensors", "read_errors": 0})
         self.assertEqual((sources[1]["name"], sources[1]["state"], sources[1]["received"], sources[1]["repeated"]), ("psoc", "alive", 258, 1))
+
+
+    def test_what_a_head_counted_of_a_measurement(self):
+        measured = link.parse_measured("measured id=3 class=1 open=0 ms=15012 windows=30 rehearsed=58 rate=25 streams=c6:8:375,psoc:6:372")
+        self.assertEqual((measured["id"], measured["class"], measured["open"], measured["seconds"], measured["windows"], measured["rehearsed"], measured["rate"]),
+                         (3, 1, False, 15.012, 30, 58, 25))
+        self.assertEqual(measured["streams"], [{"name": "c6", "channels": 8, "samples": 375}, {"name": "psoc", "channels": 6, "samples": 372}])
+        self.assertTrue(link.parse_measured("measured id=4 class=0 open=1 ms=120 windows=0 rehearsed=0 rate=25 streams=c6:8:3")["open"])
+        self.assertEqual(link.parse_measured("measured id=0"), {"id": 0})  # nothing was taught since the board started
+        # A firmware that does not count measurements, and lines that are something else.
+        for line in (None, "", "error unknown command (info, weights <offset> <bytes>, sources)", "measured id=x", "measured id=3 class=1",
+                     "measured id=3 stat=mean stream=c6 samples=375 values=0.1,0.2"):
+            self.assertIsNone(link.parse_measured(line), line)
+        part = link.parse_statistic("measured id=3 stat=dev stream=c6 samples=375 values=0.01200,1013.25000,-0.00210")
+        self.assertEqual(part, {"id": 3, "stat": "dev", "stream": "c6", "samples": 375, "values": [0.012, 1013.25, -0.0021]})
+        for line in (None, "measured id=3 class=1 open=0 ms=1", "measured id=3 stat=dev stream=c6 values=a,b", "ok label off"):
+            self.assertIsNone(link.parse_statistic(line), line)
 
 
 class Port(unittest.TestCase):
@@ -293,6 +312,128 @@ class Teaching(unittest.TestCase):
     def test_a_command_between_the_steps(self):
         self.assertEqual(self.session.request("label off"), {"answer": "ok label off"})
         self.assertTrue(self.session.request("nonsense")["answer"].startswith("error"))
+
+    # --- What was taught, written down --------------------------------------------------------------------
+
+    def test_what_was_taught_is_written_down(self):
+        self.assertTrue(wait_until(lambda: self.session.state()["counts_measurements"] is True))
+        self.assertEqual(self.session.recorded()["measurements"], 0)
+        self.session.queue([{"kind": "teach", "class": 1, "seconds": 0.6}, {"kind": "teach", "class": 2, "seconds": 0.3}])
+        results = self.done()
+        recorded = self.session.recorded()
+        self.assertEqual((recorded["measurements"], recorded["unsaved"], recorded["estimated"]), (2, 2, 0))
+        first, second = recorded["list"]
+        self.assertEqual((first["number"], first["class"], first["name"], first["counted"], first["saved"]), (1, 1, "Kippen", "head", False))
+        self.assertEqual((second["number"], second["name"]), (2, "Schütteln"))
+        # The numbers are the head's: its windows, its samples (12 per window with this stand-in), its clock.
+        self.assertGreater(first["windows"], 5)
+        self.assertEqual(first["samples"], first["windows"] * FakeNode.HOP)
+        self.assertEqual((results[0]["windows"], results[0]["samples"], results[0]["measurement"], results[0]["counted"]),
+                         (first["windows"], first["samples"], 1, "head"))
+        self.assertTrue(0.4 < first["seconds"] < 1.5, first["seconds"])
+        self.assertGreater(first["seconds"], second["seconds"])
+        self.assertEqual((recorded["longest"]["number"], recorded["shortest"]["number"]), (1, 2))
+        self.assertEqual(recorded["samples"], first["samples"] + second["samples"])
+        self.assertGreater(first["loss_first"], first["loss_last"])
+        # The channels as the head names them (`info`), with what it measured of each: of a class, and of all.
+        tilt = recorded["classes"][0]
+        self.assertEqual((tilt["name"], tilt["measurements"], len(tilt["channels"])), ("Kippen", 1, 8))
+        channel = tilt["channels"][3]
+        self.assertEqual((channel["name"], channel["unit"], channel["stream"], channel["samples"]), ("ch3", "u", "", first["samples"]))
+        self.assertEqual((round(channel["mean"], 5), channel["dev"], round(channel["min"], 5), round(channel["max"], 5)), (1.3, 0.5, 0.3, 2.3))
+        both = recorded["channels"][0]
+        self.assertEqual((both["name"], both["samples"], both["min"], both["max"]), ("ch0", recorded["samples"], 0.0, 3.0))
+        self.assertTrue(1.0 < both["mean"] < 2.0)
+        self.assertGreater(both["dev"], 0.5)  # the two classes lie apart
+        self.assertEqual([command for command in self.node.commands if command.startswith("measured")][-5:],
+                         ["measured", "measured mean c6", "measured dev c6", "measured min c6", "measured max c6"])
+
+        # Saved: the measurements survive a reset. Forgotten: the book starts anew.
+        self.session.queue([{"kind": "save", "seconds": 0}])
+        self.done()
+        self.assertEqual((self.session.recorded()["unsaved"], [entry["saved"] for entry in self.session.recorded()["list"]]), (0, [True, True]))
+        self.session.queue([{"kind": "forget", "seconds": 0}])
+        self.done()
+        self.assertEqual(self.session.recorded()["measurements"], 0)
+
+    def test_a_measurement_before_the_session_is_not_this_sessions(self):
+        self.session.close()
+        with link.Link("127.0.0.1", self.node.port) as other:  # somebody taught the board with another tool
+            other.ok("label 0")
+            time.sleep(0.2)
+            other.ok("label off")
+        self.session = link.Session("node0", ["Ruhe", "Kippen", "Schütteln"], status=self.status.append, connect=connect_to(self.node))
+        self.assertTrue(wait_until(lambda: self.session.state()["counts_measurements"] is True))
+        self.assertEqual(self.session.measured_id, 1)
+        # A step that taught nothing new on the head (its `label` got lost) is counted by this PC, not with the old numbers.
+        step = {"kind": "teach", "class": 0, "name": "Ruhe", "started": time.time() - 2.0, "windows": 3}
+        result = {"ended": time.time()}
+        self.session.measure(step, result)
+        self.assertEqual((result["counted"], result["measurement"]), ("pc", 1))
+        entry = self.session.recorded()["list"][0]
+        self.assertEqual((entry["counted"], entry["windows"], entry["samples"]), ("pc", 3, 50))  # 2 s at 25 samples per second
+        self.assertEqual(self.session.recorded()["estimated"], 1)
+
+    def test_a_firmware_that_does_not_count(self):
+        self.session.close()
+        self.node.close()
+        self.node = FakeNode(counts=False)
+        self.session = link.Session("node0", ["Ruhe", "Kippen", "Schütteln"], status=self.status.append, connect=connect_to(self.node))
+        self.assertTrue(wait_until(lambda: self.session.state()["counts_measurements"] is False))
+        self.session.queue([{"kind": "teach", "class": 1, "seconds": 0.5}])
+        result = self.done()[-1]
+        recorded = self.session.recorded()
+        entry = recorded["list"][0]
+        self.assertEqual((recorded["measurements"], recorded["estimated"], recorded["channels"]), (1, 1, []))
+        self.assertEqual((entry["counted"], entry["windows"], result["counted"]), ("pc", result["windows"], "pc"))
+        self.assertTrue(0.4 < entry["seconds"] < 1.5, entry["seconds"])
+        self.assertEqual(entry["samples"], round(entry["seconds"] * 25))
+        self.assertEqual(len([command for command in self.node.commands if command.startswith("measured")]), 1)  # asked once, not after every class
+
+    def test_the_channels_get_the_names_of_the_profile(self):
+        self.session.close()
+        self.node.close()
+        # Two sources, each classified on its own; the head knows the channels of "psoc" by their number only.
+        self.node = FakeNode(role="head", nodes=2, streams=(("local", 2), ("psoc", 2)))
+        names = {"local": [{"name": "accel_x", "unit": "m/s2"}, {"name": "gyro_x", "unit": "rad/s"}],
+                 "psoc": [{"name": "pressure", "unit": "hPa"}, {"name": "humidity", "unit": "%"}]}
+        self.session = link.Session("node0", ["Ruhe", "Kippen", "Schütteln"], status=self.status.append, connect=connect_to(self.node), channels=names, head="c6")
+        self.assertTrue(wait_until(lambda: self.session.state()["info"] is not None))
+        self.session.queue([{"kind": "teach", "class": 2, "seconds": 0.3}, {"kind": "teach", "class": 1, "seconds": 0.3, "stream": "psoc"}])
+        self.done()
+        recorded = self.session.recorded()
+        shake, tilt = recorded["classes"][1], recorded["classes"][0]
+        self.assertEqual([(channel["stream"], channel["name"], channel["unit"]) for channel in shake["channels"]],
+                         [("local", "accel_x", "m/s2"), ("local", "gyro_x", "rad/s"), ("psoc", "pressure", "hPa"), ("psoc", "humidity", "%")])
+        self.assertEqual([(channel["stream"], channel["name"]) for channel in tilt["channels"]], [("psoc", "pressure"), ("psoc", "humidity")])
+        self.assertEqual(recorded["list"][0]["samples"], 2 * recorded["list"][0]["windows"] // 2 * FakeNode.HOP)  # both streams
+        self.assertEqual(recorded["list"][1]["stream"], "psoc")
+        # Side by side in one stream, the channels say whose they are; a number that does not fit is not guessed.
+        self.session.info["streams"] = [{"name": "all", "channels": 4}]
+        self.assertEqual([channel["name"] for channel in self.session.names_of("all", 4)], ["c6.accel_x", "c6.gyro_x", "psoc.pressure", "psoc.humidity"])
+        self.assertEqual([channel["name"] for channel in self.session.names_of("all", 3)], ["channel 0", "channel 1", "channel 2"])
+        self.session.channel_names = {}
+        self.assertEqual([(channel["name"], channel["unit"]) for channel in self.session.names_of("all", 4)[:2]], [("ch0", "u"), ("ch1", "u")])
+
+    def test_the_book_outlives_the_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.session.close()
+            book = recordings.Recordings(directory, "c6", "e11100cf-80d71958")
+            self.session = link.Session("node0", ["Ruhe", "Kippen", "Schütteln"], status=self.status.append, connect=connect_to(self.node), book=book)
+            self.assertTrue(wait_until(lambda: self.session.state()["info"] is not None))
+            self.session.queue([{"kind": "teach", "class": 0, "seconds": 0.3}, {"kind": "save", "seconds": 0}, {"kind": "teach", "class": 1, "seconds": 0.3}])
+            self.done()
+            self.session.close()
+            self.assertEqual([(entry["name"], entry["saved"]) for entry in book.summary()["list"]], [("Ruhe", True), ("Kippen", False)])
+            # The head is reset: it counts its optimizer steps from 0 again, and what was not saved is gone from its weights.
+            self.node.updates = 0
+            self.session = link.Session("node0", ["Ruhe", "Kippen", "Schütteln"], status=self.status.append, connect=connect_to(self.node), book=book)
+            self.assertTrue(wait_until(lambda: book.summary()["measurements"] == 1))
+            self.assertTrue(wait_until(lambda: any("started again" in line["text"] for line in self.session.state()["log"])))
+            self.assertEqual([(entry["number"], entry["name"]) for entry in self.session.recorded()["list"]], [(1, "Ruhe")])
+            self.session.queue([{"kind": "teach", "class": 2, "seconds": 0.3}])
+            self.done()
+            self.assertEqual([(entry["number"], entry["name"]) for entry in book.summary()["list"]], [(1, "Ruhe"), (3, "Schütteln")])
 
 
 if __name__ == "__main__":

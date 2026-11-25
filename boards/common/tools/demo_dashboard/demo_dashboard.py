@@ -45,6 +45,7 @@ import catalog  # noqa: E402
 import link  # noqa: E402
 import models as model_store  # noqa: E402
 import profile_checks  # noqa: E402
+import recordings  # noqa: E402
 import profiles  # noqa: E402
 from profile_checks import cluster_test, resources  # noqa: E402
 from profiles import ROOT, ProfileError  # noqa: E402
@@ -280,6 +281,7 @@ class Dashboard(control.Dashboard):
         result["profile"] = profile
         result["model"] = self.with_layers(meta) | {"related": self.collected_models(meta["id"])} if meta else None
         result["connected"] = self.connected(profile, available)
+        result["recorded"] = self.recorded(profile)
         if description is not None and files and not result["errors"]:
             labels = os.path.join(self.data, "builds", "labels", "<names of the classes>.txt")
             result["builds"] = profile_checks.builds(profile, description, plan, self.entries, {"model": os.path.relpath(files[0], ROOT),
@@ -417,8 +419,43 @@ class Dashboard(control.Dashboard):
             found[source["board"]] = seen.get("ip") if seen.get("online") else None
         return found
 
+    def channel_names(self, profile: dict) -> dict[str, list[dict]]:
+        """The channels of every source of a profile with their units, under the name the head lists the source
+        with (`info`: sources=): its own sensors are "local", another board the name it sends its samples under."""
+        names = {}
+        for source in profile["sources"]:
+            units = {channel["name"]: channel["unit"] for sensor in catalog.board_sensors(source["kind"]) for channel in sensor["channels"]}
+            names["local" if profiles.is_local(profile, source) else profiles.source_name(source)] = [
+                {"name": name, "unit": units.get(name, "")} for name in source["channels"]]
+        return names
+
+    def book(self, profile: dict) -> recordings.Recordings | None:
+        """The book of what the nodes of a profile were taught: one per head and model."""
+        head, model = profiles.head(profile), (profile.get("model") or {}).get("id")
+        return recordings.Recordings(self.data, head, model) if head and model else None
+
+    def recorded(self, profile: dict) -> dict | None:
+        book = self.book(profile)
+        return book.summary() if book is not None else None
+
+    def clear_recorded(self, document: dict) -> dict:
+        """Empties the book of a profile by hand (the weights on the nodes stay as they are)."""
+        profile = profiles.validate(document)
+        self.resolve_model(profile)
+        book = self.book(profile)
+        if book is None:
+            raise ProfileError("the profile has no head or no model: there is no book of it")
+        gone = book.forget("emptied on the page")
+        with self.session_lock:
+            session = self.session
+        if session is not None and session.book is not None and session.book.path == book.path:
+            with session.lock:
+                session.measurements.clear()
+        return {"cleared": gone, "recorded": book.summary()}
+
     def open_session(self, document: dict) -> dict:
         profile = profiles.validate(document)
+        self.resolve_model(profile)
         head = profiles.head(profile)
         if head is None:
             raise ProfileError("the profile has no processing node")
@@ -430,7 +467,8 @@ class Dashboard(control.Dashboard):
                 return {"address": address}
             if self.session is not None:
                 self.session.close()
-            self.session = link.Session(address, profile["classes"], status=self.status)
+            self.session = link.Session(address, profile["classes"], status=self.status, book=self.book(profile),
+                                        channels=self.channel_names(profile), head=head)
             self.session_profile = profile
             self.node_infos = {}
         return {"address": address}
@@ -493,7 +531,7 @@ class Dashboard(control.Dashboard):
                 problems.append(f"the board knows {info.get('classes')} classes, the profile {len(profile['classes'])}")
             expected = {"problems": problems}
         return {"open": True, "profile": profile["name"], "classes": profile["classes"], "session": state, "nodes": self.node_infos,
-                "status_lines": status_lines, "display": display, "matches": expected}
+                "status_lines": status_lines, "display": display, "matches": expected, "recorded": session.recorded()}
 
     def session_steps(self, body: dict) -> dict:
         with self.session_lock:
@@ -697,6 +735,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json(200, board.session_steps(self.body()))
             if method == "POST" and parts == ["weights", "collect"]:
                 return self.json(200, board.collect_weights(self.body().get("profile")))
+            if method == "POST" and parts == ["recorded", "clear"]:
+                return self.json(200, board.clear_recorded(self.body().get("profile")))
             self.json(404, {"error": f"no such request: {method} {url.path}"})
         except (ProfileError, control.PlannerError) as error:
             self.json(400, {"error": str(error)})

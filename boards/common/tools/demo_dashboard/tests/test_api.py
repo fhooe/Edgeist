@@ -22,6 +22,7 @@ import demo_dashboard
 import deploy
 import link
 import profiles
+import recordings
 from helpers import FakeNode
 
 C6_MAC = "cc:ba:97:00:00:c6"  # the "mac" of the CodeCell C6 in the lab file
@@ -310,7 +311,8 @@ class Api(unittest.TestCase):
         profile = self.example()
         meta = self.call(f"/api/models/{profile['model']['id']}")
         factory = self.call(f"/api/models/{meta['id']}/model_trainable.hex", raw=True)
-        node = FakeNode(model=meta["id"].split("-")[0], factory=factory, blocks=[(block["offset"], block["bytes"]) for block in meta["description"]["blocks"]])
+        node = FakeNode(model=meta["id"].split("-")[0], factory=factory, blocks=[(block["offset"], block["bytes"]) for block in meta["description"]["blocks"]],
+                        local=True)
         port = link.COMMAND_PORT
         link.COMMAND_PORT = node.port
         try:
@@ -327,6 +329,9 @@ class Api(unittest.TestCase):
                 live = self.call("/api/live")
             self.assertEqual((live["profile"], live["classes"], live["matches"]["problems"]), (profile["name"], profile["classes"], []))
             self.assertEqual(live["session"]["info"]["role"], "alone")
+            # Nothing was taught yet: the book of this head and model is empty, connected or not.
+            self.assertEqual((live["recorded"]["measurements"], live["recorded"]["file"]), (0, f"c6-{meta['id'].split('-')[0]}.json"))
+            self.assertEqual(self.call("/api/check", {"profile": profile})["recorded"]["measurements"], 0)
 
             # One class taught and checked with the times the page has now, then saved.
             queued = self.call("/api/live/steps", {"steps": [{"kind": "teach", "class": 1}, {"kind": "check", "class": 1}, {"kind": "save"}],
@@ -342,6 +347,28 @@ class Api(unittest.TestCase):
             self.assertEqual(results[2]["answer"], "ok saved generation 1")
             # The steps were said to the network as status lines (for the dashboards; the displays show the class only).
             self.assertEqual(self.said[-3:], ["Anlernen: Kippen", "Prüfen: Kippen", "Gespeichert"])
+
+            # What was taught is in the book, with the head's numbers and the channels as the profile names them.
+            live = self.call("/api/live")
+            self.assertTrue(live["session"]["counts_measurements"])
+            recorded = live["recorded"]
+            self.assertEqual((recorded["measurements"], recorded["unsaved"], recorded["estimated"], recorded["head"]), (1, 0, 0, "c6"))
+            entry = recorded["list"][0]
+            self.assertEqual((entry["number"], entry["name"], entry["counted"], entry["saved"], entry["windows"]), (1, "Kippen", "head", True, results[0]["windows"]))
+            self.assertEqual(entry["samples"], entry["windows"] * FakeNode.HOP)
+            self.assertEqual((recorded["longest"]["number"], recorded["shortest"]["number"]), (1, 1))
+            channels = recorded["classes"][0]["channels"]
+            self.assertEqual([(channel["name"], channel["unit"]) for channel in channels],
+                             [("accel_x", "m/s2"), ("accel_y", "m/s2"), ("accel_z", "m/s2"), ("gyro_x", "rad/s"), ("gyro_y", "rad/s"), ("gyro_z", "rad/s"),
+                              ("light", "lux"), ("proximity", "counts")])
+            self.assertEqual((round(channels[2]["mean"], 5), channels[2]["dev"], channels[2]["samples"]), (1.2, 0.5, entry["samples"]))
+            # The page shows the same book when it is not connected (the checks of the profile bring it along) ...
+            self.assertEqual(self.call("/api/check", {"profile": profile})["recorded"]["list"], recorded["list"])
+            self.assertTrue(os.path.exists(os.path.join(self.directory.name, "recordings", recorded["file"])))
+            # ... and a profile with another head has another one.
+            other_head = json.loads(json.dumps(profile))
+            other_head["nodes"][0].update(board="psoc", kind="psoc-edge-e84-ai")
+            self.assertEqual(self.call("/api/check", {"profile": other_head})["recorded"]["measurements"], 0)
             self.assertEqual(self.call("/api/live/steps", {"steps": [{"kind": "teach", "class": 9}]})["http"], 400)
             self.assertEqual(self.call("/api/live/steps", {"steps": [{"kind": "dance"}]})["http"], 400)
 
@@ -364,6 +391,15 @@ class Api(unittest.TestCase):
             other = self.call("/api/models/import", {"path": "examples/gestures/motion6"})
             self.assertIn("another model", self.call("/api/deploys", {"file": "session.json", "build_only": True, "model": other["id"]})["error"])
 
+            # The book is emptied by hand: the weights on the board stay, their record goes.
+            before = bytes(node.weights)
+            cleared = self.call("/api/recorded/clear", {"profile": profile})
+            self.assertEqual((cleared["cleared"], cleared["recorded"]["measurements"]), (1, 0))
+            self.assertIn("1 measurement taken out of the book: emptied on the page", cleared["recorded"]["notes"][-1]["text"])
+            self.assertEqual(self.call("/api/live")["recorded"]["measurements"], 0)
+            self.assertEqual(bytes(node.weights), before)
+            self.assertEqual(self.call("/api/recorded/clear", {"profile": {"format": profiles.FORMAT}})["http"], 400)
+
             # Another profile on the same board: the page says that the board runs something else.
             wrong = json.loads(json.dumps(profile))
             wrong["classes"] = ["a", "b"]
@@ -385,6 +421,21 @@ class Api(unittest.TestCase):
 
 
 class Deploy(unittest.TestCase):
+    def test_the_book_starts_anew_with_the_factory_weights(self):
+        with tempfile.TemporaryDirectory() as data:
+            book = recordings.Recordings(data, "c6", "e11100cf-80d71958")
+            taught = {"class": 1, "name": "Kippen", "seconds": 15.0, "samples": 375, "windows": 30, "counted": "head", "channels": []}
+            book.add(taught, updates=6)
+            # Weights that were collected after a training and flashed as the firmware's own still hold what the book says.
+            self.assertEqual(deploy.empty_the_book(data, "c6", {"id": "e11100cf-c30b72d6", "origin": {"kind": "collected"}}), 0)
+            self.assertEqual(book.summary()["measurements"], 1)
+            # The model as it was defined or loaded: the nodes start from weights that have seen nothing.
+            self.assertEqual(deploy.empty_the_book(data, "c6", {"id": "e11100cf-80d71958", "origin": {"kind": "defined"}}), 1)
+            summary = book.summary()
+            self.assertEqual(summary["measurements"], 0)
+            self.assertIn("the nodes were flashed and started from the factory weights of their firmware", summary["notes"][-1]["text"])
+            self.assertEqual(deploy.empty_the_book(data, "c6", {"id": "e11100cf-80d71958"}), 0)  # nothing left to take out
+
     """The parts of deploy.py that touch no board."""
 
     def test_what_a_board_must_say_once_it_runs_its_build(self):

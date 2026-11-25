@@ -45,6 +45,7 @@ sys.path.insert(0, HERE)
 import link  # noqa: E402
 import models as model_store  # noqa: E402
 import profile_checks  # noqa: E402
+import recordings  # noqa: E402
 import profiles  # noqa: E402
 from profile_checks import cluster_test as ct  # noqa: E402
 from profiles import ROOT  # noqa: E402
@@ -235,6 +236,16 @@ def wait_for_boards(state: State, builds: list[dict], entries: dict[str, dict], 
     return addresses
 
 
+def empty_the_book(data: str, head: str, meta: dict) -> int:
+    """After the nodes started from the factory weights of their firmware: what they were taught before is not
+    in their weights any more, so the book of it (recordings.py) starts anew. Not when the firmware's own
+    weights are weights that were collected after a training: they hold what the book says. Returns how many
+    measurements went."""
+    if (meta.get("origin") or {}).get("kind") == "collected":
+        return 0
+    return recordings.clear(data, head, meta["id"], "the nodes were flashed and started from the factory weights of their firmware")
+
+
 def start_from_factory(state: State, address: str, persistent: bool) -> None:
     """The weights of the flashed firmware on every node, and as the newest checkpoint where the nodes can keep one."""
     with link.Link(address, wait=8.0, tries=1) as head:
@@ -347,6 +358,9 @@ def main() -> int:
         if head is not None and not args.keep_weights and profile["training"]["mode"] != "inference":
             state.phase("weights", "the factory weights of this firmware on every node")
             start_from_factory(state, addresses[head["board"]], bool(ready["check"]["persistent"]))
+            gone = empty_the_book(data, head["board"], meta)
+            if gone:
+                ct.log(f"book of the training: {gone} measurement(s) taken out, the nodes start from the factory weights")
         state.phase("done", f"{len(builds)} board(s) run the profile")
         state.update(result={"addresses": addresses})
         return 0

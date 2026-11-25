@@ -2,10 +2,10 @@
 
 ``FakeNode`` answers on a UDP port of the loopback interface as the sensor application does
 (boards/common/app/app_sensors.cpp): `info` in the form of its job (alone, head, worker, source),
-`weights`, `sources`, `watch`, `label`, `save` and `forget`. While `watch` is on it sends a `pred`
-line per window, and while a class is taught a `train` line per micro batch, and its weights change,
-as a board's do. The tests of the firmware itself are on the boards; this stand-in pins what the
-dashboard does with the answers.
+`weights`, `sources`, `watch`, `label`, `save`, `forget` and `measured`. While `watch` is on it
+sends a `pred` line per window, and while a class is taught a `train` line per micro batch, its
+weights change, and it counts the measurement, as a board does. The tests of the firmware itself
+are on the boards; this stand-in pins what the dashboard does with the answers.
 """
 
 from __future__ import annotations
@@ -55,7 +55,8 @@ class FakeNode:
 
     def __init__(self, role: str = "alone", node: int = 0, nodes: int = 1, first: int = 0, last: int = 4, model: str = "e11100cf",
                  factory: bytes = bytes(range(256)) * 4, blocks: list[tuple[int, int]] | None = None, classes: tuple[str, ...] = ("Ruhe", "Kippen", "Schütteln"),
-                 streams: tuple[tuple[str, int], ...] = (("c6", 8),), persistent: bool = True, window_seconds: float = 0.03) -> None:
+                 streams: tuple[tuple[str, int], ...] = (("c6", 8),), persistent: bool = True, window_seconds: float = 0.03,
+                 counts: bool = True, local: bool = False) -> None:
         self.role, self.node, self.nodes, self.first, self.last, self.model = role, node, nodes, first, last, model
         self.factory = bytes(factory)
         self.weights = bytearray(factory)
@@ -70,6 +71,10 @@ class FakeNode:
         self.watch = False
         self.watcher: tuple[str, int] | None = None
         self.kept = [0] * len(classes)
+        self.counts = counts  # False: a firmware that does not count measurements (it does not know `measured`)
+        self.local = local  # True: its first source are its own sensors, which `info` lists as "local"
+        self.measurement: dict | None = None  # the one that is open, or the one that was closed last
+        self.measurements = 0
         self.commands: list[str] = []
         self.silent = False  # True: the board does not answer (pulled plug)
         self.changing = False  # True: its weights change with every `weights` command (it is being taught)
@@ -103,12 +108,55 @@ class FakeNode:
                 f"capacity=65456 training=1")
         if self.role == "worker":
             return line
-        channels = ",".join(f"ch{index}:u" for index in range(self.streams[0][1]))
+        # The channels of its own sensors by name, those of a source that sends its samples by number, as a head has them.
+        channels = ",".join([f"ch{index}:u" for index in range(self.streams[0][1])]
+                            + [f"{name}.{index}:?" for name, count in self.streams[1:] for index in range(count)])
         return (line + f" channels={channels} rate=25 steps=25 hop=12 classes={len(self.classes)} updates={self.updates} input=statistics rehearsal=32 "
                 f"kept={','.join(str(count) for count in self.kept)} fusion={'separate' if len(self.streams) > 1 else 'fused'} "
                 f"streams={','.join(f'{name}:{channels_}' for name, channels_ in self.streams)} "
-                f"sources={','.join(f'{name}:{channels_}:alive' for name, channels_ in self.streams)} cluster={self.cluster} "
+                f"sources={','.join(('local:%d:sensors' % channels_) if self.local and index == 0 else f'{name}:{channels_}:alive' for index, (name, channels_) in enumerate(self.streams))} "
+                f"cluster={self.cluster} "
                 f"labels={','.join(name.replace(' ', '_') for name in self.classes)}")
+
+    HOP = 12  # samples between two windows, as `info` says (hop=12)
+
+    def end_measurement(self) -> None:
+        if self.measurement is not None and self.measurement["open"]:
+            self.measurement.update(open=False, seconds=time.monotonic() - self.measurement["started"])
+
+    def begin_measurement(self) -> None:
+        current = self.measurement
+        if current is not None and current["open"] and (current["class"], current["only"]) == (self.label, self.label_stream):
+            return  # the same command again
+        self.end_measurement()
+        self.measurements += 1
+        self.measurement = {"id": self.measurements, "class": self.label, "only": self.label_stream, "open": True, "started": time.monotonic(), "seconds": 0.0,
+                            "windows": 0, "rehearsed": 0,
+                            "samples": {name: 0 for name, _ in self.streams if self.label_stream in (None, name)}}
+
+    @staticmethod
+    def channel_statistic(statistic: str, klass: int, channel: int) -> float:
+        """What the stand-in says of a channel: its mean tells the class and the channel, the rest is fixed."""
+        mean = klass + 0.1 * channel
+        return {"mean": mean, "dev": 0.5, "min": mean - 1.0, "max": mean + 1.0}[statistic]
+
+    def measured(self, line: str) -> str:
+        current = self.measurement
+        if current is None:
+            return "measured id=0"
+        parts = line.split()
+        if len(parts) == 1:
+            seconds = time.monotonic() - current["started"] if current["open"] else current["seconds"]
+            streams = ",".join(f"{name}:{channels}:{current['samples'][name]}" for name, channels in self.streams if name in current["samples"])
+            return (f"measured id={current['id']} class={current['class']} open={1 if current['open'] else 0} ms={int(seconds * 1000)} "
+                    f"windows={current['windows']} rehearsed={current['rehearsed']} rate=25 streams={streams}")
+        if parts[1] not in ("mean", "dev", "min", "max"):
+            return "error measured takes mean, dev, min or max, and may name one stream of the measurement"
+        stream = parts[2] if len(parts) > 2 else next(iter(current["samples"]))
+        if stream not in current["samples"]:
+            return "error measured names a stream that was not taught in this measurement (`measured` lists them as streams=)"
+        values = ",".join(f"{self.channel_statistic(parts[1], current['class'], channel):.5f}" for channel in range(dict(self.streams)[stream]))
+        return f"measured id={current['id']} stat={parts[1]} stream={stream} samples={current['samples'][stream]} values={values}"
 
     def answer(self, line: str) -> str:
         if line == "info":
@@ -130,6 +178,7 @@ class FakeNode:
             self.watch = line.endswith("on")
             return f"ok {line}"
         if line == "label off":
+            self.end_measurement()
             self.label, self.label_stream = None, None
             return "ok label off"
         if line.startswith("label "):
@@ -140,6 +189,7 @@ class FakeNode:
                 return "error label names a stream this board does not have (info lists them as streams=)"
             self.label = int(parts[1])
             self.label_stream = parts[2] if len(parts) > 2 else None
+            self.begin_measurement()
             return f"ok label {self.label} ({self.classes[self.label]})"
         if line == "save":
             if not self.persistent:
@@ -148,10 +198,14 @@ class FakeNode:
             return f"ok saved generation {self.generation}"
         if line == "forget":
             self.weights = bytearray(self.factory)
+            self.end_measurement()
             self.label = None
             self.kept = [0] * len(self.classes)
             return "ok factory weights"
-        return "error unknown command (info, weights <offset> <bytes>, sources, watch on|off, label <k> [<stream>]|off, save, forget, record on|off)"
+        if self.counts and (line == "measured" or line.startswith("measured ")):
+            return self.measured(line)
+        return ("error unknown command (info, weights <offset> <bytes>, sources, watch on|off, label <k> [<stream>]|off, save, forget, "
+                + ("measured [mean|dev|min|max [<stream>]], " if self.counts else "") + "record on|off)")
 
     def run(self) -> None:
         next_window = time.monotonic()
@@ -178,6 +232,10 @@ class FakeNode:
             taught = self.label is not None and self.label_stream in (None, name)
             best = self.label if taught and self.kept[self.label] >= 2 else max(range(len(self.classes)), key=lambda k: self.kept[k]) if any(self.kept) else 0
             if taught:
+                if self.measurement is not None and self.measurement["open"]:
+                    self.measurement["windows"] += 1
+                    self.measurement["rehearsed"] += sum(1 for k, count in enumerate(self.kept) if k != self.label and count)
+                    self.measurement["samples"][name] += self.HOP
                 self.kept[self.label] = min(32, self.kept[self.label] + 1)
                 self.weights[self.blocks[0][0]] = (self.weights[self.blocks[0][0]] + 1) % 256
                 if self.windows % 5 == 0:

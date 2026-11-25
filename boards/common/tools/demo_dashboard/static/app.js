@@ -17,6 +17,7 @@ const state = {
   define: null, // the layer editor, while it is open: { layers, seed, preview, error }
   deploy: null, deploys: [], deployOptions: { sinks: false, keep_weights: false },
   live: null, liveOpen: false, teachStream: "",
+  showMeasurements: false, showNumbers: false, // of what was taught: the list of the measurements, the channels as numbers
   weights: null, weightsBusy: false,
 };
 
@@ -707,6 +708,157 @@ function sparkline(losses) {
     <svg class="spark" viewBox="0 0 300 46" preserveAspectRatio="none"><polyline fill="none" stroke="#ff9f43" stroke-width="1.5" points="${points}"/></svg>`;
 }
 
+// --- What was taught: the book of the training (recordings.py) ------------------------------------------
+
+const classColor = (k) => NODE_COLORS[(Number(k) || 0) % NODE_COLORS.length];
+const duration = (seconds) => (seconds >= 90 ? `${Math.floor(seconds / 60)} min ${String(Math.round(seconds % 60)).padStart(2, "0")} s` : `${Number(seconds).toFixed(1)} s`);
+// A value of a channel: about four digits, whatever its unit (0.0021 rad/s, 9.812 m/s2, 1013.3 hPa).
+function num(value) {
+  const size = Math.abs(value);
+  return size >= 1000 ? value.toFixed(0) : size >= 100 ? value.toFixed(1) : size >= 10 ? value.toFixed(2) : size >= 1 ? value.toFixed(3) : value.toFixed(4);
+}
+const plural = (count, word, many) => `${fmt(count)} ${count === 1 ? word : many || `${word}s`}`;
+
+// Every class of the profile with what was taken of it: the bar is its share of the samples.
+function classBars(recorded, classes) {
+  const taken = new Map(recorded.classes.map((one) => [one.class, one]));
+  const known = classes.map((name, k) => taken.get(k) || { class: k, name, measurements: 0, samples: 0, windows: 0, seconds: 0, unsaved: 0 });
+  const others = recorded.classes.filter((one) => !(one.class >= 0 && one.class < classes.length)); // of a profile with more classes
+  const most = Math.max(...recorded.classes.map((one) => one.samples), 1);
+  return [...known, ...others].map((one) => `<div class="class-bar"><span class="name"><i style="background:${classColor(one.class)}"></i>${esc(one.name)}</span>
+      <div class="track"><div class="fill" style="width:${((100 * one.samples) / most).toFixed(1)}%;background:${classColor(one.class)}"></div></div>
+      <span class="numbers">${one.measurements ? `<b>${fmt(one.samples)}</b> samples · ${plural(one.windows, "window")} · ${plural(one.measurements, "measurement")} · ${duration(one.seconds)}
+        ${one.unsaved ? `· <span class="warn-text">${one.unsaved} not saved</span>` : ""}` : '<span class="hint">nothing yet</span>'}</span></div>`).join("");
+}
+
+// One bar per measurement, in the order they were taken: its height is its length, its colour its class.
+function measurementBars(list, mean) {
+  const width = 520, height = 150, left = 44, bottom = 20, top = 10;
+  const longest = Math.max(...list.map((entry) => entry.seconds), 0.1);
+  const slot = (width - left) / list.length;
+  const bar = Math.max(1, Math.min(28, slot * 0.78));
+  const y = (seconds) => top + (height - top - bottom) * (1 - seconds / longest);
+  const bars = list.map((entry, index) => {
+    const x = left + index * slot + (slot - bar) / 2;
+    const color = classColor(entry.class);
+    const title = `#${entry.number} ${entry.name}${entry.stream ? ` (${entry.stream} only)` : ""}: ${duration(entry.seconds)}, ${fmt(entry.samples)} samples, ${plural(entry.windows, "window")}`
+      + `${entry.saved ? ", saved" : ", not saved yet"}${entry.counted === "head" ? "" : ", counted by this PC"}`;
+    return `<rect x="${x.toFixed(1)}" y="${y(entry.seconds).toFixed(1)}" width="${bar.toFixed(1)}" height="${Math.max(1, height - bottom - y(entry.seconds)).toFixed(1)}" rx="1.5"
+        fill="${color}" ${entry.saved ? "" : `fill-opacity="0.35" stroke="${color}" stroke-dasharray="3 2"`}><title>${esc(title)}</title></rect>
+      ${list.length <= 30 ? `<text x="${(x + bar / 2).toFixed(1)}" y="${height - 5}" text-anchor="middle">${entry.number}</text>` : ""}`;
+  }).join("");
+  return `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="The length of every measurement, in the order they were taken">
+      <text x="${left - 5}" y="${top + 7}" text-anchor="end">${longest.toFixed(1)} s</text><text x="${left - 5}" y="${height - bottom}" text-anchor="end">0</text>
+      <line class="axis" x1="${left}" y1="${height - bottom}" x2="${width}" y2="${height - bottom}"/>${bars}
+      <line class="mean" x1="${left}" y1="${y(mean).toFixed(1)}" x2="${width}" y2="${y(mean).toFixed(1)}"><title>mean length ${duration(mean)}</title></line></svg>`;
+}
+
+// Every channel on an axis of its own (their units differ). Of every class: from its smallest to its largest
+// sample (thin), its mean minus and plus its deviation (thick; no further than the samples go, which a
+// channel that jumped between two values would otherwise do), its mean (dot).
+function channelRows(recorded) {
+  const classes = recorded.classes.filter((one) => one.channels.length);
+  const several = new Set(recorded.channels.map((channel) => channel.stream)).size > 1;
+  return recorded.channels.map((channel) => {
+    const rows = classes.map((one) => ({ one, c: one.channels.find((entry) => entry.name === channel.name && entry.stream === channel.stream) })).filter((row) => row.c);
+    let low = Math.min(...rows.map((row) => row.c.min));
+    let high = Math.max(...rows.map((row) => row.c.max));
+    if (!(high > low)) { // a channel that did not move
+      const pad = Math.abs(low) * 0.1 || 1;
+      low -= pad;
+      high += pad;
+    }
+    const pad = (high - low) * 0.04;
+    low -= pad;
+    high += pad;
+    const width = 360, step = 12, height = rows.length * step + 4;
+    const x = (value) => (((Math.min(high, Math.max(low, value)) - low) / (high - low)) * width).toFixed(1);
+    const marks = rows.map((row, index) => {
+      const y = 2 + index * step + step / 2;
+      const color = classColor(row.one.class);
+      const c = row.c;
+      return `<g><title>${esc(`${row.one.name}: mean ${num(c.mean)} ± ${num(c.dev)} ${channel.unit}, from ${num(c.min)} to ${num(c.max)}, ${fmt(c.samples)} samples`)}</title>
+          <rect x="0" y="${y - step / 2}" width="${width}" height="${step}" fill="transparent"/>
+          <line x1="${x(c.min)}" x2="${x(c.max)}" y1="${y}" y2="${y}" stroke="${color}" stroke-width="1.2" opacity="0.6"/>
+          <line x1="${x(Math.max(c.min, c.mean - c.dev))}" x2="${x(Math.min(c.max, c.mean + c.dev))}" y1="${y}" y2="${y}" stroke="${color}" stroke-width="5" opacity="0.9"/>
+          <circle cx="${x(c.mean)}" cy="${y}" r="3" fill="#0b0f14" stroke="${color}" stroke-width="1.6"/></g>`;
+    }).join("");
+    const zero = low < 0 && high > 0 ? `<line class="zero" x1="${x(0)}" x2="${x(0)}" y1="0" y2="${height}"><title>0</title></line>` : "";
+    return `<div class="channel-row"><div class="name">${several && channel.stream ? `<small>${esc(channel.stream)}</small> ` : ""}${esc(channel.name)} <small>${esc(channel.unit)}</small></div>
+        <div class="end">${num(low)}</div>
+        <svg class="channel" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" style="height:${height}px" role="img"
+          aria-label="${esc(channel.name)}: the samples of every class">${zero}${marks}</svg>
+        <div class="end right">${num(high)}</div>
+        <div class="all" title="Over all ${fmt(channel.samples)} samples of this channel">${num(channel.mean)} ± ${num(channel.dev)}</div></div>`;
+  }).join("");
+}
+
+function channelNumbers(recorded) {
+  const classes = recorded.classes.filter((one) => one.channels.length);
+  const rows = recorded.channels.map((channel) => `<tr><td>${channel.stream ? `${esc(channel.stream)}: ` : ""}<b>${esc(channel.name)}</b></td><td>${esc(channel.unit)}</td>
+      ${classes.map((one) => {
+        const c = one.channels.find((entry) => entry.name === channel.name && entry.stream === channel.stream);
+        return c ? `<td class="n" title="from ${num(c.min)} to ${num(c.max)}, ${fmt(c.samples)} samples">${num(c.mean)} ± ${num(c.dev)}</td>` : '<td class="n">–</td>';
+      }).join("")}
+      <td class="n">${num(channel.mean)} ± ${num(channel.dev)}</td><td class="n">${num(channel.min)}</td><td class="n">${num(channel.max)}</td></tr>`).join("");
+  return `<table class="plain"><thead><tr><th>Channel</th><th>Unit</th>${classes.map((one) => `<th class="n"><i class="dot" style="background:${classColor(one.class)}"></i>${esc(one.name)}</th>`).join("")}
+      <th class="n">All</th><th class="n">Smallest</th><th class="n">Largest</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function measurementTable(list) {
+  const rows = list.slice().reverse().map((entry) => `<tr><td class="n">${entry.number}</td><td>${entry.started ? new Date(entry.started * 1000).toLocaleTimeString() : ""}</td>
+      <td><i class="dot" style="background:${classColor(entry.class)}"></i>${esc(entry.name)}${entry.stream ? ` <span class="hint">${esc(entry.stream)} only</span>` : ""}</td>
+      <td class="n">${duration(entry.seconds)}</td><td class="n">${fmt(entry.samples)}</td><td class="n">${fmt(entry.windows)}</td>
+      <td class="n">${entry.rehearsed == null ? "–" : fmt(entry.rehearsed)}</td>
+      <td class="n">${entry.loss_first == null ? "–" : `${entry.loss_first.toFixed(2)} → ${entry.loss_last.toFixed(2)}`}</td>
+      <td>${entry.saved ? '<span class="good">saved</span>' : '<span class="warn-text">not saved yet</span>'}${entry.counted === "head" ? "" : ' <span class="hint">counted by this PC</span>'}</td></tr>`).join("");
+  return `<table class="plain"><thead><tr><th class="n">#</th><th>When</th><th>Class</th><th class="n">Length</th><th class="n">Samples</th><th class="n">Windows</th>
+      <th class="n" title="Kept windows of the other classes that were trained along (rehearsal)">Kept ones along</th><th class="n">Loss</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// What the nodes were taught: the numbers, and the pictures of them.
+function renderRecorded(recorded, classes, session) {
+  if (!recorded) return "";
+  const old = session && session.counts_measurements === false ? `<div class="finding warning">The firmware of the head does not count its measurements (it is older than this page):
+      the samples are estimated from the time, and there are no channels. Deploy the profile once (<b>Build and flash…</b>) to get them.</div>` : "";
+  const notes = (recorded.notes || []).slice(-1).map((note) => `<div class="hint">${new Date(note.time * 1000).toLocaleString()}: ${esc(note.text)}</div>`).join("");
+  const title = `<div class="recorded-head"><h3>Recorded so far</h3><span class="hint">what the nodes were taught with ${esc(recorded.head)} as the head and this model;
+      the head counts it, this page keeps the book (${esc(recorded.file)})</span>
+      ${recorded.measurements ? '<button data-action="clear-recorded" title="Empties the book; the weights on the nodes stay as they are">Empty the book…</button>' : ""}</div>`;
+  if (!recorded.measurements) {
+    return `<div class="recorded">${title}${old}<div class="empty">Nothing yet: teach a class, and its measurement appears here with its samples, its length and its channels.</div>${notes}</div>`;
+  }
+  const rate = session?.info?.rate;
+  const longest = recorded.longest, shortest = recorded.shortest;
+  const tiles = [
+    [fmt(recorded.measurements), recorded.measurements === 1 ? "measurement" : "measurements", `of ${recorded.classes.length} of the ${plural(classes.length, "class", "classes")}`],
+    [fmt(recorded.samples), "samples", rate ? `of the sensors, ${rate} per second` : "of the sensors"],
+    [fmt(recorded.windows), "windows", `the model was trained with${recorded.rehearsed ? `; ${fmt(recorded.rehearsed)} kept ones along` : ""}`],
+    [duration(recorded.seconds), "recorded", "all measurements together"],
+    [duration(longest.seconds), "longest", `#${longest.number} ${longest.name}`],
+    [duration(shortest.seconds), "shortest", `#${shortest.number} ${shortest.name}`],
+    [duration(recorded.mean_seconds), "mean length", `± ${recorded.dev_seconds.toFixed(1)} s`],
+  ].map(([value, what, more]) => `<div class="tile"><b>${esc(value)}</b><span>${esc(what)}</span><small>${esc(more)}</small></div>`).join("");
+  const unsaved = recorded.unsaved ? `<div class="finding warning">${plural(recorded.unsaved, "measurement")} ${recorded.unsaved === 1 ? "is" : "are"} not saved on the nodes yet:
+      <b>Save</b> keeps what they learned over a reset. A head that starts again before that loses it, and the book with it.</div>` : "";
+  const estimated = recorded.estimated && !old ? `<div class="hint">${plural(recorded.estimated, "measurement")} ${recorded.estimated === 1 ? "was" : "were"} counted by this PC
+      (the head did not report ${recorded.estimated === 1 ? "it" : "them"}): the samples are the time times the rate, and the channels are missing.</div>` : "";
+  const legend = recorded.classes.map((one) => `<span><i class="dot" style="background:${classColor(one.class)}"></i>${esc(one.name)}</span>`).join("");
+  const channels = recorded.channels.length ? `<div class="chart-box"><h4>The channels <span class="hint">of every class: from the smallest to the largest sample (thin), mean ± deviation (thick), mean (dot);
+          right: over all samples</span> <button data-action="toggle-numbers">${state.showNumbers ? "As a picture" : "As numbers"}</button></h4>
+        ${state.showNumbers ? channelNumbers(recorded) : `<div class="channel-rows">${channelRows(recorded)}</div>`}
+        <div class="legend">${legend}</div></div>`
+    : '<div class="hint">No channels: the head did not report what it measured (see above).</div>';
+  return `<div class="recorded">${title}${old}
+      <div class="tiles">${tiles}</div>${unsaved}${estimated}
+      <div class="recorded-charts"><div class="chart-box"><h4>Every class <span class="hint">the bar is its share of the samples</span></h4>${classBars(recorded, classes)}</div>
+        <div class="chart-box"><h4>Every measurement <span class="hint">its length, in the order they were taken; the line is the mean; pale: not saved yet</span>
+            <button data-action="toggle-measurements">${state.showMeasurements ? "Hide the list" : "As a list"}</button></h4>
+          ${measurementBars(recorded.list, recorded.mean_seconds)}<div class="legend">${legend}</div></div></div>
+      ${state.showMeasurements ? measurementTable(recorded.list) : ""}
+      ${channels}${notes}</div>`;
+}
+
 function renderLive() {
   const profile = state.profile;
   const live = state.live;
@@ -722,7 +874,7 @@ function renderLive() {
   if (!state.liveOpen || !live?.open) {
     return `<div class="form-row actions"><button class="primary" data-action="live-open" ${profile.nodes.length ? "" : "disabled"}>Connect to the head</button>
         <span class="hint">Asks node 0 (${esc(headName() || "none")}) what it recognises and tells it which class is shown. The boards do the learning.</span></div>
-      ${timing}${statusLines}`;
+      ${timing}${renderRecorded(state.check?.recorded, profile.classes, null)}${statusLines}`;
   }
   const session = live.session;
   const info = session.info;
@@ -783,6 +935,7 @@ function renderLive() {
     ${timing}
     <div class="class-buttons">${buttons}</div>
     ${canTrain === false ? '<div class="hint">The firmware of the head was built without training (inference only).</div>' : ""}
+    ${renderRecorded(live.recorded, classes, session)}
     <div class="two"><div>${results ? `<table class="plain"><thead><tr><th>When</th><th>Step</th><th>Class</th><th>Result</th></tr></thead><tbody>${results}</tbody></table>` : '<div class="hint">No step yet.</div>'}
         ${sparkline(session.losses || [])}</div>
       <div>${statusLines}${nodes ? `<table class="plain"><thead><tr><th>Board</th><th>Job</th><th></th><th>Address</th></tr></thead><tbody>${nodes}</tbody></table>` : ""}</div></div>`;
@@ -1026,6 +1179,17 @@ document.addEventListener("click", async (event) => {
       await steps({ steps: [{ kind: "forget" }] });
       break;
     case "stop-steps": await steps({ stop: true }); break;
+    case "toggle-measurements": state.showMeasurements = !state.showMeasurements; render(); break;
+    case "toggle-numbers": state.showNumbers = !state.showNumbers; render(); break;
+    case "clear-recorded":
+      if (!(await ask({ title: "Empty the book of this training?", text: "The measurements of this head and model are taken out of the book on this PC. The weights on the nodes stay as they are: what the nodes learned is still there, only its record is gone.", ok: "Empty the book", danger: true }))) return;
+      await attempt(async () => {
+        const cleared = await api("/api/recorded/clear", { profile: state.profile });
+        if (state.check) state.check.recorded = cleared.recorded;
+        if (state.live?.open) state.live.recorded = cleared.recorded;
+        render();
+      });
+      break;
     case "collect": await collect(); break;
     case "use-weights": {
       const meta = await api(`/api/models/${target.dataset.id}`).catch(() => null);
