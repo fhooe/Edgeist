@@ -14,8 +14,9 @@ camera sees.
 
 The board listens on UDP port 7012 (EDGEIST_BOARD_COMMAND_PORT) and answers to the port the
 command came from. While a class is taught, every window of the sensor samples trains the model
-on the board with that class; move the board (or cover the light sensor) as the class should be
-recognised, then teach the next class, then `save`. `watch` and `label` print the predictions and
+on the board with that class, together with a kept window of each class taught before; move the
+board (or cover the light sensor) as the class should be recognised, then teach the next class,
+then `save`. (examples/gestures/run.py leads through such a session.) `watch` and `label` print the predictions and
 the training losses as they come. `record` writes one line per sample: the time in ms on the
 board, then the values of the channels (the units `info` lists). The camera application answers
 between two classifications, which take seconds on a Raspberry Pi Zero W: --wait is how long a

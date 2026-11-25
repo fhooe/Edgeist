@@ -201,7 +201,8 @@ macro(edgeist_espidf_firmware)
     target_compile_options(edgeist_transport_socket PRIVATE -Wno-pedantic)
     target_link_libraries(${COMPONENT_LIB} PRIVATE ${_app_libraries} edgeist::platform_${_EEF_PLATFORM} edgeist_transport_socket edgeist::distributed edgeist::runtime)
 
-    # --- Assets: model, factory weights, samples (and the recipe of a train_compare case) -------------
+    # --- Assets: model, factory weights, samples (and the recipe of a train_compare case, the class
+    # names of the sensor application) ----------------------------------------------------------------
     set(_asset_definitions
         "EDGEIST_MODEL_FILE=\"${EDGEIST_BOARD_MODEL}\""
         "EDGEIST_TRAINABLE_FILE=\"${EDGEIST_BOARD_TRAINABLE}\""
@@ -210,6 +211,9 @@ macro(edgeist_espidf_firmware)
     if(EDGEIST_BOARD_APP STREQUAL "train_compare")
         list(APPEND _asset_definitions "EDGEIST_RECIPE_FILE=\"${_recipe_file}\"")
         list(APPEND _asset_files "${_recipe_file}")
+    elseif(EDGEIST_BOARD_APP MATCHES "^(camera|sensors)$")
+        list(APPEND _asset_definitions "EDGEIST_LABELS_FILE=\"${_labels_file}\"")
+        list(APPEND _asset_files "${_labels_file}")
     endif()
     set_source_files_properties(${_common}/app/assets.S PROPERTIES
         COMPILE_DEFINITIONS "${_asset_definitions}"

@@ -91,9 +91,29 @@ macro(edgeist_firmware_options)
         message(FATAL_ERROR "EDGEIST_BOARD_APP=${EDGEIST_BOARD_APP}: expected 'default', 'train_compare', 'sensors' or 'camera'")
     endif()
     set(EDGEIST_BOARD_SENSOR_RATE_HZ 25 CACHE STRING "sensors: samples per second of every sensor channel")
+    set(EDGEIST_BOARD_SENSOR_INPUT "samples" CACHE STRING
+        "sensors: what the model gets of a window: 'samples' (every value, steps x channels inputs) or 'statistics' (mean and standard deviation of every channel, 2 x channels inputs)")
+    set_property(CACHE EDGEIST_BOARD_SENSOR_INPUT PROPERTY STRINGS samples statistics)
+    set(EDGEIST_BOARD_SENSOR_WINDOW 25 CACHE STRING "sensors with EDGEIST_BOARD_SENSOR_INPUT=statistics: samples per window (with 'samples' the model's input size gives it)")
+    set(EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES 32768 CACHE STRING
+        "sensors: RAM for the windows kept of every taught class, which are trained along while another class is taught (at most 32 per class); 0 turns rehearsal off")
+    if(NOT EDGEIST_BOARD_SENSOR_INPUT MATCHES "^(samples|statistics)$")
+        message(FATAL_ERROR "EDGEIST_BOARD_SENSOR_INPUT=${EDGEIST_BOARD_SENSOR_INPUT}: expected 'samples' or 'statistics'")
+    endif()
+    if(NOT EDGEIST_BOARD_SENSOR_WINDOW MATCHES "^[0-9]+$" OR EDGEIST_BOARD_SENSOR_WINDOW LESS 2 OR EDGEIST_BOARD_SENSOR_WINDOW GREATER 256)
+        message(FATAL_ERROR "EDGEIST_BOARD_SENSOR_WINDOW=${EDGEIST_BOARD_SENSOR_WINDOW}: expected 2 to 256 samples")
+    endif()
+    if(NOT EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES MATCHES "^[0-9]+$")
+        message(FATAL_ERROR "EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES=${EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES}: expected a number of bytes (0: no rehearsal)")
+    endif()
+    if(EDGEIST_BOARD_SENSOR_INPUT STREQUAL "statistics")
+        set(_sensor_statistics 1)
+    else()
+        set(_sensor_statistics 0)
+    endif()
     set(EDGEIST_BOARD_CAMERA_SIZE "384x288" CACHE STRING "camera: size of the camera's frames, <width>x<height> (the model's input is cut from their middle and scaled)")
     set(EDGEIST_BOARD_CAMERA_FPS 5 CACHE STRING "camera: frames per second of the camera (the application classifies the newest one whenever it is ready)")
-    set(EDGEIST_BOARD_LABELS "" CACHE FILEPATH "camera: text file with the name of every class of the model, one per line (empty: the labels.txt next to EDGEIST_BOARD_MODEL, if there is one)")
+    set(EDGEIST_BOARD_LABELS "" CACHE FILEPATH "camera, sensors: text file with the name of every class of the model, one per line (empty: the labels.txt next to EDGEIST_BOARD_MODEL, if there is one)")
 
     # --- What goes into flash ----------------------------------------------------------------
     if(_EFO_MODEL AND _EFO_TRAINABLE)
@@ -127,6 +147,19 @@ macro(edgeist_firmware_options)
         endif()
         set(EDGEIST_BOARD_SAMPLES "${CMAKE_CURRENT_BINARY_DIR}/sensors_no_samples.bin")
         file(WRITE "${EDGEIST_BOARD_SAMPLES}" "")
+        # The names of the classes, as in the camera application: the status line of a change of
+        # class carries the name. Without a file the classes are numbers.
+        set(_labels_file "${EDGEIST_BOARD_LABELS}")
+        if(NOT _labels_file)
+            get_filename_component(_model_dir "${EDGEIST_BOARD_MODEL}" DIRECTORY)
+            set(_labels_file "${_model_dir}/labels.txt")
+            if(NOT EXISTS "${_labels_file}")
+                set(_labels_file "${CMAKE_CURRENT_BINARY_DIR}/sensors_no_labels.txt")
+                file(WRITE "${_labels_file}" "")
+            endif()
+        elseif(NOT EXISTS "${_labels_file}")
+            message(FATAL_ERROR "EDGEIST_BOARD_LABELS: ${_labels_file} does not exist")
+        endif()
     endif()
     if(EDGEIST_BOARD_APP STREQUAL "camera")
         # The camera application classifies the frames of the board's camera: a model for images
@@ -524,7 +557,7 @@ function(_edgeist_firmware_application target)
     )
 
     # --- Assets: model, factory weights, samples (and the recipe of a train_compare case, the class
-    # names of the camera application) ------------------------------------------------------------------
+    # names of the camera and the sensor application) -------------------------------------------------
     set(_asset_definitions
         "EDGEIST_MODEL_FILE=\"${EDGEIST_BOARD_MODEL}\""
         "EDGEIST_TRAINABLE_FILE=\"${EDGEIST_BOARD_TRAINABLE}\""
@@ -533,7 +566,7 @@ function(_edgeist_firmware_application target)
     if(EDGEIST_BOARD_APP STREQUAL "train_compare")
         list(APPEND _asset_definitions "EDGEIST_RECIPE_FILE=\"${_recipe_file}\"")
         list(APPEND _asset_files "${_recipe_file}")
-    elseif(EDGEIST_BOARD_APP STREQUAL "camera")
+    elseif(EDGEIST_BOARD_APP MATCHES "^(camera|sensors)$")
         list(APPEND _asset_definitions "EDGEIST_LABELS_FILE=\"${_labels_file}\"")
         list(APPEND _asset_files "${_labels_file}")
     endif()

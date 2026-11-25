@@ -43,8 +43,13 @@
 /* 0: every layer with a trainable block is trained; N: only the layers from N on (FrozenLayerTraining). */
 #define EDGEIST_BOARD_FROZEN_PREFIX @EDGEIST_BOARD_FROZEN_PREFIX@U
 #define EDGEIST_BOARD_ARENA_BYTES @EDGEIST_BOARD_ARENA_BYTES@U
-/* Sensor application: samples per second of every channel. */
+/* Sensor application: samples per second of every channel; whether the model gets the statistics
+   of a window (1) or its samples (0), and the samples per window of the statistics; RAM for the
+   windows kept of every taught class (rehearsal), 0: none. */
 #define EDGEIST_BOARD_SENSOR_RATE_HZ @EDGEIST_BOARD_SENSOR_RATE_HZ@U
+#define EDGEIST_BOARD_SENSOR_STATISTICS @_sensor_statistics@
+#define EDGEIST_BOARD_SENSOR_WINDOW @EDGEIST_BOARD_SENSOR_WINDOW@U
+#define EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES @EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES@U
 /* Camera application: size and rate of the camera's frames (0 x 0 in the other applications). */
 #define EDGEIST_BOARD_CAMERA_WIDTH @_camera_width@U
 #define EDGEIST_BOARD_CAMERA_HEIGHT @_camera_height@U

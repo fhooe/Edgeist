@@ -2,20 +2,30 @@
 // of Edgeist, for inference and for training on the board with labels that come over the network.
 //
 // Every 1/EDGEIST_BOARD_SENSOR_RATE_HZ s it reads all channels of the board (edgeist_sensors.h)
-// and keeps the last `steps` samples. The model takes a window of steps x channels values in time
-// order (the channels of the oldest sample first), each divided by the typical magnitude of its
-// channel; steps is the number of model inputs divided by the number of channels. Every hop =
-// steps / 2 samples the window goes through the model. Commands over the network
+// and keeps the last `steps` samples, the window. What the model gets of it (sensor_window.hpp,
+// EDGEIST_BOARD_SENSOR_INPUT):
+//   samples     every value: steps x channels inputs in time order (the channels of the oldest
+//               sample first); steps is the number of model inputs divided by the number of channels
+//   statistics  the mean and the standard deviation of every channel over the window: 2 x channels
+//               inputs; steps is EDGEIST_BOARD_SENSOR_WINDOW
+// each divided by the typical magnitude of its channel. Every hop = steps / 2 samples the window
+// goes through the model. Commands over the network
 // (edgeist_net_command(): UDP port EDGEIST_BOARD_COMMAND_PORT, boards/common/tools/sensor_teach.py),
 // each answered to its sender:
 //   info            channels, rate, window, classes, checkpoint generation
 //   watch on|off    every prediction as an answer (class, probabilities, time)
 //   label <k>|off   the following windows train the model with class k: micro batches of
-//                   EDGEIST_BOARD_BATCH_SIZE windows, SGD with EDGEIST_BOARD_LEARNING_RATE
+//                   EDGEIST_BOARD_BATCH_SIZE windows, SGD with EDGEIST_BOARD_LEARNING_RATE. With
+//                   every new window, one kept window of each class taught before is trained too
+//                   (rehearsal, sensor_window.hpp), so that the classes can be taught one after
+//                   the other
 //   save            the trained weights as a new checkpoint generation (they survive a reset)
-//   forget          the factory weights again (the checkpoints stay until the next save)
+//   forget          the factory weights again (the checkpoints stay until the next save); the
+//                   kept windows go as well
 //   record on|off   every sample as one line of text, for data sets on the PC
-// A change of the predicted class goes to the console and as a status line into the network.
+// A change of the predicted class goes to the console and as a status line into the network
+// ("Sensoren: Kippen 93 %"): the boards with a display show it. The names of the classes are the
+// lines of the embedded labels file (EDGEIST_BOARD_LABELS); a class without a name is "Klasse <k>".
 //
 // The model, its factory weights and the checkpoints are handled as in the default application;
 // the window, the SRAM copy of the weights and the arena are static. Nothing here throws.
@@ -27,6 +37,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
 
 #include "app_common.hpp"
 #include "edgeist_app.h"
@@ -35,6 +46,7 @@
 #include "edgeist_net.h"
 #include "edgeist_sensors.h"
 #include "retraining.hpp" // source_name()
+#include "sensor_window.hpp"
 
 extern "C" {
 // assets.S
@@ -42,6 +54,8 @@ extern const std::uint8_t edgeist_model_start[];
 extern const std::uint8_t edgeist_model_end[];
 extern const std::uint8_t edgeist_trainable_start[];
 extern const std::uint8_t edgeist_trainable_end[];
+extern const std::uint8_t edgeist_labels_start[];
+extern const std::uint8_t edgeist_labels_end[];
 }
 
 namespace {
@@ -55,20 +69,31 @@ using edgeist::Span;
 constexpr std::size_t kMaxSteps = 256;
 constexpr std::size_t kMaxInputs = 2048;
 constexpr std::size_t kLineBytes = 512;
+constexpr std::size_t kMaxKeep = 32; // kept windows per class at most (rehearsal)
+constexpr std::size_t kMaxLabelBytes = 40; // of a class name in a line
+constexpr SensorInput kInput = EDGEIST_BOARD_SENSOR_STATISTICS != 0 ? SensorInput::Statistics : SensorInput::Samples;
+static_assert(kRehearsalMaxClasses >= kMaxClasses);
 
 alignas(16) std::array<std::byte, EDGEIST_BOARD_ARENA_BYTES> g_arena; // activations, gradients, optimizer state
 alignas(16) std::array<std::byte, EDGEIST_BOARD_TRAINABLE_BYTES> g_weights; // SRAM working copy of the trainable image
 std::array<float, kMaxSteps * EDGEIST_SENSOR_MAX_CHANNELS> g_samples; // the last `steps` samples, a ring
 std::array<float, kMaxInputs> g_window; // the model input
+// The kept windows of the taught classes (at least one element: a build without rehearsal has 0 bytes).
+std::array<float, std::max<std::size_t>(1U, EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES / sizeof(float))> g_rehearsal_pool;
 std::array<float, kMaxClasses> g_scores;
+#if EDGEIST_ENABLE_TRAINING
 std::array<float, kMaxClasses> g_onehot;
+#endif
 std::array<char, kLineBytes> g_line;
 
 struct App {
     std::size_t channels { 0 };
     std::size_t steps { 0 };
     std::size_t hop { 1 };
+    std::size_t inputs { 0 }; // of the model: sensor_input_size()
     std::size_t classes { 0 };
+    std::array<std::string_view, kMaxClasses> labels {}; // into the embedded labels file; empty: no name
+    Rehearsal rehearsal;
     std::array<float, EDGEIST_SENSOR_MAX_CHANNELS> scale {};
     std::size_t head { 0 }; // ring position of the next sample
     std::size_t filled { 0 };
@@ -111,12 +136,31 @@ auto append_text(std::size_t& used, const char* text) noexcept -> void
     }
 }
 
+// The name of class k, or "Klasse <k>".
+auto append_label(std::size_t& used, const App& app, std::size_t k) noexcept -> void
+{
+    if (k >= app.classes || app.labels[k].empty()) {
+        append(used, "Klasse %lu", static_cast<unsigned long>(k));
+        return;
+    }
+    if (used + 1U >= g_line.size()) {
+        return;
+    }
+    const auto length = static_cast<int>(std::min(app.labels[k].size(), kMaxLabelBytes));
+    const int n = std::snprintf(g_line.data() + used, g_line.size() - used, "%.*s", length, app.labels[k].data());
+    if (n > 0) {
+        used = std::min(g_line.size() - 1U, used + static_cast<std::size_t>(n));
+    }
+}
+
 // Three decimals without float printf (the bare-metal images leave it out).
 auto append_milli(std::size_t& used, float value) noexcept -> void
 {
     const bool negative = value < 0.0F;
     float magnitude = negative ? -value : value;
-    magnitude = std::min(magnitude, 4.0e6F);
+    if (!(magnitude <= 4.0e6F)) { // also not a number: a training that ran away
+        magnitude = 4.0e6F;
+    }
     const auto milli = static_cast<unsigned long>(magnitude * 1000.0F + 0.5F);
     if (negative) {
         append_text(used, "-");
@@ -161,43 +205,49 @@ auto apply_batch(App& app) noexcept -> void
     app.batch_loss = 0.0F;
 }
 
-auto train_window(App& app) noexcept -> void
+// One sample into the open micro batch.
+auto train_one(App& app, ConstSpan<float> input, std::size_t label) noexcept -> bool
 {
-    const auto label = static_cast<std::size_t>(app.label);
     std::fill(g_onehot.begin(), g_onehot.end(), 0.0F);
     g_onehot[label] = 1.0F;
     if (app.batch == 0U) {
         check(app.engine->begin_micro_batch(), "micro batch failed");
     }
     float loss = 0.0F;
-    check(app.engine->train_sample(ConstSpan<float>(g_window.data(), app.steps * app.channels), ConstSpan<float>(g_onehot.data(), app.classes), loss),
-        "training failed");
+    check(app.engine->train_sample(input, ConstSpan<float>(g_onehot.data(), app.classes), loss), "training failed");
     app.batch_loss += loss;
     ++app.batch;
     if (app.batch >= EDGEIST_BOARD_BATCH_SIZE) {
         apply_batch(app);
     }
+    return true;
+}
+
+// The window in g_window with the class that is taught, and a kept window of every other class.
+auto train_window(App& app) noexcept -> void
+{
+    (void)teach_window(app.rehearsal, app.classes, static_cast<std::size_t>(app.label), ConstSpan<float>(g_window.data(), app.inputs),
+        [&app](ConstSpan<float> input, std::size_t label) noexcept { return train_one(app, input, label); });
 }
 #endif
 
-// The window in time order, each value divided by the typical magnitude of its channel.
-auto fill_window(const App& app) noexcept -> void
+// A probability as a whole number of per cent.
+auto per_cent(float probability) noexcept -> unsigned long
 {
-    for (std::size_t t = 0; t < app.steps; ++t) {
-        const float* sample = &g_samples[((app.head + t) % app.steps) * app.channels];
-        for (std::size_t c = 0; c < app.channels; ++c) {
-            g_window[t * app.channels + c] = sample[c] / app.scale[c];
-        }
+    if (!(probability >= 0.0F)) { // also not a number
+        return 0UL;
     }
+    return static_cast<unsigned long>(std::min(probability, 1.0F) * 100.0F + 0.5F);
 }
 
 auto run_window(App& app) noexcept -> void
 {
-    fill_window(app);
+    fill_sensor_input(kInput, ConstSpan<float>(g_samples.data(), app.steps * app.channels), app.head, app.steps, app.channels,
+        ConstSpan<float>(app.scale.data(), app.channels), Span<float>(g_window.data(), app.inputs));
     CycleTimer timer;
     timer.start();
     const Span<float> scores(g_scores.data(), app.classes);
-    check(app.engine->inference(ConstSpan<float>(g_window.data(), app.steps * app.channels), scores), "inference failed");
+    check(app.engine->inference(ConstSpan<float>(g_window.data(), app.inputs), scores), "inference failed");
     const auto elapsed = timer.elapsed_us();
     ++app.windows;
     const auto best = static_cast<std::size_t>(std::max_element(scores.begin(), scores.end()) - scores.begin());
@@ -221,10 +271,11 @@ auto run_window(App& app) noexcept -> void
     }
     if (best != app.last_class) {
         app.last_class = best;
+        // Short enough for a row of the smallest display (25 characters, names of up to 9).
         std::size_t used = 0;
-        append(used, "Sensoren: Klasse %lu (p ", static_cast<unsigned long>(best));
-        append_milli(used, scores[best]);
-        append_text(used, ")");
+        append_text(used, "Sensoren: ");
+        append_label(used, app, best);
+        append(used, " %lu %%", per_cent(scores[best]));
         std::printf("Sensors: class %lu (window %lu)\r\n", static_cast<unsigned long>(best), static_cast<unsigned long>(app.windows));
         edgeist_net_status(g_line.data());
     }
@@ -270,6 +321,25 @@ auto handle_command(App& app, const char* line) noexcept -> void
         append(used, " generation=%lu", static_cast<unsigned long>(app.generation));
         append(used, " updates=%lu", static_cast<unsigned long>(app.updates));
         append(used, " training=%lu", static_cast<unsigned long>(EDGEIST_ENABLE_TRAINING != 0 ? 1 : 0));
+        append_text(used, kInput == SensorInput::Statistics ? " input=statistics" : " input=samples");
+        append(used, " rehearsal=%lu", static_cast<unsigned long>(app.rehearsal.keep()));
+        if (std::any_of(app.labels.begin(), app.labels.begin() + static_cast<std::ptrdiff_t>(app.classes), [](std::string_view label) { return !label.empty(); })) {
+            // One field: blanks and commas of a name become '_', a class without a name is its number.
+            append_text(used, " labels=");
+            for (std::size_t k = 0; k < app.classes; ++k) {
+                if (k > 0U) {
+                    append_text(used, ",");
+                }
+                if (app.labels[k].empty()) {
+                    append(used, "%lu", static_cast<unsigned long>(k));
+                    continue;
+                }
+                const std::size_t first = used;
+                append_label(used, app, k);
+                std::replace_if(g_line.begin() + static_cast<std::ptrdiff_t>(first), g_line.begin() + static_cast<std::ptrdiff_t>(used),
+                    [](char c) { return c == ' ' || c == ','; }, '_');
+            }
+        }
         reply(used);
     } else if (std::strcmp(line, "watch on") == 0 || std::strcmp(line, "watch off") == 0) {
         app.watch = line[7] == 'n';
@@ -293,6 +363,11 @@ auto handle_command(App& app, const char* line) noexcept -> void
         app.label = static_cast<int>(value);
         std::size_t used = 0;
         append(used, "ok label %lu", static_cast<unsigned long>(value));
+        if (!app.labels[static_cast<std::size_t>(value)].empty()) {
+            append_text(used, " (");
+            append_label(used, app, static_cast<std::size_t>(value));
+            append_text(used, ")");
+        }
         reply(used);
     } else if (std::strcmp(line, "save") == 0) {
         apply_batch(app);
@@ -315,11 +390,34 @@ auto handle_command(App& app, const char* line) noexcept -> void
         app.batch = 0;
         app.batch_loss = 0.0F;
         app.label = -1;
+        app.rehearsal.clear();
         std::memcpy(g_weights.data(), app.factory.data(), g_weights.size());
         reply_text("ok factory weights");
 #endif
     } else {
         reply_text("error unknown command (info, watch on|off, label <k>|off, save, forget, record on|off)");
+    }
+}
+
+// The class names: line k of the embedded labels file names class k; an empty or a missing line
+// leaves the class without a name.
+auto read_labels(App& app) noexcept -> void
+{
+    const char* text = reinterpret_cast<const char*>(edgeist_labels_start);
+    const auto size = static_cast<std::size_t>(edgeist_labels_end - edgeist_labels_start);
+    std::size_t first = 0;
+    std::size_t k = 0;
+    for (std::size_t i = 0; i <= size && k < app.classes; ++i) {
+        if (i < size && text[i] != '\n') {
+            continue;
+        }
+        std::size_t last = i;
+        while (last > first && (text[last - 1U] == '\r' || text[last - 1U] == ' ' || text[last - 1U] == '\t')) {
+            --last;
+        }
+        app.labels[k] = std::string_view(text + first, last - first);
+        ++k;
+        first = i + 1U;
     }
 }
 
@@ -354,12 +452,23 @@ extern "C" void edgeist_app_run(void)
     static App app;
     app.channels = std::min<std::size_t>(static_cast<std::size_t>(started), EDGEIST_SENSOR_MAX_CHANNELS);
     app.classes = classes;
-    if (inputs % app.channels != 0U || inputs / app.channels < 2U || inputs / app.channels > kMaxSteps || inputs > kMaxInputs) {
-        std::printf("Sensors: the model takes %lu inputs, the board has %lu channels: a window needs inputs = steps x channels\r\n",
-            static_cast<unsigned long>(inputs), static_cast<unsigned long>(app.channels));
-        halt("sensors", edgeist::make_status(edgeist::ErrorCode::ShapeMismatch, "model input is not a window of the board's samples"));
+    if (kInput == SensorInput::Statistics) {
+        app.steps = EDGEIST_BOARD_SENSOR_WINDOW;
+        if (inputs != sensor_input_size(kInput, app.steps, app.channels) || app.steps < 2U || app.steps > kMaxSteps) {
+            std::printf("Sensors: the model takes %lu inputs, the board has %lu channels: with EDGEIST_BOARD_SENSOR_INPUT=statistics a model needs "
+                        "2 x channels inputs (and a window of 2 to %lu samples)\r\n",
+                static_cast<unsigned long>(inputs), static_cast<unsigned long>(app.channels), static_cast<unsigned long>(kMaxSteps));
+            halt("sensors", edgeist::make_status(edgeist::ErrorCode::ShapeMismatch, "model input is not the statistics of the board's channels"));
+        }
+    } else {
+        if (inputs % app.channels != 0U || inputs / app.channels < 2U || inputs / app.channels > kMaxSteps || inputs > kMaxInputs) {
+            std::printf("Sensors: the model takes %lu inputs, the board has %lu channels: a window needs inputs = steps x channels\r\n",
+                static_cast<unsigned long>(inputs), static_cast<unsigned long>(app.channels));
+            halt("sensors", edgeist::make_status(edgeist::ErrorCode::ShapeMismatch, "model input is not a window of the board's samples"));
+        }
+        app.steps = inputs / app.channels;
     }
-    app.steps = inputs / app.channels;
+    app.inputs = inputs;
     app.hop = std::max<std::size_t>(1U, app.steps / 2U);
     for (std::size_t c = 0; c < app.channels; ++c) {
         const auto* channel = board_sensor_channel(static_cast<unsigned>(c));
@@ -371,6 +480,26 @@ extern "C" void edgeist_app_run(void)
     std::printf("Sensors: window of %lu samples x %lu channels at %lu Hz, a prediction every %lu samples, %lu classes\r\n",
         static_cast<unsigned long>(app.steps), static_cast<unsigned long>(app.channels), static_cast<unsigned long>(EDGEIST_BOARD_SENSOR_RATE_HZ),
         static_cast<unsigned long>(app.hop), static_cast<unsigned long>(classes));
+    if (kInput == SensorInput::Statistics) {
+        std::printf("Sensors: the model gets the mean and the standard deviation of every channel over the window (%lu inputs)\r\n",
+            static_cast<unsigned long>(app.inputs));
+    }
+    read_labels(app);
+    for (std::size_t k = 0; k < app.classes; ++k) {
+        if (!app.labels[k].empty()) {
+            std::printf("Sensors: class %lu is \"%.*s\"\r\n", static_cast<unsigned long>(k), static_cast<int>(std::min(app.labels[k].size(), kMaxLabelBytes)),
+                app.labels[k].data());
+        }
+    }
+    app.rehearsal.configure(Span<float>(g_rehearsal_pool.data(), EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES / sizeof(float)), app.classes, app.inputs,
+        EDGEIST_ENABLE_TRAINING != 0 ? kMaxKeep : 0U);
+    if (EDGEIST_ENABLE_TRAINING != 0) {
+        if (app.rehearsal.keep() > 0U) {
+            std::printf("Sensors: rehearsal keeps %lu windows of every taught class\r\n", static_cast<unsigned long>(app.rehearsal.keep()));
+        } else {
+            std::printf("Sensors: rehearsal is off (EDGEIST_BOARD_SENSOR_REHEARSAL_BYTES): the class taught last will win\r\n");
+        }
+    }
 
     // --- Checkpoints: newest valid slot, or the factory image -------------------------------------
     static edgeist::board::FlashDriver flash;
