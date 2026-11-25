@@ -608,14 +608,25 @@ class Handler(BaseHTTPRequestHandler):
     def json(self, code: int, value) -> None:
         self.reply(code, json.dumps(value, ensure_ascii=False).encode("utf-8"))
 
-    def body(self) -> dict:
+    def take_body(self) -> None:
+        """Takes the body of the request off the connection, whether the request is going to look at it or not:
+        the connection is kept for the next request (HTTP/1.1), and a body left on it would be read as the start
+        of that request. A body that is too large is not read; the connection then ends with the answer."""
         length = int(self.headers.get("Content-Length") or 0)
         if length > MAX_BODY:
+            self.raw_body = None
+            self.close_connection = True
+        else:
+            self.raw_body = self.rfile.read(length) if length else b""
+
+    def body(self) -> dict:
+        raw = getattr(self, "raw_body", b"")
+        if raw is None:
             raise ProfileError("request too large")
-        if length == 0:
+        if not raw:
             return {}
         try:
-            value = json.loads(self.rfile.read(length))
+            value = json.loads(raw)
         except ValueError as error:
             raise ProfileError(f"the request body is not JSON: {error}") from error
         if not isinstance(value, dict):
@@ -693,6 +704,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json(500, {"error": f"{type(error).__name__}: {error}"})
 
     def do_GET(self) -> None:  # noqa: N802  (http.server's name)
+        self.take_body()
         path = urlparse(self.path).path
         if path.startswith("/api/"):
             return self.handle_api("GET")
@@ -706,9 +718,11 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, handle.read(), CONTENT_TYPES.get(os.path.splitext(full)[1], "application/octet-stream"))
 
     def do_POST(self) -> None:  # noqa: N802
+        self.take_body()
         self.handle_api("POST")
 
     def do_DELETE(self) -> None:  # noqa: N802
+        self.take_body()
         self.handle_api("DELETE")
 
 

@@ -47,7 +47,7 @@ tests (91 in `inference-only`), and a fifth Python suite has 59. Later that day 
 a layer editor for its models, a deploy that takes the profile the page shows, and lists of the
 boards that are connected; and the displays of the boards were changed to show the class a model
 recognises and nothing else (section 2.9, F3). The host suite has 103 tests since (92 in
-`inference-only`), the fifth Python suite 75.
+`inference-only`), the fifth Python suite 76.
 
 ## 2. Open work
 

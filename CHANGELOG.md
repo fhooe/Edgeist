@@ -59,10 +59,14 @@ versioned separately.
     format stores one kernel size for it, so it cannot pool over time alone (found by a test).
   - The page shows what a display of the network shows, beside the status lines; the tests no
     longer send their status lines into the network of the PC.
+  - **Fixed: the request after *Disconnect* or *Stop* could fail** (the server answered 501).
+    The page keeps its connection, and the body of a request the server had no use for stayed on
+    it and was read as the start of the next request. The server now takes every body off the
+    connection.
 - **A short guide in German** through one whole run on the page, with pictures:
   `doc/de/edgeist_demo_dashboard_kurzanleitung.pdf`.
 - **Tests**: 103 per host preset (92 without training): new `edgeist_display_results_tests`. The
-  dashboard's suite has 75 tests (layers, preview, a deploy from the page, connected boards,
+  dashboard's suite has 76 tests (layers, preview, a deploy from the page, connected boards,
   display rows).
 - **Run on the boards**: a profile put together on the page (CodeCell C6 without its VCNL4040 as
   source, a model from the layer editor, NUCLEO-F767ZI and NUCLEO-H563ZI as nodes, no display)

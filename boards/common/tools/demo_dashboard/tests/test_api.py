@@ -278,6 +278,26 @@ class Api(unittest.TestCase):
         self.assertEqual(self.call("/api/live/steps", {"guided": True})["http"], 400)  # no session
         self.assertFalse(self.call("/api/live")["open"])
 
+    def test_requests_on_one_connection(self):
+        # The page keeps its connection (HTTP/1.1). A request whose body the server has no use for must not leave
+        # that body on the connection: it would be read as the start of the next request.
+        import http.client
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
+        self.addCleanup(connection.close)
+
+        def ask(method, path, body=None):
+            connection.request(method, path, body=body, headers={"Content-Type": "application/json"} if body is not None else {})
+            response = connection.getresponse()
+            return response.status, json.loads(response.read())
+
+        self.assertEqual(ask("POST", "/api/live/close", "{}"), (200, {"closed": True}))  # the body is not looked at
+        self.assertEqual(ask("GET", "/api/live")[0], 200)
+        self.assertEqual(ask("POST", "/api/deploys/20000101-000000-none/stop", json.dumps({"why": "x" * 2000}))[0], 400)  # no such run
+        self.assertEqual(ask("GET", "/api/deploys"), (200, []))
+        self.assertEqual(ask("DELETE", "/api/profiles/none.json", "{}")[0], 400)
+        status, state = ask("GET", "/api/state")
+        self.assertEqual((status, state["defaults"]["format"]), (200, profiles.FORMAT))
+
     def test_the_page_and_its_stylesheets(self):
         self.assertIn(b"<title>Edgeist Demos</title>", self.call("/", raw=True))
         self.assertIn(b"renderLive", self.call("/app.js", raw=True))

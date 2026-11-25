@@ -387,7 +387,7 @@ and checked by the tests, not run).
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s boards/common/tools/demo_dashboard/tests -v
 ```
 
-75 tests, none of which touches a board, builds a firmware or sends into the network:
+76 tests, none of which touches a board, builds a firmware or sends into the network:
 
 * `test_profiles.py`: the sensor catalogue against the board sources; the profile format (the
   shipped profiles, the normal form, what is refused), what a profile means, the files.
@@ -409,8 +409,9 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s boards/common/tools/de
   what is refused, its layers back for a change); a deploy that takes the profile the page shows
   (saved first, the same profile found again, nothing saved when it has errors, flashing refused
   while a board is not connected); what the displays show; a session and the collecting of the
-  weights against the stand-in board; what is refused; the parts of `deploy.py` that touch no
-  board.
+  weights against the stand-in board; what is refused; several requests on one connection (a
+  body the server has no use for must not be taken for the next request); the parts of
+  `deploy.py` that touch no board.
 
 The tests need the host build and NumPy and are skipped where one is missing. The firmware side
 is tested with the runtime on the PC (`tests/test_sensor_streams.cpp`,
