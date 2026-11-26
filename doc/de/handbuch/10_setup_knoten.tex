@@ -1304,9 +1304,14 @@ ModusToolbox-Konfigurator.
 
 \textbf{Bauen und flashen.} Geflasht wird über die USB-C-Buchse des KitProg3 (nicht die des Chips)
 mit OpenOCD aus Infineons ModusToolbox Programming Tools; die Konsole ist der UART des KitProg3
-(\pfad{/dev/ttyACM0}, 115200~Baud). Den Starter muss man nur flashen, wenn er sich geändert hat:
+(\pfad{/dev/ttyACM0}, 115200~Baud). Den Starter muss man nur flashen, wenn er sich geändert hat.
+Einmal nach dem Klonen holt \pfad{fetch_drivers.py} die Teile von Infineon, die nicht im
+Repository liegen (drei Bibliotheken unter Infineons Endnutzerlizenz und die Firmware des
+WLAN-Chips, eine Binärdatei), aus Infineons Repositories und prüft jede Datei gegen
+\pfad{drivers/fetched.sha256}; ohne sie bricht CMake mit dem Namen des Skripts ab:
 
 \begin{lstlisting}[style=sh]
+python3 boards/psoc-edge-e84-ai/tools/fetch_drivers.py     # einmal nach dem Klonen
 cmake --preset psoc-edge-e84-ai-release && cmake --build --preset psoc-edge-e84-ai-release
 B=build/psoc-edge-e84-ai-release/boards/psoc-edge-e84-ai
 boards/psoc-edge-e84-ai/tools/flash.sh $B/starter/edgeist-psoc-edge-starter.hex $B/edgeist-psoc-edge-e84-ai.hex
@@ -1467,9 +1472,13 @@ python3 -m venv ~/bouffalo/venv-bflb
 Boot-Header und startet neu, das ROM findet kein Abbild und wartet im Download-Modus, das Skript
 schreibt das neue Abbild (mit Header) und prüft es. Nur mit fremder Firmware (der des Herstellers)
 BOOT gedrückt halten, das Kabel einstecken, BOOT loslassen. \pfad{console.py --reset} startet die
-Firmware über 2400~Baud neu.
+Firmware über 2400~Baud neu. Einmal nach dem Klonen holt \pfad{fetch_drivers.py} die vier
+WLAN-Bibliotheken, die Bouffalo nur als Binärdateien veröffentlicht, aus Bouffalos Repository
+(SDK~2.3.39) und prüft sie gegen \pfad{drivers/fetched.sha256}; ohne sie bricht CMake mit dem
+Namen des Skripts ab.
 
 \begin{lstlisting}[style=sh]
+python3 boards/sipeed-m0s-dock/tools/fetch_drivers.py      # einmal nach dem Klonen
 cmake --preset sipeed-m0s-dock-release && cmake --build --preset sipeed-m0s-dock-release
 python3 boards/sipeed-m0s-dock/tools/flash.py \
     build/sipeed-m0s-dock-release/boards/sipeed-m0s-dock/edgeist-sipeed-m0s-dock.flash.bin

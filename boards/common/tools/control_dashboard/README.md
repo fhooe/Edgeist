@@ -31,7 +31,7 @@ python3 boards/common/tools/control_dashboard/control_dashboard.py          # th
 | `--port` | 8091 | HTTP port (the showcase dashboard has 8090; both can run at once) |
 | `--bind` | 127.0.0.1 | 0.0.0.0 serves the network too |
 | `--data` | `build/control_dashboard` | folder of the saved tests and of the models given to the page |
-| `--lab` | `examples/train_compare/lab_mixed.json`, `lab_5boards.json` | lab files with the boards (repeatable) |
+| `--lab` | `examples/train_compare/lab_mixed.json`, `lab_5boards.json` | lab files with the boards (repeatable); the probe serials and MAC addresses of a lab come from `lab.local.json` beside them (`../lab_file.py`) and are read again when that file changes |
 | `--host-build` | `build/host-release` | host build whose runtime library the planner is built against |
 | `--no-listen` | | do not listen for the announcements of the boards |
 
@@ -40,8 +40,7 @@ host-release`), Python 3 with numpy (as `examples/train_compare` uses it) and a 
 download: the page has no external resources, the server is the standard library. The memory
 plans come from `edgeist-plan-model` (`plan_model.cpp`), a small program on the runtime library,
 which the server builds with `build_planner.sh` into `build/control_dashboard/bin` when it is
-missing or older than its sources or the libraries (about two seconds). In this repository
-`.claude/launch.json` has it as `edgeist-control-dashboard`.
+missing or older than its sources or the libraries (about two seconds).
 
 ## The page
 
@@ -357,8 +356,8 @@ same document; *Load from a JSON file* reads it.
   recipe says (every layer or the last layer); inference-only and frozen-prefix tests are
   checked, not run. A model given to the page without a case (and the data set to go with it)
   can be checked, not run. A test on one ESP board is not run (its console resets the chip).
-* *Run on the boards* has run from the page on 2026-11-23 (each time agreed with the other sessions
-  of the lab first), with MobileNetV1 (the case of `cluster_test.py`), PASS on the boards within the
+* *Run on the boards* has run from the page on 2026-11-23 (each time agreed first with everyone
+  else who used the lab), with MobileNetV1 (the case of `cluster_test.py`), PASS on the boards within the
   tolerances of `compare.py` (loss per step ±4.8e-7, as on this PC), every board back on its default
   firmware afterwards:
 

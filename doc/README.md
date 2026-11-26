@@ -42,8 +42,21 @@ on the device, compare) is [`examples/train_compare/README.md`](../examples/trai
 | [`distributed_protocol.md`](distributed_protocol.md) | one model split across devices: roles, frames, messages, sessions, checkpoint commit, errors, protocol versions |
 | [`transports.md`](transports.md) | the transports `host_loopback`, `posix_tcp`, `lwip_tcp`, `w5500` and the manual hardware test |
 | [`networking.md`](networking.md) | the abstract network layer of the firmware: interfaces (Ethernet, WLAN), services, which transport a board runs, what a cluster of Ethernet and WLAN nodes needs |
-| [`../boards/README.md`](../boards/README.md) | board firmware: structure, interfaces between boards and Edgeist, adding a board; the five Ethernet boards and the WLAN boards: ESP32 ([`../boards/esp32-thing-plus/README.md`](../boards/esp32-thing-plus/README.md), [`../boards/wemos-lolin32/README.md`](../boards/wemos-lolin32/README.md), [`../boards/d1-mini-esp32/README.md`](../boards/d1-mini-esp32/README.md)), ESP32-C6 ([`../boards/codecell-c6/README.md`](../boards/codecell-c6/README.md)), ESP8266 with an OLED that shows the recognised class ([`../boards/heltec-wifi-kit-8/README.md`](../boards/heltec-wifi-kit-8/README.md)); the Linux board Raspberry Pi Zero W with its camera ([`../boards/raspberry-pi-zero-w/README.md`](../boards/raspberry-pi-zero-w/README.md), [`../examples/camera/README.md`](../examples/camera/README.md)) |
+| [`../boards/README.md`](../boards/README.md) | board firmware: structure, interfaces between boards and Edgeist, adding a board; the five Ethernet boards and the WLAN boards: ESP32 ([`../boards/esp32-thing-plus/README.md`](../boards/esp32-thing-plus/README.md), [`../boards/wemos-lolin32/README.md`](../boards/wemos-lolin32/README.md), [`../boards/d1-mini-esp32/README.md`](../boards/d1-mini-esp32/README.md)), ESP32-C6 ([`../boards/codecell-c6/README.md`](../boards/codecell-c6/README.md)), ESP8266 with an OLED that shows the recognised class ([`../boards/heltec-wifi-kit-8/README.md`](../boards/heltec-wifi-kit-8/README.md)), the PSOC Edge E84 AI Kit with its sensors and its NPU ([`../boards/psoc-edge-e84-ai/README.md`](../boards/psoc-edge-e84-ai/README.md)), the Sipeed M0S Dock ([`../boards/sipeed-m0s-dock/README.md`](../boards/sipeed-m0s-dock/README.md)); the Linux board Raspberry Pi Zero W with its camera ([`../boards/raspberry-pi-zero-w/README.md`](../boards/raspberry-pi-zero-w/README.md), [`../examples/camera/README.md`](../examples/camera/README.md)); the lab's bridge between the Ethernet and a WLAN access point ([`../boards/esp32-poe-iso/README.md`](../boards/esp32-poe-iso/README.md)) |
 | [`stm32h563zi.md`](stm32h563zi.md) | the NUCLEO-H563ZI firmware: build, flash, console, memory layout, configuration, cluster of boards, verification status |
+
+## Tools of the lab
+
+Programs on the PC for boards on the desk. [`../boards/README.md`](../boards/README.md), "The lab
+at a glance: tools for the connected boards", lists the small ones (discovery, address check,
+status lines, flashing, consoles) with the command for each task.
+
+| Page | Content |
+| --- | --- |
+| [`../boards/common/tools/control_dashboard/README.md`](../boards/common/tools/control_dashboard/README.md) | the control dashboard (port 8091): a test of the lab configured in the browser (a model, the boards that run it, the layers of each, inference only or retraining), whether every node fits its board, the time of a sample by a model of the boards and links, building the test and running it on the boards |
+| [`../boards/common/tools/demo_dashboard/README.md`](../boards/common/tools/demo_dashboard/README.md) | the demo dashboard (port 8092): a demonstration as a profile of data sources (boards with sensors), processing nodes (one model divided by layers) and data sinks (boards with a display); models defined layer by layer; build and flash from the page; teaching on the nodes, what was taught, collecting the weights; the profile format, the API, what was checked on the boards |
+| [`de/edgeist_demo_dashboard_kurzanleitung.pdf`](de/edgeist_demo_dashboard_kurzanleitung.pdf) | in German: a short guide through one whole run of the demo dashboard, a profile of one's own in nine steps, with pictures of the page |
+| [`../examples/showcase/README.md`](../examples/showcase/README.md) | the showcase dashboard (port 8090): the nodes of the lab, the model, who infers and who retrains, the training of a running showcase |
 
 ## Examples
 
@@ -78,6 +91,8 @@ on the device, compare) is [`examples/train_compare/README.md`](../examples/trai
 | Where may a model be split across devices? | [`graph_execution.md`](graph_execution.md) section 6; [`distributed_protocol.md`](distributed_protocol.md) |
 | How can a distributed model be larger than any one device? | [`file_format.md`](file_format.md) section 3.3 (partition images); [`distributed_protocol.md`](distributed_protocol.md), "Partition images"; [`../examples/train_compare/README.md`](../examples/train_compare/README.md) section 14.4 |
 | What has been run on hardware? | thirteen boards since 2026-11-19 ([`../boards/README.md`](../boards/README.md) and the READMEs of the boards); [`../README.md`](../README.md), "Verification status"; [`stm32h563zi.md`](stm32h563zi.md) |
+| Does a model fit a division over several boards, and how long does a sample take there? | [`../boards/common/tools/control_dashboard/README.md`](../boards/common/tools/control_dashboard/README.md), "Time per sample, and Fit by time" and "Where every number comes from" |
+| How is a demonstration put together from boards with sensors, boards that compute and boards with a display, and taught without a command line? | [`../boards/common/tools/demo_dashboard/README.md`](../boards/common/tools/demo_dashboard/README.md); in German, step by step: [`de/edgeist_demo_dashboard_kurzanleitung.pdf`](de/edgeist_demo_dashboard_kurzanleitung.pdf) |
 | What is still open? | [`roadmap.md`](roadmap.md) |
 | How could the structure be more generic, and a board be added with less work? | [`roadmap.md`](roadmap.md), sections 2.7 and 3; in German with work packages: [`de/edgeist_masterarbeit.pdf`](de/edgeist_masterarbeit.pdf) |
 | What could be shown with the lab's boards, sensors and displays, and how could runs be made visible? | [`roadmap.md`](roadmap.md), sections 2.10 and 2.11 |
@@ -85,8 +100,7 @@ on the device, compare) is [`examples/train_compare/README.md`](../examples/trai
 ## German documents
 
 [`de/`](de/README.md) holds the documents in German: a handbook for first-time users, a quick
-start, a two-page cheat sheet and a guide to the board firmware and to porting it (LaTeX
-sources and PDF files, kept up to date with the English pages), the open work as the task of
-a master's thesis (the counterpart of [`roadmap.md`](roadmap.md)), and three snapshots of
-2026-11-18 as PDF files (the published state before this version, `c31c625`; version 2.1.0;
-a guide that follows `examples/train_compare`). The English pages are the reference.
+start, a two-page cheat sheet, a short guide to the demo dashboard and a guide to the board
+firmware and to porting it (LaTeX sources and PDF files, kept up to date with the English
+pages), and the open work as the task of a master's thesis (the counterpart of
+[`roadmap.md`](roadmap.md)). The English pages are the reference.

@@ -284,6 +284,17 @@ schneidet dessen Konsole mit und vergleicht mit \code{compare.py}
 \code{case_budget} und \code{ram_budget} nennen Flash und RAM, die ein Board für einen Knoten
 hat (gemessen mit der Firmware vom 20.11.2026, mit 16~KiB Flash und 4~KiB RAM Reserve).
 
+\begin{hinweis}[Die Hardware des eigenen Labors]
+Seriennummern der Debug-Sonden, die Namen der seriellen Anschlüsse und MAC-Adressen sind in den
+Labordateien des Repositorys Platzhalter: Sie bezeichnen je ein einzelnes Gerät. Die Werte des
+eigenen Labors stehen daneben in \pfad{examples/train_compare/lab.local.json}, die Git ignoriert
+(Vorlage: \pfad{lab.local.json.example}). Jedes Werkzeug, das eine Labordatei liest
+(\pfad{cluster_test.py}, die Showcases, die Dashboards, \pfad{net_addresses.py}), legt die
+Felder dieser Datei über die Boards gleichen Namens (\pfad{boards/common/tools/lab_file.py}).
+Ohne sie findet das Flashen die Sonde nicht; Auflisten, Prüfen und \code{--build-only} brauchen
+sie nicht.
+\end{hinweis}
+
 \begin{lstlisting}[style=sh]
 python3 examples/train_compare/cluster_test.py --list
 python3 examples/train_compare/cluster_test.py --scenario mobilenet_v3

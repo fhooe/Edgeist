@@ -537,8 +537,8 @@ Not tested: a cluster with this board, a static address, the BOOT key path into 
 ## Third-party code
 
 All from Bouffalo SDK **2.3.39** (https://github.com/bouffalolab/bouffalo_sdk, tag `v2.3.39`,
-commit `872f8e89071bdcd1e85a6cc1519aeb0599b185c2`), downloaded 2026-11-23 with the user's
-permission, in `drivers/bouffalo_sdk/` with the SDK's directory layout: only the files this
+commit `872f8e89071bdcd1e85a6cc1519aeb0599b185c2`), downloaded 2026-11-23, in
+`drivers/bouffalo_sdk/` with the SDK's directory layout: only the files this
 firmware compiles or includes. Unchanged; the SDK's `LICENSE` (Apache-2.0) and `VERSION` are there.
 
 The four libraries of the WLAN that Bouffalo Lab publishes as binaries only (the rows marked

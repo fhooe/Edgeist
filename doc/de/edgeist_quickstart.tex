@@ -68,7 +68,7 @@
 
 \title{Edgeist -- Quick-Start}
 \subtitle{Jede Funktion mit einem Beispiel, das sofort läuft}
-\date{Stand: 25.~November~2026 \quad·\quad Edgeist 2.1.0}
+\date{Stand: 26.~November~2026 \quad·\quad Edgeist 2.1.0}
 \author{}
 
 \begin{document}
@@ -470,7 +470,9 @@ nach der einmaligen Einrichtung des ESP8266 RTOS SDK (Handbuch, Abschnitt
 \enquote{Heltec WiFi Kit 8}); zum Ausprobieren des Displays ohne Modell:
 \code{python3 boards/common/tools/net_status.py --result 93 Kippen}. Das Sipeed M0S
 Dock (Bouffalo BL616, RISC-V mit FPU) baut mit den Presets \code{sipeed-m0s-dock-release} bzw.
-\code{-debug} und Bouffalos GCC; \code{boards/sipeed-m0s-dock/tools/flash.py} flasht über den
+\code{-debug} und Bouffalos GCC, nachdem \code{boards/sipeed-m0s-dock/tools/fetch_drivers.py} einmal
+Bouffalos binäre WLAN-Bibliotheken geholt hat (das PSOC Edge Kit hat ein gleichnamiges Skript für
+die Teile von Infineon); \code{boards/sipeed-m0s-dock/tools/flash.py} flasht über den
 USB-Anschluss des Chips ohne Taste, \code{tools/console.py} liest seine Konsole (Handbuch, Abschnitt
 \enquote{Sipeed M0S Dock}).
 
@@ -604,7 +606,9 @@ python3 $E/cluster_test.py --lab $E/lab_mixed.json --scenario mobilenet_v1   # a
 \pfad{lab_mixed.json} nimmt alle dreizehn Boards auf, Ethernet und WLAN in einem IP-Netz (im
 Labor verbindet die Lab-Bridge \pfad{boards/esp32-poe-iso} ihr WLAN mit dem Switch); Boards, die
 das Modell nicht braucht, die zu klein sind oder die fehlen (\code{--skip}), lässt das
-Skript je Szenario weg.
+Skript je Szenario weg. Seriennummern der Sonden und MAC-Adressen sind in den Labordateien
+Platzhalter; die des eigenen Labors stehen in \pfad{lab.local.json} daneben, die Git ignoriert
+(Vorlage \pfad{lab.local.json.example}).
 
 Der zweite Befehl braucht keine Hardware. Am 20.11.2026 lief \code{partitioned} (ein
 MobileNetV3-Small mit 1,59~MB Parametern, größer als jedes Board) auf fünf Boards mit PASS. Vor

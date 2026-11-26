@@ -73,7 +73,7 @@
 \subtitle{Struktur, Funktionsbibliotheken, Verteilung und Sichtbarkeit\\[6pt]
 \large Befunde einer Durchsicht des gesamten Codes, Antworten auf die offenen Fragen\\
 und Arbeitspakete, formuliert als Aufgabenstellung für eine Masterarbeit}
-\date{Stand: 25.~November~2026 \quad·\quad Edgeist 2.1.0, Zweig \texttt{feat/models-boards-cluster}}
+\date{Stand: 26.~November~2026 \quad·\quad Edgeist 2.1.0, Zweig \texttt{feat/models-boards-cluster}}
 \author{}
 
 \begin{document}
@@ -173,6 +173,14 @@ in 8,0 statt 19,2\,ms und weicht dabei um höchstens einen Quantisierungsschritt
         antwortet ohne die 44~Millisekunden Wartezeit je Anfrage; ändert man die Klassen eines
         Profils, sagt die Seite, dass das Modell neu erzeugt werden muss, und tut es auf einen
         Klick. Die fünfte Python-Suite hat 96 Tests.
+  \item Nachtrag vom 26.11.2026: Der Zweig liegt im öffentlichen Repository und ist als Pull
+        Request auf \code{main} gestellt. Vorher wurde seine Historie einmal bereinigt:
+        Seriennummern und MAC-Adressen des Labors sind überall Platzhalter (die echten stehen in
+        einer lokalen Datei, die die Werkzeuge über die Labordateien legen), die Binärdateien
+        zweier Hersteller holt je ein Skript, und drei ältere PDF-Übersichten sind entfernt. Auf
+        einem sauberen Export liefen der Lint-Schritt, \code{host-release} (103 Tests), die fünf
+        Python-Suiten (305, 118, 58, 21 und 96 Tests) und die Release-Firmware der sechs
+        Arm-Boards.
 \end{itemize}
 
 Nicht geprüft: Läufe auf den Boards, außer denen für den Showcase S1. Die übrigen Messwerte von

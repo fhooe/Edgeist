@@ -153,6 +153,8 @@ the chip's own USB and read the firmware's own USB serial port ([`sipeed-m0s-doc
 | `tools/esp8266_sdk.sh` | build, flash, size of an ESP8266 board: CMake and Ninja with the SDK, flashed with ESP-IDF's esptool |
 | `tools/net_discover.py`, `tools/net_echo.py`, `tools/net_status.py` | the boards on the network (announcements), their echo, status lines into the network and a class for the displays |
 | `tools/net_addresses.py` | who answers on an address (the board, another device, nobody: ping and the kernel's ARP, no root rights), the fixed addresses of a lab file checked, free addresses found, the MAC address in the output of `esptool read-mac`; `cluster_test.py` and the showcase run it before they flash |
+| `tools/lab_file.py` | a lab file as every tool reads it: with `lab.local.json` beside it laid over it, the file (ignored by Git) in which a lab keeps the serial numbers of its probes, its serial ports and the MAC addresses of its boards; the lab files of the repository carry placeholders there |
+| `tools/vendor_files.py` | the fetch behind `boards/<board>/tools/fetch_drivers.py`: files of a vendor that the repository does not carry, from the vendor's repository at one release, each checked against the board's `drivers/fetched.sha256` |
 | `tools/sensor_teach.py`, `tools/camera_stream.py`, `tools/camera_vlc.py` | commands to the sensor and camera applications; the camera's classified frames as PNG files or in a window (TCP 7013), or as a video for VLC with the predictions in the picture |
 | `tools/distribute_model.py` | one model over every node that is there now (this PC, the ESP boards on USB, the Raspberry Pi over SSH): plan, run on the PC, build and flash, train, compare with one process, default firmware back |
 | `cmake/EdgeistFirmware.cmake` | `edgeist_firmware_options()` (all `EDGEIST_BOARD_*` settings), `edgeist_firmware()` and `edgeist_linux_firmware()` |
@@ -173,7 +175,17 @@ boards/d1-mini-esp32/tools/idf.sh build              # and for the D1 Mini ESP32
 boards/heltec-wifi-kit-8/tools/sdk.sh build          # ESP8266 RTOS SDK v3.4, see its README
 cmake --preset raspberry-pi-zero-w-release && cmake --build --preset raspberry-pi-zero-w-release   # Linux, see its README
 cmake --preset sipeed-m0s-dock-release && cmake --build --preset sipeed-m0s-dock-release           # BL616, Bouffalo's GCC, see its README
+cmake --preset psoc-edge-e84-ai-release && cmake --build --preset psoc-edge-e84-ai-release         # PSOC Edge E84 AI Kit, see its README
 ```
+
+Two boards need files of their vendor that the repository does not carry, because they are under
+an end user licence or are binaries without source: three libraries of Infineon and the firmware
+of the WLAN chip for the PSOC Edge E84 AI Kit, the four WLAN libraries of Bouffalo for the Sipeed
+M0S Dock. Once after cloning, `python3 boards/psoc-edge-e84-ai/tools/fetch_drivers.py` and
+`python3 boards/sipeed-m0s-dock/tools/fetch_drivers.py` fetch them from the vendor's repository,
+at the release the board was written for, and check every file against the board's
+`drivers/fetched.sha256` (`common/tools/vendor_files.py`). Without them CMake stops and names the
+script.
 
 The firmware is `build/<preset>/boards/<name>/edgeist-<name>.elf` (plus `.bin`, `.hex`,
 `.map`); a firmware on Espressif's SDKs is `build/<name>/edgeist-<name>.bin`; the program of a Linux
@@ -407,6 +419,7 @@ and the ESP32-POE-ISO bridge on the lab switch; the WLAN boards in the bridge's 
 | see which boards are in the network | `python3 boards/common/tools/net_discover.py` |
 | check that nobody else answers on the cluster's fixed addresses | `python3 boards/common/tools/net_addresses.py check --lab examples/train_compare/lab_5boards.json` (free ones: `net_addresses.py free 10.42.1`) |
 | watch the lab in the browser: nodes (Ethernet, WLAN, USB), the model, who infers and who retrains, the training | `python3 boards/common/tools/edgeist_dashboard.py`, then `http://127.0.0.1:8090` |
+| configure a test in the browser (a model, the boards that run it, the layers of each), see whether every node fits its board, build the test and run it on the boards | `python3 boards/common/tools/control_dashboard/control_dashboard.py`, then `http://127.0.0.1:8091` ([README](common/tools/control_dashboard/README.md)) |
 | put a demonstration together (which boards read sensors, which run the model, which show the result), flash it and teach it from the browser | `python3 boards/common/tools/demo_dashboard/demo_dashboard.py`, then `http://127.0.0.1:8092` ([README](common/tools/demo_dashboard/README.md)) |
 | send a status line into the network (the dashboards list it), or a class to try a display | `python3 boards/common/tools/net_status.py "text"`, `python3 boards/common/tools/net_status.py --result 93 Kippen` |
 | train on the PC, split the network, retrain only the head on a board | [`examples/showcase`](../examples/showcase/README.md) |
@@ -415,7 +428,10 @@ and the ESP32-POE-ISO bridge on the lab switch; the WLAN boards in the bridge's 
 
 The lab files `examples/train_compare/lab_5boards.json` (the Ethernet boards, 10.42.1.x) and
 `lab_mixed.json` (every board) name the probes, serial ports and addresses; the dashboard reads
-them to find the boards on USB. The cluster firmware takes the fixed addresses of the lab file
+them to find the boards on USB. The serial numbers of the probes and the MAC addresses in them are
+placeholders: a lab keeps its own in `examples/train_compare/lab.local.json`, which Git ignores and
+every tool lays over the lab files (`common/tools/lab_file.py`; `lab.local.json.example` is a
+start). The cluster firmware takes the fixed addresses of the lab file
 (10.42.1.240 to .244: nobody else answered on them on 2026-11-23, while other devices had taken
 .37, .39 and .40 of the earlier ones); `cluster_test.py` and the showcase check them before
 they flash and stop on a conflict. After a test every board gets its default firmware back; the

@@ -8,6 +8,50 @@ versioned separately.
 
 ## Unreleased
 
+### Published as a branch: the lab's hardware and the vendors' binaries are not in it (2026-11-26)
+
+- **The branch is on GitHub.** `feat/models-boards-cluster` was pushed to `fhooe/Edgeist` and is
+  proposed for `main` as a pull request: the 13 commits of the restored features, and on them the
+  commits of this version. Before that its history was rewritten once for the three points below;
+  the 13 commits of the restored features are as they were.
+- **Changed: the hardware of a lab is not in the repository.** The lab files, some tests, comments
+  and pages named the serial numbers of the lab's debug probes, serial ports with a serial number
+  in their name and the MAC addresses of its boards. They carry placeholders now, in every commit
+  of the branch. A lab keeps its own values beside the lab files, in
+  `examples/train_compare/lab.local.json`, which Git ignores: `boards/common/tools/lab_file.py`
+  lays its fields over the boards of the same name, and every tool that takes a lab file reads it
+  that way (`cluster_test.py`, the showcases, the three dashboards, `net_addresses.py`).
+  `lab.local.json.example` is a start. Without the file a tool flashes through a probe that no
+  probe answers to; listing, checking and building need none. The tests turn the local file off
+  (`EDGEIST_LAB_LOCAL` set to nothing).
+- **Changed: binaries of a vendor are fetched, not carried.** The firmware of the WLAN chip of the
+  PSOC Edge E84 AI Kit (CYW55513) and the four WLAN libraries of Bouffalo for the Sipeed M0S Dock
+  are out of every commit. `boards/psoc-edge-e84-ai/tools/fetch_drivers.py`, which already fetched
+  Infineon's libraries under its end user licence, and the new
+  `boards/sipeed-m0s-dock/tools/fetch_drivers.py` fetch them from the vendor's repository at the
+  release the board was written for and check every file against `drivers/fetched.sha256`
+  (`boards/common/tools/vendor_files.py`). Without the files CMake stops and names the script.
+  **To do after cloning or updating:** run the script of a board once before its first build.
+- **Removed: three German snapshot PDFs of 2026-11-18** (the state before and after this version,
+  a guide to `train_compare`), which had no sources. The other PDF files of `doc/de` are in the
+  branch once, built from the sources of its last commit; earlier commits carry the sources only.
+- **Documentation.** The index of `doc/` lists the tools of the lab (the dashboards) and the
+  German short guide to the demo dashboard, the PSOC Edge kit, the Sipeed M0S Dock and the lab
+  bridge; `README.md` introduces the demo dashboard and has rows in its verification table for the
+  sensor application with the gesture showcase and for the dashboards; `boards/README.md` lists
+  the control dashboard among the tools and the PSOC Edge kit among the builds; the two pictures
+  of the short guide that showed the sections of the page are taken from the shipped profile.
+  Sentences that named files of one working folder (`.claude/launch.json`) are gone.
+- **Tests**: six for the local file in `examples/train_compare/tests` (118 in that suite).
+- **Checked** before the push: no real identifier in any file version of the branch, searched in
+  every spelling; both fetch scripts against the vendors' repositories (every sum as in the
+  manifests, which are the sums of the files carried before), and the firmware of both boards
+  built with the fetched files; on a clean export the lint job, the `host-release` preset (103
+  tests), the five Python suites (305, 118, 58, 21 and 96 tests) and the release firmware of the
+  six Arm boards.
+- **Not checked**: a tool on the boards with a `lab.local.json`; the workflows on GitHub, which
+  run for the first time with the pull request.
+
 ### The demo dashboard's page: one section at a time, drawn in place; a change of the classes says what to do (2026-11-25)
 
 - **Changed: the sections of a profile are an accordion.** *Profile*, *Data sources*, *Model*,
@@ -788,8 +832,8 @@ versioned separately.
   steps of 0.0625 C; touch 0 untouched and 32 counts with a finger; `sensor_teach.py` `info`,
   `record` and `watch` over Ethernet.
 - **Camera driver for an OV7675 module through the SmartDMA** (`board/camera.c`, `board/dvp.c`,
-  `board/board_lpi2c.c`): NXP's SmartDMA camera firmware (`drivers/mcuxsdk/smartdma`, BSD-3-Clause,
-  downloaded with the user's permission) stores QVGA RGB565 frames in 16 parts; the interrupt places
+  `board/board_lpi2c.c`): NXP's SmartDMA camera firmware (`drivers/mcuxsdk/smartdma`, BSD-3-Clause)
+  stores QVGA RGB565 frames in 16 parts; the interrupt places
   them in two frame buffers, converted to RGB as on the PSOC Edge E84 AI Kit. The camera header's
   D0-D3 share P1_4-P1_7 with the Ethernet's RMII lines, so the driver is written for NXP's wiring
   that keeps the Ethernet (wires to the test pads TP12, TP31, TP16, TP18; SJ16 and SJ26 moved). Not

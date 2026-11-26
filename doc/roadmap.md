@@ -65,12 +65,16 @@ Priority A: before the tree is shared. B: worth doing next. C: when the need ari
 | R6 (A) | Update the CI workflow | `build.yml` builds the presets `stm32h563zi-*` and looks for `examples/stm32-h563zi/...elf`; here they are `nucleo-h563zi-*` and `boards/nucleo-h563zi/`. The Python suites and the other boards are not in it. It has never run on these sources. | Host presets, the three Python suites (one job with PyTorch), and a firmware matrix of the boards with a free toolchain (the Arm boards; ESP-IDF in its container) are green |
 | R7 (B) | Give the state a version | The tree is still "2.1.0" and `project(edgeist_V2 ...)`, with a changelog section "Unreleased" of 96 KB that covers thirteen boards, WLAN, a new math layer and two dashboards. | A version number and a tag; the changelog section closed |
 
-**State of 2026-11-24: R1 to R6 are carried out locally. Nothing is pushed.**
+**State of 2026-11-26: R1 to R6 are carried out. The branch is pushed and proposed for `main` as a pull request.**
 
 - **R1.** The folder is a Git repository. The tree is the branch `feat/models-boards-cluster`:
-  24 commits (one per area and one per board) on `feat/restore-v2-lost-features`, which is 13
-  commits on `main`. The remote `origin` has no address to push to; set it when the points
-  marked *open* below are settled: `git remote set-url --push origin https://github.com/fhooe/Edgeist.git`.
+  at first 24 commits (one per area and one per board), then the commits of the following days,
+  on `feat/restore-v2-lost-features`, which is 13 commits on `main`. It was pushed on 2026-11-26,
+  after the points marked *open* below were settled, and proposed for `main` as a pull request.
+  Its history was rewritten once before that (not the 13 commits it stands on): the hardware
+  identifiers of the lab and the binaries of two vendors are in none of its commits (below), and
+  neither are the German PDF files of earlier days, which the branch carries once, built from the
+  sources of its last commit.
 - **R2.** Espressif's SDKs read a component's `CMakeLists.txt` once in script mode, where the
   "binary directory" is the directory CMake was started in, and
   `boards/common/tools/esp8266_sdk.sh` starts CMake in the current directory: the headers of
@@ -82,8 +86,8 @@ Priority A: before the tree is shared. B: worth doing next. C: when the need ari
 - **R4.** The five clones were unchanged releases of Infineon (core-lib 1.8.0,
   mtb-dsl-pse8xxgp 1.8.0, mtb-srf 1.2.1, se-rt-services-utils 1.4.0, TARGET_KIT_PSE84_AI
   1.5.0). Their `.git` directories are kept outside the tree (`build/vendor-git/`), and the
-  generated HTML documentation (`drivers/*/docs`, 70 MB) is ignored. The repository holds 152 MB
-  in 4,680 files.
+  generated HTML documentation (`drivers/*/docs`, 70 MB) is ignored. The repository held 152 MB
+  in 4,680 files on that day.
 - **R5.** By the licence texts in the tree: emUSB-Host, mtb-srf and wifi-resources are under
   Infineon's end user licence agreement, which allows distribution as firmware on Infineon's
   chips only. They are not in the repository; `boards/psoc-edge-e84-ai/tools/fetch_drivers.py`
@@ -91,16 +95,28 @@ Priority A: before the tree is shared. B: worth doing next. C: when the need ari
   file against `drivers/fetched.sha256` (the 46 files are byte for byte those of Infineon's
   releases). `se-rt-services-utils` and `cy_tdm.c` of the PDL name the same agreement and are
   left out; the firmware does not use them. Everything else is under Apache-2.0, BSD-3-Clause
-  or MIT, or is a binary that its vendor distributes with such an SDK: the firmware of the
-  CYW55513 (permissive binary licence) and the MAC and RF libraries of Bouffalo's SDK.
-  *Open:* this is a reading of the licence texts, not legal advice; whoever answers for the
-  repository has to confirm it before the first push, the two binaries in particular.
+  or MIT. Until 2026-11-26 the tree also held two binaries that their vendors distribute with
+  such an SDK: the firmware of the CYW55513 (permissive binary licence) and the MAC and RF
+  libraries of Bouffalo's SDK. *Decided before the first push:* the repository carries no
+  binaries of a vendor either. They are out of every commit of the branch; `fetch_drivers.py`
+  of the PSOC Edge kit and of the Sipeed M0S Dock fetch them from the vendors' repositories and
+  check them against `drivers/fetched.sha256` (`boards/common/tools/vendor_files.py`). Parts of
+  Infineon's BSP under Apache-2.0 stay: its four prebuilt objects `sec_api_link.o` and its flash
+  loader. *Open:* this remains a reading of the licence texts, not legal advice.
   `boards/common/drivers/lan8742` (STMicroelectronics) refers to a `LICENSE` file that was not
   copied with it.
+- **Hardware of the lab.** The lab files, some tests, comments and pages named the serial
+  numbers of the lab's debug probes, its serial ports and the MAC addresses of its boards. They
+  carry placeholders now, in every commit of the branch. A lab keeps its own values in
+  `examples/train_compare/lab.local.json`, which Git ignores and every tool lays over the lab
+  files (`boards/common/tools/lab_file.py`).
 - **R6.** `build.yml` runs, in Debian 13, the five host presets, the three Python suites with
   the PyTorch of `requirements.txt`, and the release firmware of the six Arm boards (with the
-  fetch for the PSOC Edge); `lint.yml` compiles all Python of the repository. *Open:* they run
-  on GitHub only after a push. Their commands were run on a clean export of the branch: the
+  fetch for the PSOC Edge); `lint.yml` compiles all Python of the repository. They run on GitHub
+  for the first time with the pull request of 2026-11-26; their state is that of its checks.
+  Their commands were run on a clean export of the branch before, on 2026-11-26 the lint job,
+  `host-release` (103 tests), the five Python suites (305, 118, 58, 21 and 96 tests, with PyTorch
+  2.15) and the release firmware of the six Arm boards; and on 2026-11-24: the
   `host-release` preset (95 tests at that time, no warning); the Python suites with numpy 2.3 and PyTorch 2.8
   (305, 111 and 58 tests; 15 of the control dashboard's need exported cases in `build/` and
   skip themselves); the six firmware builds, without a warning and with the check that the
@@ -344,14 +360,15 @@ of its sector arithmetic, and a new network stack its backend under `boards/comm
 | --- | --- |
 | Repository | `github.com/fhooe/Edgeist`, public, MIT; `main` is `c31c625` (2026-08-06) |
 | `b2e0b92` (2026-07-01) | "full edgeist v2 refactor": replaced `desktop_application/` by `runtime/`, deleted `examples/legacy/` (firmware for the STM32F413 and STM32H7A3 with a W5500, 2,985 files) and `examples/stm32-h563zi/` (STM32CubeMX project with lwIP), added the golden model and the tests |
-| Branch `feat/restore-v2-lost-features` | 13 commits on `c31c625` that brought the dropped features back ([`restore_plan.md`](restore_plan.md)); exists as a Git bundle, not pushed |
-| This tree | Continues that branch in content: MobileNet, LSTM and GRU, thirteen boards, WLAN, the tools. Until 2026-11-24 a folder without Git and without the repository's dot files; since then the branch `feat/models-boards-cluster` of a local repository, not pushed (section 2.1): 4,680 files and 152 MB, most of it vendor code under `boards/` |
+| Branch `feat/restore-v2-lost-features` | 13 commits on `c31c625` that brought the dropped features back ([`restore_plan.md`](restore_plan.md)); pushed on 2026-11-26 as the first 13 commits of `feat/models-boards-cluster` |
+| This tree | Continues that branch in content: MobileNet, LSTM and GRU, thirteen boards, WLAN, the tools. Until 2026-11-24 a folder without Git and without the repository's dot files; since then the branch `feat/models-boards-cluster`, pushed on 2026-11-26 and proposed for `main` as a pull request (section 2.1); most of its files are vendor code under `boards/` |
 | Open issues | 6 "Implement Residual Connections": done here (`Add`, gradient sums at forks); 7 "Optimize Training and Inference": U2 |
 
 ### 4.2 This tree
 
 Steps 1 to 4 were carried out on 2026-11-24, in place: the folder itself became the
-repository, so nothing had to be copied. Step 5 needs a push.
+repository, so nothing had to be copied. Step 5 began on 2026-11-26: the branch was pushed and
+the pull request opened; whether the workflows are green is the state of its checks.
 
 1. Clone the repository, fetch the branch of the restored features from its bundle and create a
    branch on it. Its 13 commits stay as history.

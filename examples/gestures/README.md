@@ -185,7 +185,9 @@ README; `run.py` works with a head of such a profile as with a single board.
   ```
 
   and an entry in `MODELS` of `prepare.py`. The script flashes the boards of a lab file
-  (`examples/train_compare/lab_mixed.json`, `--lab`) with the methods of `cluster_test.py`.
+  (`examples/train_compare/lab_mixed.json`, `--lab`) with the methods of `cluster_test.py`; the
+  serial numbers of the probes and the MAC addresses of a lab come from `lab.local.json` beside the
+  lab file (`examples/train_compare/README.md` describes both).
 * **After the showcase**: `prepare.py c6 --restore` flashes the board's own firmware of the lab file again.
 
 ## Files

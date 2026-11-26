@@ -44,9 +44,8 @@ Schichten in der NPU & 24.11.2026 (\enquote{Unreleased}) & Schnittstelle für Be
 \bottomrule
 \end{xltabular}
 
-Die deutschen Übersichten \pfad{doc/de/edgeist_vor_den_aenderungen.pdf} und
-\pfad{doc/de/edgeist_nach_den_aenderungen.pdf} beschreiben die ersten beiden Etappen ausführlich;
-\pfad{CHANGELOG.md} listet jede Änderung.
+\pfad{CHANGELOG.md} listet jede Änderung; die ersten beiden Etappen beschreiben
+\pfad{doc/restore_plan.md} und \pfad{doc/next_version_plan.md} ausführlich.
 
 %===========================================================================================
 \section{Trennschicht für den Netzwerk-Layer}\label{sec:trennschicht}
@@ -1230,4 +1229,51 @@ Profil; die Seite zeigte nur klein \enquote{the profile needs 16 inputs and 4 ou
         verschwand. \emph{+ class} zeigte am Profil der Sitzung den Kasten und den neuen Befund,
         \emph{Back to its 5 classes} nahm beides zurück.
   \item[Offen] Eine geführte Sitzung mit der neuen Seite; schmale Bildschirme.
+\end{description}
+
+%===========================================================================================
+\section{Veröffentlichung: bereinigter Zweig, lokale Labordatei, Dateien der Hersteller per Skript (26.11.2026)}\label{sec:veroeffentlichung}
+
+\subsection*{Vorher}
+
+Der Stand lag nur lokal, als Zweig \code{feat/models-boards-cluster}. Drei Dinge darin gehörten
+nicht in ein öffentliches Repository. Die Labordateien und mit ihnen einige Tests, Kommentare und
+Seiten nannten die Hardware eines Labors: die Seriennummern der Debug-Sonden, serielle Anschlüsse
+mit einer Seriennummer im Namen, die MAC-Adressen der Boards. Zwei Boards trugen Binärdateien
+ihrer Hersteller ohne Quelltext: das PSOC Edge Kit die Firmware des WLAN-Chips CYW55513, das Sipeed
+M0S Dock vier WLAN-Bibliotheken von Bouffalo. Und in \pfad{doc/de} lagen drei PDF-Übersichten vom
+18.11.2026 ohne Quelle.
+
+\subsection*{Nachher}
+
+\begin{description}
+  \item[Lokale Labordatei] Seriennummern, Namen serieller Anschlüsse und MAC-Adressen sind in den
+        Labordateien, den Tests und den Seiten Platzhalter, in jedem Commit des Zweigs. Die Werte
+        eines Labors stehen neben der Labordatei in \pfad{lab.local.json}, die Git ignoriert:
+        \pfad{boards/common/tools/lab_file.py} legt ihre Felder über die Boards gleichen Namens,
+        und jedes Werkzeug liest eine Labordatei darüber (\pfad{cluster_test.py}, die Showcases,
+        die drei Dashboards, \pfad{net_addresses.py}). \pfad{lab.local.json.example} ist die
+        Vorlage. Die Tests schalten die lokale Datei ab (\code{EDGEIST_LAB_LOCAL} leer) und sehen
+        die Labordateien so, wie sie im Repository stehen.
+  \item[Dateien der Hersteller per Skript] Das Repository verteilt keine Binärdateien eines
+        Herstellers weiter. \pfad{boards/psoc-edge-e84-ai/tools/fetch_drivers.py} holt jetzt
+        neben den drei Bibliotheken unter Infineons Endnutzerlizenz auch die Firmware des
+        CYW55513, \pfad{boards/sipeed-m0s-dock/tools/fetch_drivers.py} die vier Bibliotheken von
+        Bouffalo, jeweils aus dem Repository des Herstellers in der Version, für die das Board
+        geschrieben wurde. Jede Datei wird gegen ihre SHA-256-Summe in
+        \pfad{drivers/fetched.sha256} geprüft (\pfad{boards/common/tools/vendor_files.py}); ohne
+        die Dateien bricht CMake mit dem Namen des Skripts ab.
+  \item[Dokumente] Die drei Übersichten vom 18.11.2026 sind entfernt. Die übrigen deutschen
+        PDF-Dateien stehen einmal im Zweig, gebaut aus den Quellen seines letzten Commits. Das
+        Verzeichnis der Dokumentation nennt die Werkzeuge des Labors (die Dashboards) und die
+        Kurzanleitung zum Demo-Dashboard; die Prüftabelle des \pfad{README.md} hat Zeilen für die
+        Sensoranwendung mit dem Gesten-Showcase und für die Dashboards.
+  \item[Geprüft] Die Suche nach den echten Kennungen in jeder Dateiversion des Zweigs, in jeder
+        Schreibweise, findet nichts mehr. Beide Skripte holten die Dateien von den Herstellern,
+        alle Summen stimmten mit denen der zuvor mitgeführten Dateien überein, und mit den
+        geholten Dateien baut die Firmware beider Boards. Auf einem sauberen Export liefen der
+        Lint-Schritt, das Preset \code{host-release} mit 103~Tests, die fünf Python-Suiten (305,
+        118, 58, 21 und 96~Tests) und die Release-Firmware der sechs Arm-Boards.
+  \item[Offen] Ein Lauf eines Werkzeugs auf den Boards mit \pfad{lab.local.json}; die Workflows
+        auf GitHub liefen bis zu diesem Tag nie, ihr Stand ist der des Pull Requests.
 \end{description}

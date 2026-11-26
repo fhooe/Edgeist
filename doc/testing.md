@@ -177,6 +177,12 @@ where it is missing; the workflow runs them after building it):
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s boards/common/tools/demo_dashboard/tests
 ```
 
+The suites that use the lab files of `examples/train_compare` (these two, `examples/train_compare/tests`
+and `examples/gestures/tests`) read them as the repository has them, with placeholders for the
+serial numbers and MAC addresses of a lab: their helpers set `EDGEIST_LAB_LOCAL` to nothing, which
+turns off the `lab.local.json` of a PC with a lab (`boards/common/tools/lab_file.py`; tested in
+`examples/train_compare/tests/test_cluster_lab.py`).
+
 ## 4. Comparison with version 2.0.0
 
 `edgeist_legacy_parity` checks that models in layout 2 still give the results of the

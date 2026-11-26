@@ -41,14 +41,13 @@ python3 boards/common/tools/demo_dashboard/demo_dashboard.py          # then ope
 | `--port` | 8092 | HTTP port (the other dashboards have 8090 and 8091; all three can run at once) |
 | `--bind` | 127.0.0.1 | 0.0.0.0 serves the network too |
 | `--data` | `build/demo_dashboard` | folder of the saved profiles, the models and the builds |
-| `--lab` | `examples/train_compare/lab_mixed.json` | lab file with the boards (repeatable) |
+| `--lab` | `examples/train_compare/lab_mixed.json` | lab file with the boards (repeatable); the probe serials and MAC addresses of a lab come from `lab.local.json` beside it (`../lab_file.py`) |
 | `--host-build` | `build/host-release` | host build whose runtime library the planner is built against |
 | `--no-listen` | | do not listen for the announcements, the status lines and the results of the boards |
 
 It needs the host build of the repository (`cmake --preset host-release && cmake --build --preset
 host-release`), Python 3 with NumPy and a C++20 compiler, as the control dashboard does. The page
-has no external resources; the server is the standard library. In this repository
-`.claude/launch.json` has it as `edgeist-demo-dashboard`.
+has no external resources; the server is the standard library.
 
 Looking and checking touch no board: the dashboard listens for announcements (UDP 7007) and for
 status lines and results (UDP 7010; the results are what the displays show). *Build only* touches

@@ -1956,6 +1956,23 @@ the one plugged in last; in the lab the SparkFun Thing Plus and the lab bridge
 (`boards/esp32-poe-iso`) both have a CH340, and the Thing Plus's `usb_path` keeps the script
 from resetting the bridge.
 
+The serial numbers, the names of the serial ports and the MAC addresses in the lab files of this
+directory are placeholders. Each of them identifies one piece of hardware, and those of the lab
+these files were written in are not published. A lab keeps its own beside the lab files, in
+`lab.local.json`, which Git ignores:
+
+```json
+{"boards": {"h563": {"serial": "...", "console": "/dev/serial/by-id/usb-STMicroelectronics_STLINK-V3_...-if02"},
+            "c6":   {"mac": "..."}}}
+```
+
+Every tool that takes a lab file (`cluster_test.py`, the showcase, the gesture showcase, the three
+dashboards, `net_addresses.py`) reads it with these fields laid over the boards of the same name
+(`boards/common/tools/lab_file.py`; called with a lab file it prints what a tool reads).
+`lab.local.json.example` holds the fields of the shipped lab files to start from. Without a
+`lab.local.json` a tool flashes through the probe that a placeholder names, and no probe answers
+to it; listing, checking and `--build-only` need none.
+
 | `flash` | Boards | Build, flash |
 | --- | --- | --- |
 | `openocd-stlink-dap`, `openocd-stlink` | NUCLEO-H563ZI, NUCLEO-F767ZI | CMake preset; ST's OpenOCD (`target`, `serial`) |
