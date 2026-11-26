@@ -118,6 +118,21 @@ target_link_libraries(sipeed_m0s_dock_mbedtls PUBLIC sipeed_m0s_dock_wlan_header
 target_compile_options(sipeed_m0s_dock_mbedtls PRIVATE $<$<COMPILE_LANGUAGE:C>:${_sdk_c_options}>)
 target_compile_definitions(sipeed_m0s_dock_mbedtls PRIVATE ${_sdk_c_definitions} "__FILENAME__=__FILE__")
 
+# Bouffalo Lab publishes the MAC software, the WLAN manager and the PHY/RF driver as binaries only. The
+# repository does not redistribute them (README.md of the board, "Third-party code"):
+# tools/fetch_drivers.py gets them from Bouffalo's repository and checks them against drivers/fetched.sha256.
+foreach(_fetched
+        components/wireless/macsw/lib/libmacsw_bl616.a
+        components/wireless/macsw/lib/libmacsw_config_bl616_default.a
+        components/wireless/wifi6/fhost/lib/libfhost_bl616_default.a
+        drivers/soc/bl616/phyrf/lib-gcc_10.2.0-toolchain_V2.6.1/libbl616_phyrf.a)
+    if(NOT EXISTS ${_sdk}/${_fetched})
+        message(FATAL_ERROR "boards/sipeed-m0s-dock/drivers/bouffalo_sdk/${_fetched} is missing: "
+            "run python3 boards/sipeed-m0s-dock/tools/fetch_drivers.py (it fetches the four binary libraries of "
+            "the BL616's WLAN from github.com/bouffalolab/bouffalo_sdk, release 2.3.39)")
+    endif()
+endforeach()
+
 # libfhost prints every command it gives to wpa_supplicant, the WLAN password among them: the firmware
 # links a copy whose printf() is bouffalo_fhost_printf() (bouffalo_compat/fhost_printf.c), which hides it.
 set(_fhost_library ${CMAKE_CURRENT_BINARY_DIR}/libfhost_bl616_default_hidden_keys.a)

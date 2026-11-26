@@ -334,8 +334,10 @@ What the chip needs for it:
 
 The libraries under an open-source licence are part of the repository. Three are under
 Infineon's end user licence agreement, which allows distributing them as firmware on Infineon's
-chips but not as files of a public repository: they are fetched from Infineon's own repositories,
-at the releases below, each file checked against `drivers/fetched.sha256`:
+chips but not as files of a public repository; and the firmware of the WLAN chip, part of the
+otherwise open wifi-host-driver, is a binary without source, which the repository does not
+redistribute either. They are fetched from Infineon's own repositories, at the releases below,
+each file checked against `drivers/fetched.sha256`:
 
 ```bash
 python3 boards/psoc-edge-e84-ai/tools/fetch_drivers.py           # once after cloning
@@ -354,7 +356,8 @@ libraries (`drivers/*/docs`) is not in the repository either; no build needs it.
 | Arm CMSIS core | `drivers/CMSIS` | Apache-2.0, `LICENSE.txt` there |
 | FreeRTOS 10.6.2 (Infineon's freertos 10.6.203; port COMPONENT_CM55, heap_3) | `drivers/freertos` | MIT, `LICENSE` there |
 | Infineon abstraction-rtos 1.13.0 (FreeRTOS part) | `drivers/abstraction-rtos` | Apache-2.0, `LICENSE` there |
-| Infineon wifi-host-driver 5.3.1 (driver and CYW55513 firmware; the stand-in `cy_result.h` removed) | `drivers/wifi-host-driver` | Apache-2.0; the firmware under the permissive binary license, `LICENSE.txt` there |
+| Infineon wifi-host-driver 5.3.1 (the driver; the stand-in `cy_result.h` removed) | `drivers/wifi-host-driver` | Apache-2.0, `LICENSE.txt` there |
+| The firmware of the CYW55513 from wifi-host-driver 5.3.1 (`55500A1.trxcse`, a binary) | `drivers/wifi-host-driver/WHD/COMPONENT_WIFI6/resources/firmware`, **fetched** | Infineon's permissive binary licence, `WHD/COMPONENT_WIFI6/resources/LICENSE-permissive-binary-license-1.0.txt` there |
 | Infineon wifi-resources 3.0.6 (NVRAM and CLM blob of the Murata 2FY) | `drivers/wifi-resources`, **fetched** | Cypress EULA, `LICENSE.txt` there |
 | SEGGER emUSB-Host 2.3.1 as distributed by Infineon (library for the Cortex-M55, headers, RTOS layer) | `drivers/emusb-host`, **fetched** | Infineon EULA (only on Infineon chips, distribution as firmware only), `LICENSE` there |
 | Bosch BMI270 configuration file (from BMI270_SensorAPI v2.113.0) | `../common/drivers/bmi270/bmi270_config.c` | BSD-3-Clause, `LICENSE` there |

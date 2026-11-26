@@ -1,5 +1,6 @@
 # SHA-256 sums of the files that tools/fetch_drivers.py fetches from Infineon's repositories
-# (emUSB-Host 2.3.1, mtb-srf 1.2.1, wifi-resources 3.0.6): '<sum>  <library>/<path>'.
+# (emUSB-Host 2.3.1, mtb-srf 1.2.1, wifi-resources 3.0.6, and of wifi-host-driver 5.3.1 the firmware
+# of the CYW55513): '<sum>  <library>/<path>'.
 a897bb8282351e03edd9ed9382829ef11761c56afd50af0d4e98856b3602cd1d  emusb-host/LICENSE
 706d7385c0e6def3faf17c5450806a1c7d7a02d21985dc6226fa9b43d0ede710  emusb-host/OS/usbh_os_abs_rtos.c
 3383b842ee72209d214c8e20d62000782d20553cfb3ab6143d679da224925d07  emusb-host/README.md
@@ -46,3 +47,4 @@ aed445dc4b6832c07501ddb0c937a7bc342bb630d54636fca2b8177ec5722de0  wifi-resources
 b372acb6ff455bf7730d71a3a7d51c5afac6b0ffda78720ed67701b86983a400  wifi-resources/clm/COMPONENT_WIFI6/COMPONENT_55500/COMPONENT_MURATA-2FY/55500A1.clm_blob
 149b67a5edcd2e353577fe5adb48a86579746f459bea2ee8010a72e3d425be54  wifi-resources/nvram/COMPONENT_WIFI6/COMPONENT_55500/COMPONENT_MURATA-2FY/cyw55500-sdio-mur-2FY.txt
 c2e10da41fdbb0bc74668b607c82d02f57b556927ab5b04b2fc301b7eb2d0b40  wifi-resources/nvram/COMPONENT_WIFI6/README
+5ce05434d9a88e2b053b528810bdbb91d6f5e9fe21ed2a3474bd0344895f1cc0  wifi-host-driver/WHD/COMPONENT_WIFI6/resources/firmware/COMPONENT_55500/COMPONENT_SM/55500A1.trxcse

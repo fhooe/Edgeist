@@ -52,3 +52,12 @@ nmcm/*/output/
 /boards/psoc-edge-e84-ai/drivers/wifi-resources/
 /boards/psoc-edge-e84-ai/drivers/se-rt-services-utils/
 /boards/psoc-edge-e84-ai/drivers/mtb-dsl-pse8xxgp/pdl/drivers/source/cy_tdm.c
+
+# Binaries of a vendor are not redistributed here either; the same kind of script fetches them
+# from the vendor's repository and checks them against drivers/fetched.sha256 of the board:
+# the firmware of the CYW55513 (boards/psoc-edge-e84-ai/tools/fetch_drivers.py) and the WLAN
+# libraries of the BL616 (boards/sipeed-m0s-dock/tools/fetch_drivers.py).
+/boards/psoc-edge-e84-ai/drivers/wifi-host-driver/WHD/COMPONENT_WIFI6/resources/firmware/COMPONENT_55500/COMPONENT_SM/55500A1.trxcse
+/boards/sipeed-m0s-dock/drivers/bouffalo_sdk/components/wireless/macsw/lib/*.a
+/boards/sipeed-m0s-dock/drivers/bouffalo_sdk/components/wireless/wifi6/fhost/lib/*.a
+/boards/sipeed-m0s-dock/drivers/bouffalo_sdk/drivers/soc/bl616/phyrf/lib-gcc_10.2.0-toolchain_V2.6.1/*.a

@@ -23,6 +23,7 @@ are those of the ESP32 and Linux boards (`boards/common/network/sockets`, `posix
 is `boards/common/network/bouffalo`.
 
 ```bash
+python3 boards/sipeed-m0s-dock/tools/fetch_drivers.py   # once after cloning, see "Third-party code"
 cmake --preset sipeed-m0s-dock-release
 cmake --build --preset sipeed-m0s-dock-release
 python3 boards/sipeed-m0s-dock/tools/flash.py build/sipeed-m0s-dock-release/boards/sipeed-m0s-dock/edgeist-sipeed-m0s-dock.flash.bin
@@ -540,19 +541,30 @@ commit `872f8e89071bdcd1e85a6cc1519aeb0599b185c2`), downloaded 2026-11-23 with t
 permission, in `drivers/bouffalo_sdk/` with the SDK's directory layout: only the files this
 firmware compiles or includes. Unchanged; the SDK's `LICENSE` (Apache-2.0) and `VERSION` are there.
 
+The four libraries of the WLAN that Bouffalo Lab publishes as binaries only (the rows marked
+**fetched**) are not in the repository, which does not redistribute a vendor's binaries. They are
+fetched from that tag of Bouffalo's repository, each file checked against `drivers/fetched.sha256`:
+
+```bash
+python3 boards/sipeed-m0s-dock/tools/fetch_drivers.py           # once after cloning
+python3 boards/sipeed-m0s-dock/tools/fetch_drivers.py --check   # what is missing
+```
+
+Without them CMake stops and names the script.
+
 | Component | Location in `drivers/bouffalo_sdk/` | Licence |
 | --- | --- | --- |
 | LHAL (Bouffalo's peripheral drivers: GPIO, UART, flash, USB, interrupts, timers, ...) | `drivers/lhal` | Apache-2.0 (SDK `LICENSE`) |
 | BL616 standard drivers (GLB, HBN, PDS, clock; most run from the chip's ROM through `bl616_romapi_e907.c`) and register headers | `drivers/soc/bl616/std` | Apache-2.0 (SDK `LICENSE`) |
 | System helpers of the WLAN (reset, memory split, low-power hooks) | `drivers/sys` | Apache-2.0 (SDK `LICENSE`) |
 | RF parameter driver | `drivers/rfparam` | Apache-2.0 (SDK `LICENSE`) |
-| BL616 PHY/RF driver, **binary only** (`libbl616_phyrf.a`) | `drivers/soc/bl616/phyrf` | Bouffalo Lab, distributed with the SDK (SDK `LICENSE`) |
+| BL616 PHY/RF driver, **binary only** (`libbl616_phyrf.a`) | `drivers/soc/bl616/phyrf`, **fetched** | Bouffalo Lab, distributed with the SDK (SDK `LICENSE`) |
 | FreeRTOS kernel V10.6.2 with Bouffalo's RISC-V port | `components/os/freertos` | MIT (file headers) |
 | Bouffalo's memory manager headers (`mm.h`, for `kmalloc()`) | `components/mm` | Apache-2.0 (SDK `LICENSE`) |
 | CherryUSB v1.6.1 (device core, CDC ACM, the BL616 port) | `components/usb/cherryusb` | Apache-2.0 (SPDX headers) |
 | lwIP 2.1.2 with Bouffalo's FreeRTOS port | `components/net/lwip/lwip` | BSD-3-Clause, `COPYING` |
 | WLAN 6 host side: fhost's lwIP adapter, the MAC software's OS adapter, the regulatory tables; wpa_supplicant 2.10 (Bouffalo's port) | `components/wireless/wifi6` | Apache-2.0 (SDK `LICENSE`); wpa_supplicant BSD-3-Clause, `wifi6/wpa_supplicant/COPYING` |
-| MAC software and WLAN manager, **binary only** (`libmacsw_bl616.a`, `libmacsw_config_bl616_default.a`, `libfhost_bl616_default.a`) | `components/wireless/macsw`, `components/wireless/wifi6/fhost` | Bouffalo Lab, distributed with the SDK (SDK `LICENSE`) |
+| MAC software and WLAN manager, **binary only** (`libmacsw_bl616.a`, `libmacsw_config_bl616_default.a`, `libfhost_bl616_default.a`) | `components/wireless/macsw`, `components/wireless/wifi6/fhost`, **fetched** | Bouffalo Lab, distributed with the SDK (SDK `LICENSE`) |
 | mbedTLS 3.6.5 with Bouffalo's port | `components/crypto/mbedtls` | Apache-2.0, `mbedtls_v3/LICENSE` |
 | The WLAN driver's event loop (`async_event`), log macros | `components/utils` | Apache-2.0 (SDK `LICENSE`) |
 | Files of the BL616 reference board the WLAN links: regulatory tables (`wireless_regdb.c`), spur table (`wireless_spur.c`), RF hooks (`board_rf.c`) | `bsp/board/bl616dk` | Apache-2.0 (SDK `LICENSE`) |

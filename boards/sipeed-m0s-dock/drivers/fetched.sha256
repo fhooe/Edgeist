@@ -1,0 +1,6 @@
+# SHA-256 sums of the files that tools/fetch_drivers.py fetches from Bouffalo's repository
+# (bouffalo_sdk 2.3.39, the binary libraries of the BL616's WLAN): '<sum>  <library>/<path>'.
+0d100a101776d7f69d63d4d73a1fb92b1f41f14b7e4ae7938ed0062bec693daa  bouffalo_sdk/components/wireless/macsw/lib/libmacsw_bl616.a
+4286520ad38e3555c13bb56cd88e88528a21cc2fd6d06510cdde242b3ebf91da  bouffalo_sdk/components/wireless/macsw/lib/libmacsw_config_bl616_default.a
+a20c7fa7165bbfbb36ec935fccb097e494cb260d7dd2915fbcb28b63d9d21bfc  bouffalo_sdk/components/wireless/wifi6/fhost/lib/libfhost_bl616_default.a
+7c39298e3a25b9247659fdd898ffc5a301eadb944fd163efe37d1091a465cbaf  bouffalo_sdk/drivers/soc/bl616/phyrf/lib-gcc_10.2.0-toolchain_V2.6.1/libbl616_phyrf.a

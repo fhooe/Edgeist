@@ -86,10 +86,10 @@ jobs:
             gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
           arm-none-eabi-gcc --version
       - uses: actions/checkout@v4
-      # Three libraries of Infineon are under its end user licence and not in the repository
-      # (boards/psoc-edge-e84-ai/README.md, "Third-party code"). The firmware built here is not
-      # published.
-      - name: Fetch Infineon's libraries that are not in the repository
+      # Three libraries of Infineon are under its end user licence, and the firmware of the WLAN
+      # chip is a binary: they are not in the repository (boards/psoc-edge-e84-ai/README.md,
+      # "Third-party code"). The firmware built here is not published.
+      - name: Fetch Infineon's files that are not in the repository
         if: matrix.board == 'psoc-edge-e84-ai'
         run: python3 boards/psoc-edge-e84-ai/tools/fetch_drivers.py
       - name: Configure

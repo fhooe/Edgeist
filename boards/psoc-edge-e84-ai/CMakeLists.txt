@@ -22,8 +22,9 @@
 #   drivers/  vendor code: Infineon's BSP KIT_PSE84_AI 1.5.0, PDL mtb-dsl-pse8xxgp 1.8.0, core-lib
 #             1.8.0, CMSIS core, FreeRTOS 10.6.2 (Infineon's freertos 10.6.203), abstraction-rtos
 #             1.13.0, wifi-host-driver 5.3.1 (part of it). Not in the repository, fetched by
-#             tools/fetch_drivers.py (Infineon's end user licence): mtb-srf 1.2.1, wifi-resources
-#             3.0.6 (the Murata 2FY's NVRAM and CLM blob), emUSB-Host 2.3.1
+#             tools/fetch_drivers.py: mtb-srf 1.2.1, wifi-resources 3.0.6 (the Murata 2FY's NVRAM
+#             and CLM blob) and emUSB-Host 2.3.1 (Infineon's end user licence), and the firmware
+#             of the CYW55513 from wifi-host-driver (a binary)
 # See boards/README.md.
 if(NOT CMAKE_CROSSCOMPILING)
     message(FATAL_ERROR "boards/psoc-edge-e84-ai is firmware: configure with one of the psoc-edge-e84-ai-* presets")
@@ -37,13 +38,16 @@ set(_drivers ${_board}/drivers)
 set(_bsp ${_drivers}/TARGET_KIT_PSE84_AI)
 set(_pdl ${_drivers}/mtb-dsl-pse8xxgp/pdl)
 
-# Three of Infineon's libraries are under its end user licence and therefore not part of the
-# repository (README.md, "Third-party code"); tools/fetch_drivers.py gets them from Infineon.
-foreach(_fetched emusb-host/USBH mtb-srf/include wifi-resources/clm)
+# Three of Infineon's libraries are under its end user licence, and the firmware of the WLAN chip is
+# a binary: they are not part of the repository (README.md, "Third-party code");
+# tools/fetch_drivers.py gets them from Infineon.
+foreach(_fetched emusb-host/USBH mtb-srf/include wifi-resources/clm
+        wifi-host-driver/WHD/COMPONENT_WIFI6/resources/firmware/COMPONENT_55500/COMPONENT_SM/55500A1.trxcse)
     if(NOT EXISTS ${_drivers}/${_fetched})
         message(FATAL_ERROR "boards/psoc-edge-e84-ai/drivers/${_fetched} is missing: "
             "run python3 boards/psoc-edge-e84-ai/tools/fetch_drivers.py (it fetches emUSB-Host, mtb-srf and "
-            "wifi-resources from github.com/Infineon; they are under Infineon's end user licence)")
+            "wifi-resources, which are under Infineon's end user licence, and the firmware of the CYW55513 "
+            "from github.com/Infineon)")
     endif()
 endforeach()
 
