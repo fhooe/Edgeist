@@ -238,3 +238,48 @@ Die Probendatei ist eine Folge von Datensätzen aus 784 float32-Werten (Little E
 einem Byte mit der Klasse. Andere Eingangsgrößen (MobileNet, LSTM, GRU) bedient die zweite
 Anwendung \code{train_compare} (Abschnitt~\ref{sec:train-compare}), oder man schreibt eine
 eigene Anwendung mit den Aufrufen aus Abschnitt~\ref{sec:runtime-api}.
+
+\textbf{Eine eigene Anwendung} nimmt die Firmware jedes Boards seit dem 26.11.2026 auf:
+\code{-DEDGEIST_BOARD_APP=custom} und \code{-DEDGEIST_BOARD_APP_SOURCES=<Dateien>} (durch
+Strichpunkte getrennt, vom Wurzelverzeichnis aus oder absolut). Eine der Dateien definiert
+\code{void edgeist_app_run(void)} (\pfad{boards/common/include/edgeist_app.h}); die Firmware ruft
+sie auf, sobald Board und Konsole laufen. Modell, Gewichte und Proben des Builds liegen wie bei
+der Standard-Anwendung im Flash (\code{edgeist_model_start} \dots{} in
+\pfad{boards/common/app/assets.S}) und dürfen die eines beliebigen Modells sein.
+
+\textbf{Der ganze Weg von Hand.} \pfad{examples/own_model} zeigt ihn mit vier Modellen, die ihre
+Daten selbst erzeugen: einem kleinen Faltungsnetz für Bilder (\pfad{vision.py}), einer GRU für
+eine Zeitreihe (\pfad{timeseries.py}), einer Regression aus vier Messwerten
+(\pfad{regression.py}) und der Zuordnung zu Clustern, die k-means am PC gefunden hat
+(\pfad{clustering.py}). Jedes Skript entwirft und trainiert sein Modell in PyTorch, speichert
+es, exportiert es und schreibt Proben für das Gerät. Das Geräteprogramm
+(\pfad{device/run_model.cpp}, dieselbe Datei am PC und in der Firmware) prüft das Modell, plant
+den Speicher, inferiert, trainiert auf dem Gerät nach und sichert die Gewichte:
+
+\begin{lstlisting}[style=sh]
+python3 examples/own_model/vision.py          # braucht PyTorch
+# am PC:
+build/host-release/examples/own_model/edgeist-own-model-vision build/own_model/vision
+# als Firmware:
+cmake --preset nucleo-h563zi-release -B build/own-model-h563 \
+    -DOWN_MODEL=build/own_model/vision -C examples/own_model/firmware.cmake
+cmake --build build/own-model-h563
+\end{lstlisting}
+
+Die beiden Dateien des Modells werden dabei nicht gelesen, sondern ins Programm gebunden: Der
+Assembler kopiert sie mit \code{.incbin} in eine Objektdatei (\pfad{device/embed.S} am PC,
+\pfad{boards/common/app/assets.S} in der Firmware), der Linker legt sie ins Flash, und C++
+erreicht sie über die Symbole an ihrem Anfang und Ende. Die Anleitung dazu, auch für eigene
+Hardware ohne die Firmware dieses Repositorys, ist \pfad{examples/own_model/README.md}
+(englisch); der Quick-Start hat die Kurzfassung auf Deutsch.
+
+\begin{hinweis}[Stand]
+Am PC liefen die vier Skripte und das Geräteprogramm am 26.11.2026 (PyTorch~2.15): Das Gerät
+rechnet, was der Exporter am PC rechnet, und wird durch das Nachtrainieren bei allen vier
+Modellen besser. Auf einem Board lief die Firmware mit dieser Anwendung am selben Tag, auf dem
+FRDM-MCXN947 mit allen vier Modellen: Jede Zeile der Konsole ist die des Programms am PC, mit
+denselben Verlusten; eine Inferenz dauert 8,71\,ms (Bilder), 3,18\,ms (Zeitreihe), 0,30\,ms
+(Regression) und 0,18\,ms (Clustering); nach einem Reset kommen die nachtrainierten Gewichte aus
+dem Checkpoint. Gebaut wurde sie für elf der dreizehn Boards, darunter jede Chipfamilie
+(\pfad{examples/own_model/README.md}, \enquote{What was checked}).
+\end{hinweis}

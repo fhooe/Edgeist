@@ -62,6 +62,7 @@ if(EDGEIST_BUILD_EXAMPLES)
     endif()
     add_subdirectory(examples/embedded)
     add_subdirectory(examples/mnist_training)
+    add_subdirectory(examples/own_model) # a model of your own, from PyTorch to the device, by hand
     add_subdirectory(examples/train_compare)
 endif()
 

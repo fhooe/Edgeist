@@ -1277,3 +1277,71 @@ M0S Dock vier WLAN-Bibliotheken von Bouffalo. Und in \pfad{doc/de} lagen drei PD
   \item[Offen] Ein Lauf eines Werkzeugs auf den Boards mit \pfad{lab.local.json}; die Workflows
         auf GitHub liefen bis zu diesem Tag nie, ihr Stand ist der des Pull Requests.
 \end{description}
+
+%===========================================================================================
+\section{Verwendung von Hand: Anleitung mit vier Beispielen, eigene Anwendung in der Firmware, neue Startseite (26.11.2026)}\label{sec:von-hand}
+
+\subsection*{Vorher}
+
+Die Startseite des Repositorys (\pfad{README.md}) erzählte, was seit Version 2.0.0 dazugekommen
+war, und trug die Prüftabelle; wie man Edgeist mit einem eigenen Modell verwendet, stand nur
+verstreut: der Export in \pfad{doc/exporter.md}, die Aufrufe in einem Ausschnitt, der Rest in
+\pfad{examples/train_compare} für bekannte Netze. Die Standard-Anwendung der Firmware nahm nur
+Modelle mit 784 Eingängen, und eine eigene Anwendung ließ sich nicht einbauen, ohne
+\pfad{boards/common} zu ändern. Der bequemste Weg zu einem eigenen Modell auf einem Board war
+damit das Demo-Dashboard.
+
+\subsection*{Nachher}
+
+\begin{description}
+  \item[Beispiel und Anleitung] \pfad{examples/own_model} geht den ganzen Weg von Hand: vier
+        Skripte (\pfad{vision.py}, \pfad{timeseries.py}, \pfad{regression.py},
+        \pfad{clustering.py}) entwerfen, trainieren, speichern und exportieren je ein Modell und
+        schreiben Proben; \pfad{device/embed.S} bindet die Dateien ins Programm;
+        \pfad{device/run_model.cpp} enthält jeden Aufruf der Runtime in der Reihenfolge eines
+        Geräts (prüfen, Speicher planen, inferieren, nachtrainieren, Checkpoint) und ist am PC
+        (\pfad{main_host.cpp}) und in der Firmware (\pfad{firmware_app.cpp}) dieselbe Datei. Das
+        \pfad{README.md} des Verzeichnisses ist die Anleitung, mit einer Liste der Meldungen,
+        die man unterwegs sieht.
+  \item[Eigene Anwendung in der Firmware] \code{EDGEIST_BOARD_APP=custom} mit
+        \code{EDGEIST_BOARD_APP_SOURCES} baut die Firmware jedes Boards mit eigenen Quellen statt
+        der gemeinsamen Anwendung (\pfad{boards/common/cmake/EdgeistFirmware.cmake},
+        \pfad{EdgeistEspIdf.cmake}); \pfad{examples/own_model/firmware.cmake} setzt die
+        Einstellungen für das Beispiel.
+  \item[Exporter] Die Kommandozeile erklärt, warum sie ein gespeichertes Modell nicht laden
+        kann, dessen Klasse im speichernden Skript definiert ist (\code{__main__}), statt mit
+        einer Aufrufkette abzubrechen.
+  \item[Startseite] \pfad{README.md} beschreibt die Verwendung von Hand in sechs Schritten mit
+        Code (Modell, Export, Prüfung, Einbinden, Aufrufe, Mikrocontroller), dann erst, was
+        unterstützt ist, die Boards und die Beispiele. Die Prüftabelle und die Grenzen stehen in
+        \pfad{doc/verification.md}; die Dashboards haben eine eigene Seite,
+        \pfad{doc/dashboards.md}, die beide Wege nebeneinanderstellt.
+  \item[Tests] Vier CTest-Tests \code{edgeist_own_model_*} (das Geräteprogramm mit den Modellen
+        des Repositorys, mit einem zweiten Start wie nach einem Reset: 107 Tests in vier Presets,
+        92 ohne Training), die Suite
+        \pfad{examples/own_model/tests} (drei Tests: die Skripte, das Geräteprogramm auf ihren
+        Dateien, die Kommandozeile gegen ein Skript) und ein Test der Meldung in
+        \pfad{nmcm/tests} (306).
+  \item[Geprüft] Am PC: die vier Skripte mit PyTorch~2.15, das Geräteprogramm in allen fünf
+        Presets ohne Warnung, die Aufrufe der Anleitung als eigenes Programm. Gebaut: die
+        Firmware mit dem Beispiel als Anwendung für elf der dreizehn Boards, darunter jede
+        Chipfamilie (die sechs Arm-Boards, ESP32, ESP32-C6, ESP8266, BL616 und der Raspberry Pi;
+        \pfad{examples/own_model/README.md}, \enquote{What was checked}), und die Runtime als
+        Teil eines fremden CMake-Projekts für Cortex-M33, Cortex-M4 und Cortex-M0+.
+  \item[Auf dem Board] Die Firmware mit dem Beispiel lief auf dem FRDM-MCXN947 (Cortex-M33,
+        150\,MHz) mit jedem der vier Modelle: geflasht, gelaufen, Reset, noch einmal gelaufen.
+        Jede Zeile der Konsole ist die des Programms am PC, mit denselben Anteilen und Verlusten
+        (Bilder: 0 von 45 richtig, Verlust 5,4325 auf 0,0810, danach 45 von 45). Eine Inferenz
+        dauert 8,71\,ms (Bilder), 3,18\,ms (Zeitreihe), 0,30\,ms (Regression) und 0,18\,ms
+        (Clustering). Nach dem Reset kommen die Gewichte aus Checkpoint-Generation~1, und das
+        Modell liegt sofort richtig. Danach bekam das Board seine Standard-Firmware zurück.
+  \item[Dabei gefunden und behoben] Nach einem Reset verglich das Geräteprogramm die Ausgaben
+        der nachtrainierten Gewichte aus dem Checkpoint mit dem, was der PC mit den
+        Werksgewichten gerechnet hatte, und meldete eine Abweichung. Es vergleicht jetzt nur,
+        solange es die Werksgewichte rechnet. Am PC konnte der Fall nicht auftreten, weil das
+        simulierte Flash in jedem Lauf neu war: Die Option \code{--restart} des Programms macht
+        dort einen zweiten Start auf demselben Flash, und die Tests benutzen sie.
+  \item[Offen] Die Anwendung auf den übrigen Boards: für zehn gebaut, auf keinem gelaufen. Die
+        Skripte mit der PyTorch-Version aus \pfad{requirements.txt} (2.8), die der Workflow auf
+        GitHub installiert.
+\end{description}

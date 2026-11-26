@@ -14,7 +14,7 @@ STRICT_WARNINGS=1 tools/run_host_presets.sh         # a compiler warning fails t
 The script configures, builds and tests each preset and prints one line per preset:
 
 ```
-host-debug: build OK, warnings=0, 100% tests passed, 0 tests failed out of 103
+host-debug: build OK, warnings=0, 100% tests passed, 0 tests failed out of 107
 ```
 
 Logs are in `build/logs/`. One preset by hand:
@@ -27,10 +27,10 @@ ctest --preset host-debug --output-on-failure
 
 | Preset | Build | Purpose | Tests |
 | --- | --- | --- | ---: |
-| `host-debug` | `-O0 -g` | the default for development | 103 |
-| `host-release` | `-O3` | the same results with optimisation: the tests compare bits | 103 |
-| `asan` | debug with AddressSanitizer | buffer overruns, use after free, leaks | 103 |
-| `ubsan` | debug with UndefinedBehaviorSanitizer | overflow, misaligned access, invalid casts | 103 |
+| `host-debug` | `-O0 -g` | the default for development | 107 |
+| `host-release` | `-O3` | the same results with optimisation: the tests compare bits | 107 |
+| `asan` | debug with AddressSanitizer | buffer overruns, use after free, leaks | 107 |
+| `ubsan` | debug with UndefinedBehaviorSanitizer | overflow, misaligned access, invalid casts | 107 |
 | `inference-only` | release, `EDGEIST_ENABLE_TRAINING=OFF` | training is compiled out; inference, checkpoints, distributed inference | 92 |
 
 All presets build with `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` and with
@@ -53,11 +53,12 @@ ctest --preset raspberry-pi-zero-w-release
 
 The Python tests of such a build run on the PC; the workflows that a Python or shell script drives on
 the PC (the flows of `examples/train_compare`, the demos of `examples/distributed_host`, the desktop
-smoke test) are not registered in a cross build: 68 tests, 63 of them programs on the board. On the
+smoke test) are not registered in a cross build: 75 tests, 70 of them programs on the board. On the
 Raspberry Pi Zero W the 62 tests of 2026-11-21 ran without a failure in 36 minutes: 61 passed, and
 `edgeist_legacy_parity` skipped itself because the board's data model is not the recording's
-(section 4). The six tests added since (the flash layout of the BL616, the elementary functions,
-the accelerator tests) are not part of that run. The tests
+(section 4). The 13 tests added since (among them the flash layout of the BL616, the elementary
+functions, the accelerator tests and the four programs of `examples/own_model`) are not part of
+that run. The tests
 that compare with the Python golden model wait for it up to 900 s in a cross build (it takes about a
 minute on the Pi Zero W) and 120 s on the PC (`EDGEIST_PYTHON_TIMEOUT`, set in `tests/CMakeLists.txt`).
 
@@ -160,6 +161,7 @@ Examples:
 
 | CTest | Covers |
 | --- | --- |
+| `edgeist_own_model_vision`, `edgeist_own_model_timeseries`, `edgeist_own_model_regression`, `edgeist_own_model_clustering` | `examples/own_model`: the device program with a model of the repository linked in (`embed.S`): it validates the model, plans its memory, runs the test samples and must give the outputs the exporter's executor gave (largest difference at most 0.001), retrains on the device, must be better afterwards (a larger share right or a smaller error, and a smaller loss) and commits a checkpoint to a simulated flash; then a second start as after a reset (`--restart`: the RAM cleared, the flash kept), which must load that checkpoint and begin where the first run ended (training builds only) |
 | `edgeist_desktop_*`, `edgeist_mnist_training_smoke` | `edgeist-desktop`: version, validation, evaluation, a short MNIST training on the fixture, a truncated data set |
 | `edgeist_gestures_python_tests` | `examples/gestures/tests`: the session of the gesture showcase (`run.py`) against a stand-in board on the loopback interface: the lines of the sensor application, commands that are sent again when a datagram is lost, whole sessions (taught, checked, saved; a movement taken for another; a board that stops answering), the exit status |
 | `edgeist_default_partitions_tests`, `edgeist_distributed_host_*` | the default split on valid cuts; one model in three processes over TCP, also a model with skip connections |
@@ -175,6 +177,17 @@ where it is missing; the workflow runs them after building it):
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s boards/common/tools/demo_dashboard/tests
+```
+
+The example of a model of one's own has a suite of the same kind (not a CTest test: it needs
+PyTorch for the scripts and the host build for the device program, and skips what is missing):
+
+| Suite | Covers |
+| --- | --- |
+| `examples/own_model/tests` | the four scripts of [`examples/own_model`](../examples/own_model/README.md) train, save and export their model and write its samples (the files, the header of the samples against the recipe of each script); the device program runs what they wrote, computes what the PC computed, improves by its retraining, commits a checkpoint and starts from it a second time; the command line of the exporter writes the same two files as the script |
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s examples/own_model/tests
 ```
 
 The suites that use the lab files of `examples/train_compare` (these two, `examples/train_compare/tests`

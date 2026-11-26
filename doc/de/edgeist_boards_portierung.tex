@@ -393,7 +393,11 @@ Alle Einstellungen sind CMake-Cache-Variablen, für jedes Board gleich:
 \toprule
 \textbf{Variable} & \textbf{Standard} & \textbf{Bedeutung} \\
 \midrule
-\code{EDGEIST_BOARD_APP} & \code{default} & \code{default} oder \code{train_compare} \\
+\code{EDGEIST_BOARD_APP} & \code{default} & \code{default}, \code{train_compare}, \code{sensors},
+  \code{camera} oder \code{custom} (eine eigene Anwendung) \\
+\code{EDGEIST_BOARD_APP_SOURCES} & leer & \code{custom}: die Quellen der Anwendung, durch
+  Strichpunkte getrennt; eine definiert \code{edgeist_app_run()}
+  (\pfad{examples/own_model}) \\
 \code{EDGEIST_BOARD_CASE_DIR} & leer & Fall-Verzeichnis von \code{export_case.py} \\
 \code{EDGEIST_BOARD_MODEL} / \code{_TRAINABLE} / \code{_SAMPLES} & MNIST & Dateien im Flash \\
 \code{EDGEIST_BOARD_TRAIN_EPOCHS} & 3 & 0 schaltet Retraining und Commit ab \\

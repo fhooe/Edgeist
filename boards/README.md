@@ -81,6 +81,16 @@ of its interfaces), and `board_platform.hpp` for the Edgeist drivers of the chip
   task below the network's priorities (`platform/esp32/second_core.hpp`) takes part in their loops
   (`parallel_for()`, `runtime/include/edgeist/runtime/parallel.hpp`) with the same results;
   `-D EDGEIST_BOARD_KERNEL_CORES=1` leaves it out.
+* **An application of your own** takes the place of the shared one: with
+  `-DEDGEIST_BOARD_APP=custom` and `-DEDGEIST_BOARD_APP_SOURCES=<files>` the firmware of any board
+  is built with your sources, one of which defines `void edgeist_app_run(void)`
+  (`common/include/edgeist_app.h`). It has the board through the same interfaces as the shared
+  application (`edgeist_board.h`, `edgeist_sensors.h`, `board_platform.hpp`, the network layer),
+  and the model, the weights and the samples of the build as `edgeist_model_start` ...
+  (`common/app/assets.S`). [`examples/own_model`](../examples/own_model/README.md), step 8, is
+  one: a model of any shape, inference, retraining and a checkpoint. On 2026-11-26 it ran on the
+  FRDM-MCXN947 with four models ([its README](frdm-mcxn947/README.md)) and was built for eleven
+  of the thirteen boards, every chip family among them.
 
 ## Layout of a board directory
 
@@ -191,7 +201,9 @@ The firmware is `build/<preset>/boards/<name>/edgeist-<name>.elf` (plus `.bin`, 
 `.map`); a firmware on Espressif's SDKs is `build/<name>/edgeist-<name>.bin`; the program of a Linux
 board is `build/<preset>/boards/<name>/edgeist-<name>`. The
 settings (`EDGEIST_BOARD_APP`, `EDGEIST_BOARD_ARENA_BYTES`, network, cluster, ...) are the same
-for every board; [`doc/stm32h563zi.md`](../doc/stm32h563zi.md) lists them. A board on Espressif's
+for every board; [`doc/stm32h563zi.md`](../doc/stm32h563zi.md) lists them. `EDGEIST_BOARD_APP`
+chooses the application: `default`, `train_compare`, `sensors`, `camera`, or `custom` for one of
+your own (`EDGEIST_BOARD_APP_SOURCES`, "Layers" above). A board on Espressif's
 SDKs or with Bouffalo's WLAN adds `EDGEIST_BOARD_WLAN_SSID` and `EDGEIST_BOARD_WLAN_PASSWORD`.
 
 ## Adding a board

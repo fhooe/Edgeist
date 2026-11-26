@@ -216,7 +216,7 @@ heap overflow in `Model::train()`); its sources were not changed.
 No Arm GNU toolchain and no board were available while this work was done (state of
 2026-11-17; this table is history). Since 2026-11-19 the firmware is built with
 `arm-none-eabi-gcc` 14.2 and runs on the NUCLEO-H563ZI and twelve other boards, clusters
-of boards included ([`../README.md`](../README.md), "Verification status"). Of the rows
+of boards included ([`verification.md`](verification.md)). Of the rows
 below only the W5500 transport is still unverified; the CI job has not run yet.
 
 | Item | Done instead |

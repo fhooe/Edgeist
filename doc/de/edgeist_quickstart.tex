@@ -133,7 +133,7 @@ OpenOCD (ST und Distribution), pyOCD, STM32CubeProgrammer & Flashen; welches Boa
 \begin{lstlisting}[style=sh]
 cmake --preset host-release
 cmake --build --preset host-release
-ctest --preset host-release --output-on-failure     # 103 Tests
+ctest --preset host-release --output-on-failure     # 107 Tests
 python3 -m unittest discover -s nmcm/tests -p "test_*.py"
 python3 -m unittest discover -s examples/train_compare/tests -p "test_*.py"
 \end{lstlisting}
@@ -374,6 +374,75 @@ Auf einem Board ist alles gleich, nur liegen Modell und Werksgewichte im Flash, 
 \code{SimulatedFlashDriver} schreibt der Flash-Treiber des Chips (z.\,B.
 \code{Stm32H5FlashDriver}); so macht es die Standard-Firmware
 (\pfad{boards/common/app/app_default.cpp}).
+
+\section{Der ganze Weg von Hand: ein eigenes Modell bis aufs Gerät}
+
+\pfad{examples/own_model} geht den Weg der letzten beiden Abschnitte mit einem eigenen Modell zu
+Ende, ohne Dashboard und mit jedem Befehl: in PyTorch entwerfen und trainieren, speichern,
+exportieren, die beiden Dateien ins Programm binden, inferieren, auf dem Gerät nachtrainieren,
+die Gewichte sichern. Vier Skripte zeigen es für je eine Art von Aufgabe; ihre Daten erzeugen
+sie selbst.
+
+\begin{xltabular}{\linewidth}{@{}P{3.1cm}P{4.8cm}L@{}}
+\toprule
+Skript & Modell & Auf dem Gerät \\
+\midrule
+\pfad{vision.py} & Bilder, 12 $\times$ 12 Punkte: zweimal \code{Conv2d}, Pooling, \code{Linear} &
+  Kamera um ein Viertel gedreht: 0\,\% richtig, nach dem Nachtrainieren der letzten Schicht
+  100\,\% \\
+\pfad{timeseries.py} & Zeitreihe, 24 $\times$ 3 Werte: \code{GRU}, \code{Linear} &
+  Sensor liegt auf der Seite: 27\,\% richtig, nach dem Nachtrainieren aller Schichten 100\,\% \\
+\pfad{regression.py} & eine Größe aus vier Messwerten: dreimal \code{Linear} mit \code{Tanh} &
+  ein Sensor ist gealtert: mittlerer Fehler 0,197, danach 0,015 \\
+\pfad{clustering.py} & drei Cluster aus k-means am PC: \code{Linear}, \code{Softmax} &
+  ein Cluster ist gewandert: 83\,\% richtig, danach 100\,\% \\
+\bottomrule
+\end{xltabular}
+
+\begin{lstlisting}[style=sh]
+python3 examples/own_model/vision.py     # braucht PyTorch; schreibt build/own_model/vision
+$B/own_model/edgeist-own-model-vision build/own_model/vision
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+Model: 8 layers, 508 bytes; weights 5196 bytes; 144 inputs, 3 outputs
+Memory: the model needs 10764 bytes of working memory (...); the arena has 1048576
+Inference: 45 test samples; share of the test samples it gets right: 0.0000; ...
+Retraining: 20 epochs over 60 samples; mean loss 5.4325 in the first epoch, 0.0810 in the last
+Inference after the retraining: share of the test samples it gets right: 1.0000 (before: 0.0000)
+Checkpoint: generation 1 committed (5196 bytes)
+Done: the device computes what the PC computed
+\end{lstlisting}
+
+Das Programm ist das Gerät, für den PC gebaut (\pfad{device/run_model.cpp}, dieselbe Datei am PC
+und in der Firmware). Ohne Verzeichnis nimmt es das Modell, das ins Programm gebunden ist, und
+läuft so auch ohne PyTorch. Anders als im Abschnitt davor liest es Modell und Gewichte nicht aus
+Dateien: Der Assembler kopiert sie in das Programm (\pfad{device/embed.S}), und der Linker legt
+sie in den Nur-Lese-Speicher, auf einem Mikrocontroller also ins Flash.
+
+\begin{lstlisting}[style=cm]
+    .section .rodata.own_model, "a", %progbits
+    .balign 16
+    .global own_model_start
+    .global own_model_end
+own_model_start:
+    .incbin OWN_MODEL_FILE              /* Pfad in Anführungszeichen, vom Build */
+own_model_end:
+\end{lstlisting}
+
+\textbf{Als Firmware eines Boards} wird dieselbe Anwendung mit einem Modell nach Wahl gebaut:
+
+\begin{lstlisting}[style=sh]
+cmake --preset nucleo-h563zi-release -B build/own-model-h563 \
+    -DOWN_MODEL=examples/own_model/vision -C examples/own_model/firmware.cmake
+cmake --build build/own-model-h563
+\end{lstlisting}
+
+\pfad{firmware.cmake} setzt \code{EDGEIST_BOARD_APP=custom}, mit
+\code{EDGEIST_BOARD_APP_SOURCES} die Quellen der Anwendung (eine davon definiert
+\code{edgeist_app_run()}) und die drei Dateien des Modells. Mit denselben Einstellungen nimmt
+die Firmware jedes Boards eine eigene Anwendung auf. Die Anleitung mit allen Schritten, eigener
+Hardware und einer Liste dessen, was schiefgehen kann, ist \pfad{examples/own_model/README.md}
+(englisch).
 
 \section{Training am PC und auf dem Gerät vergleichen}
 
@@ -638,16 +707,23 @@ Dokument & Inhalt \\
 \pfad{doc/de/edgeist_cheatsheet.pdf} & Befehle, Optionen, API und Boards auf zwei Seiten \\
 \pfad{doc/de/edgeist_handbuch.pdf} & Handbuch: Setup, Modelle, Blöcke, Inferenz, Retraining,
   Verteilung, Boards, Fehlerbehandlung \\
+\pfad{examples/own_model/README.md} & der ganze Weg von Hand mit einem eigenen Modell: vier
+  Beispiele, eigene Hardware, Fehlersuche (englisch) \\
 \pfad{examples/train_compare/README.md} & Vergleich PC/Gerät mit allen Messreihen \\
 \pfad{doc/exporter.md}, \pfad{doc/file_format.md} & Exporter mit allen Optionen, Format Byte für Byte \\
 \pfad{boards/README.md}, \pfad{boards/<board>/README.md} & Firmware und Boards \\
+\pfad{doc/dashboards.md} & die Dashboards: dieselben Schritte aus dem Browser, für die Boards
+  eines Labors \\
+\pfad{doc/verification.md} & was ausgeführt wurde und was nicht; Grenzen der Runtime \\
 \bottomrule
 \end{xltabular}
 
 \begin{hinweis}[Geprüft]
 Alle Befehle am PC wurden am 20.11.2026 mit diesem Stand ausgeführt, die Ausgaben sind
 gekürzt. Nicht hier ausgeführt: der PyTorch-Export (braucht PyTorch) und die Board-Befehle
-(sie entsprechen den Board-Läufen vom 19. und 20.11.2026).
+(sie entsprechen den Board-Läufen vom 19. und 20.11.2026). Abschnitt~7 kam am 26.11.2026
+dazu: am PC ausgeführt (PyTorch~2.15) und als Firmware auf dem FRDM-MCXN947 gelaufen, mit
+denselben Zahlen wie am PC (eine Inferenz des Bildmodells: 8,7\,ms).
 \end{hinweis}
 
 \end{document}

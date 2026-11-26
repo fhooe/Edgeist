@@ -528,7 +528,7 @@ PyTorch 2.15.0 (Python 3.13, numpy 2.5) for the first time, all passing:
   (sequential, residual, LSTM and GRU, the `SimpleNN` of this repository) through
   `nmcm_common/frontends/torch_fx.py`, `torch_hooks.py` and `torch_verify.py` and
   compares with their outputs.
-- The whole suite of `nmcm/tests` with PyTorch installed: 305 tests. Without PyTorch the
+- The whole suite of `nmcm/tests` with PyTorch installed: 306 tests. Without PyTorch the
   adapters still run in `nmcm/tests/test_frontend_adapters.py` against a stand-in that
   imitates the PyTorch calls they make (`nmcm/tests/fake_torch.py`): that finds mistakes
   in the adapters, not wrong assumptions about PyTorch.

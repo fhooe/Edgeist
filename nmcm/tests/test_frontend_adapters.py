@@ -224,6 +224,19 @@ class ParserModelPathTest(unittest.TestCase):
             run_graph(to_graph(decoded), x, np.float32), self.model(nn.FakeTensor(x, False)).numpy(), rtol=1e-5
         )
 
+    def test_a_model_whose_class_cannot_be_imported_is_explained(self):
+        # torch.save(model, path) stores the class by its module; saved by the script that defines the
+        # class, that is '__main__', which another program cannot import.
+        def load(path, weights_only=True):
+            raise AttributeError("Can't get attribute 'SmallCnn' on <module '__main__'>")
+
+        self.torch.load = load
+        code, text = self.run_parser("--input_size", "(1,8,8)")
+        self.assertEqual(code, 1)
+        self.assertIn("[ERROR] net.pth cannot be loaded: Can't get attribute 'SmallCnn'", text)
+        self.assertIn("PYTHONPATH", text)
+        self.assertIn("export from that script with nmcm_common", text)
+
     def test_front_end_check_can_be_switched_off_and_wrong_shapes_are_reported(self):
         code, text = self.run_parser("--input_size", "(1,8,8)", "--no-verify_frontend")
         self.assertEqual(code, 0, text)

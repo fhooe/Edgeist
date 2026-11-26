@@ -33,63 +33,317 @@ This work was carried out with our partner companies as part of the Josef Ressel
 
 # Edgeist 2.1.0
 
-Edgeist runs neural networks on microcontrollers and keeps training them there. It
-consists of
+Edgeist runs neural networks on microcontrollers and keeps training them there. A model is
+designed and trained in PyTorch on a PC, exported into two binary files and linked into a
+firmware. On the device a C++ runtime executes it (inference) and retrains it with the data the
+device sees (on-device training), in a block of RAM whose size is known before the firmware is
+flashed, and keeps the retrained weights across a reset.
 
-- a **C++20 runtime library** for inference and on-device training, without exceptions,
-  without RTTI and without heap allocation in inference and training calls;
-- a **distributed layer** that splits one model by layers across several devices;
-- a **Python exporter** (`nmcm`) that turns a PyTorch model into the binary model format;
-- **board firmware** for the NUCLEO-H563ZI (STM32H563, Cortex-M33), the NUCLEO-F767ZI
-  (STM32F767, Cortex-M7), the FRDM-MCXN947 (NXP MCXN947, Cortex-M33), the NUCLEO-N657X0-Q
-  (STM32N657, Cortex-M55), the Keil MCBSTM32F200 (STM32F207, Cortex-M3 without FPU), the PSOC Edge E84
-  AI Kit (Infineon PSE846, Cortex-M55 with a secure Cortex-M33 as starter, WLAN through Infineon's WHD,
-  16 sensor channels: motion, magnetic field, pressure, humidity, microphones, 60 GHz radar) and,
-  on ESP-IDF with WLAN, the SparkFun Thing Plus ESP32, the Wemos LOLIN32 and the D1 Mini ESP32
-  (ESP32, Xtensa LX6, the kernels on both cores) and the Microbots CodeCell C6 (ESP32-C6, RISC-V without FPU, with motion and light sensors as a
-  data source of the board's training), on the ESP8266 RTOS SDK the Heltec WiFi Kit 8 (ESP8266 with 80 KiB
-  of data RAM, its OLED shows the class a model in the network recognises), with Bouffalo Lab's WLAN stack the Sipeed M0S Dock (BL616,
-  a RISC-V core with FPU, flashed and read over the chip's own USB), and on Linux the Raspberry Pi Zero W (ARM1176, its
-  camera as data source with torchvision's MobileNets) in `boards/`, with an
-  abstract network layer under which Ethernet and WLAN nodes share one cluster, and example
-  programs for the host;
-- a **Python reference model** that the tests compare the runtime with.
+| Part | What it is | Where |
+| --- | --- | --- |
+| Runtime | a C++20 library for inference and on-device training: no exceptions, no RTTI, no heap allocation in inference and training calls, no dependencies | `runtime/` (`edgeist::runtime`) |
+| Exporter | Python: turns a PyTorch model into the two files of the model format, and checks them | `nmcm/` |
+| Board firmware | start-up, console, flash driver and network of thirteen boards, with the application of your choice on top (optional) | `boards/`, `platform/` |
+| Several devices | one model split by layers across devices (optional) | `distributed/` |
+| Dashboards | web pages that do the steps of this page for the boards of a lab (optional) | [`doc/dashboards.md`](doc/dashboards.md) |
 
-Version 2.1.0 adds MobileNetV1, V2 and V3-Small, LSTM and GRU to version 2.0.0 and brings back the
-features that 2.0.0 had dropped. [`CHANGELOG.md`](CHANGELOG.md) lists the changes;
-[Verification status](#verification-status) says what has been executed and what has
-not. Since 2026-11-19 the firmware runs on five boards: inference, retraining, A/B
-checkpoints and Ethernet on all five, and a cluster of all five ([`boards/README.md`](boards/README.md)).
-Since 2026-11-20 also on an ESP32, an ESP32-C6 and an ESP8266 over WLAN, alone and in clusters
-with PCs ([`doc/networking.md`](doc/networking.md)). Since 2026-11-21 on a Linux board, the Raspberry
-Pi Zero W, with its tests run on the board and the camera classifying with MobileNetV3-Small (1.3 s
-per frame) and MobileNetV2 (7.6 s), bit-identical to the PC, and sending its classified frames over
-TCP to whoever asks ([`boards/raspberry-pi-zero-w/README.md`](boards/raspberry-pi-zero-w/README.md),
-[`examples/camera/README.md`](examples/camera/README.md)). Since 2026-11-22 on the PSOC Edge E84 AI
-Kit: inference, retraining, checkpoints in its QSPI flash, `train_compare` (PASS), WLAN and the
-kit's sensors as data source ([`boards/psoc-edge-e84-ai/README.md`](boards/psoc-edge-e84-ai/README.md)).
-Since 2026-11-23 on the Sipeed M0S Dock ([`boards/sipeed-m0s-dock/README.md`](boards/sipeed-m0s-dock/README.md));
-the runtime computes `exp`, `log` and `tanh` itself, so every board gives the bits of the PC
-([`doc/testing.md`](doc/testing.md), section 7); and Ethernet and WLAN boards ran in one cluster,
-through the lab's bridge ([`boards/esp32-poe-iso/README.md`](boards/esp32-poe-iso/README.md)).
-Since 2026-11-24 an inference can hand its int8 `Linear` and `Conv2d` layers to NNLite, the small
-NPU of the PSOC Edge: 8.0 ms per sample instead of 19.2 ms for the int8 MobileNetV1 of
-`train_compare`, with results close to the software's and no longer the bits of the PC
-([`doc/hardware_acceleration.md`](doc/hardware_acceleration.md)).
-Since 2026-11-25 a demonstration is put together in the browser: the demo dashboard takes boards
-with sensors as data sources, divides one model among the boards that run it, takes boards with a
-display as data sinks, builds and flashes all of them and has the classes taught on the nodes
-([`boards/common/tools/demo_dashboard/README.md`](boards/common/tools/demo_dashboard/README.md)).
-Its shipped profiles are the gesture showcase: a board learns three movements from its own
-sensors, and the displays of two other boards show the class it recognises
-([`examples/gestures/README.md`](examples/gestures/README.md)).
-What is open and what comes next: [`doc/roadmap.md`](doc/roadmap.md); in German, worked out as
-the task of a master's thesis: [`doc/de/edgeist_masterarbeit.pdf`](doc/de/edgeist_masterarbeit.pdf).
-A guide in German for first-time users: [`doc/de/edgeist_handbuch.pdf`](doc/de/edgeist_handbuch.pdf);
-shorter, also in German: a quick start with an example for every feature
-([`doc/de/edgeist_quickstart.pdf`](doc/de/edgeist_quickstart.pdf)), a two-page cheat sheet
-([`doc/de/edgeist_cheatsheet.pdf`](doc/de/edgeist_cheatsheet.pdf)) and a short guide to the demo
-dashboard ([`doc/de/edgeist_demo_dashboard_kurzanleitung.pdf`](doc/de/edgeist_demo_dashboard_kurzanleitung.pdf)).
+**This page shows how Edgeist is used by hand**: every step from a model in Python to a
+microcontroller that infers and retrains is a command or a call that you write yourself, with
+your own model, your own data and your own hardware.
+[`examples/own_model`](examples/own_model/README.md) is the same way in full, with four models
+that run as they are: vision, time series, regression and clustering.
+
+```text
+ 1 design and train     2 save and export        3 check          4 link in           5 call the runtime       6 flash
+ PyTorch (Python)   ->  model.pth             -> nmcm_checker  -> .incbin in an    -> validate, plan memory, -> your board
+                        model.hex                edgeist-desktop   assembly file,     inference, retraining,
+                        model_trainable.hex                        CMake              checkpoint
+```
+
+## Try it
+
+A Linux PC with a C++20 compiler (g++ 13 or newer), CMake 3.21 or newer, Ninja and Python 3 is
+enough for everything on this page except the last step. The [devcontainer](#devcontainer) has
+all of it, and the cross compiler for the Arm boards.
+
+```bash
+cmake --preset host-release && cmake --build --preset host-release     # the runtime, the tools, the example programs
+ctest --preset host-release                                             # 107 tests (they need python3 with numpy)
+build/host-release/examples/own_model/edgeist-own-model-vision          # a device program with a model linked in
+```
+
+```text
+Model: 8 layers, 508 bytes; weights 5196 bytes; 144 inputs, 3 outputs
+Weights: as built into the firmware, checkpoint generation 0
+Memory: the model needs 10764 bytes of working memory (activations 9216, gradients 204, optimizer 0); the arena has 1048576
+Inference: 45 test samples; share of the test samples it gets right: 0.0000; largest difference to the outputs of the PC: 0.000002
+Inference: 59 microseconds per sample
+Retraining: 20 epochs over 60 samples; mean loss 5.4325 in the first epoch, 0.0810 in the last
+Inference after the retraining: share of the test samples it gets right: 1.0000 (before: 0.0000)
+Checkpoint: generation 1 committed (5196 bytes)
+Arena: 10764 of 1048576 bytes used at most
+Done: the device computes what the PC computed
+```
+
+That program is what a firmware does, built for the PC: a small convolutional network that was
+trained on the PC meets pictures from a camera that was turned afterwards, gets them wrong,
+retrains its last layer with 60 labelled pictures, gets them right and stores the new weights.
+With PyTorch you make the model yourself:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt     # once: numpy, PyTorch
+.venv/bin/python examples/own_model/vision.py                          # steps 1 and 2: writes build/own_model/vision/
+build/host-release/examples/own_model/edgeist-own-model-vision build/own_model/vision     # the device program on your files
+```
+
+## From a PyTorch model to a microcontroller
+
+### 1. Design the model and train it (Python)
+
+A model is an ordinary PyTorch module. Four tasks, as the examples solve them:
+
+```python
+# Vision: which of three shapes is in a picture of 12 x 12 grey values       (examples/own_model/vision.py)
+class SmallCnn(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.features = nn.Sequential(
+            nn.Conv2d(1, 8, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+            nn.Conv2d(8, 16, kernel_size=3, padding=1), nn.ReLU(), nn.AdaptiveAvgPool2d(1), nn.Flatten())
+        self.classifier = nn.Linear(16, 3)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.classifier(self.features(x))            # logits
+
+
+# Time series: which of three movements, from 24 samples of a 3-axis accelerometer       (timeseries.py)
+class GruClassifier(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.gru = nn.GRU(input_size=3, hidden_size=12, batch_first=True)
+        self.classifier = nn.Linear(12, 3)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        states, _ = self.gru(x)
+        return self.classifier(states[:, -1, :])            # the state after the last step
+
+
+# Regression: one quantity from four sensor readings                                    (regression.py)
+model = nn.Sequential(nn.Linear(4, 16), nn.Tanh(), nn.Linear(16, 16), nn.Tanh(), nn.Linear(16, 1))
+
+# Clustering: the nearest of three centres that k-means found on the PC                 (clustering.py)
+model = nn.Sequential(nn.Linear(2, 3), nn.Softmax(dim=1))   # weights 2 c, bias -|c|^2 for each centre c
+```
+
+It is trained on the PC as any PyTorch model is. What decides whether it can go to a device
+as it is:
+
+* **The layers** are among those of [What is supported](#what-is-supported).
+* **One input, one output.** One sample is a picture `(C, H, W)`, a sequence `(T, I)` or a vector
+  `(N,)`; the device gets it as a flat array of float32 in this order.
+* **The last layer fits the loss** the device will train with: logits with
+  `SoftmaxCrossEntropy`, a `Softmax` with `CrossEntropy`, any values with `MeanSquaredError`
+  ([the table of the guide](examples/own_model/README.md#1-design-the-model-and-train-it)).
+* **It fits the memory** of the device: step 3 tells you before anything is flashed.
+
+### 2. Save it and export it
+
+```python
+torch.save(model, "build/own_model/vision/model.pth")      # the PyTorch model: to train it further later
+
+from nmcm_common.frontends.torch_hooks import trace_hooks              # nmcm/common on PYTHONPATH, or pip install -e nmcm/common
+from nmcm_common.frontends.torch_verify import verify_against_torch
+from nmcm_common.export import ExportOptions, export_graph, write_outputs
+
+model.eval()
+graph = trace_hooks(model, (1, 12, 12))            # the model as a graph of layers; the shape of one sample, no batch dimension
+print(verify_against_torch(model, graph).line())   # the graph computes what PyTorch computes
+result = export_graph(graph, ExportOptions())      # every pass is checked against a reference executor
+write_outputs(result, "build/own_model/vision", header_out_dir="build/own_model/vision")
+```
+
+A model whose `forward()` does more than call its layers in a row (`nn.GRU`, `nn.LSTM`, a skip
+connection) is read with `trace_fx` instead of `trace_hooks`. A saved model of standard layers,
+here the one that `regression.py` saved, also goes through the command line:
+
+```bash
+PYTHONPATH=nmcm/common:nmcm/parser .venv/bin/python -m nmcm_parser --model build/own_model/regression/model.pth \
+    --input_size "(4,)" --hex_out_dir build/own_model/regression --header_out_dir build/own_model/regression
+```
+
+Either way writes the model in the structures of Edgeist, two binary files:
+
+| File | Content | On the device |
+| --- | --- | --- |
+| `model.hex` | the model image: the layers, their shapes, where their parameters are (raw binary, despite the name) | in flash, read in place, never written |
+| `model_trainable.hex` | the trainable image: weights and biases as float32 (or float16, int8) | in flash as the factory weights; a copy in RAM while they are trained; a checkpoint is this copy |
+
+and beside them `model.json`, both files in readable form. The exporter can also fold
+BatchNorm, fuse activations, quantise to int8 and keep frozen parameters in flash
+([`doc/exporter.md`](doc/exporter.md)); the format is described byte by byte in
+[`doc/file_format.md`](doc/file_format.md).
+
+### 3. Check the files, and see what the model needs
+
+```bash
+PYTHONPATH=nmcm/common:nmcm/checker .venv/bin/python -m nmcm_checker \
+    --model build/own_model/vision/model.hex --trainable build/own_model/vision/model_trainable.hex
+build/host-release/examples/desktop/edgeist-desktop --model build/own_model/vision/model.hex \
+    --trainable build/own_model/vision/model_trainable.hex --mode last-layer --loss softmax-cross-entropy
+```
+
+The first lists every layer with its parameters and says whether the files are consistent. The
+second has the runtime validate the model and print its memory report: flash for the two files,
+RAM for the copy of the weights, and the working memory of the runtime
+(`total_peak_sram_bytes`). What the device shall do decides most of it. For the vision model
+(508 bytes of model, 5,196 bytes of weights):
+
+| The device | Options | Working memory |
+| --- | --- | ---: |
+| only infers | `--validate-only` | 9,216 bytes |
+| retrains the last layer | `--mode last-layer` | 10,764 bytes |
+| retrains every layer, SGD | `--mode full` | 40,460 bytes |
+| retrains every layer, Adam | `--mode full --optimizer adam` | 50,852 bytes |
+
+### 4. Link the files into the program
+
+A microcontroller has no file system: the two files become part of the firmware. The assembler
+copies a file into an object file, and the linker places it in read-only memory, which is flash
+([`examples/own_model/device/embed.S`](examples/own_model/device/embed.S)):
+
+```asm
+    .section .rodata.own_model, "a", %progbits
+    .balign 16
+    .global own_model_start
+    .global own_model_end
+own_model_start:
+    .incbin OWN_MODEL_FILE              /* a quoted path, given by the build */
+own_model_end:
+```
+
+The build names the files and makes the object again when one changes
+([`examples/own_model/CMakeLists.txt`](examples/own_model/CMakeLists.txt); the third file,
+`samples.bin`, is the example's test data):
+
+```cmake
+add_executable(edgeist-own-model-vision device/main_host.cpp device/run_model.cpp device/embed.S)
+target_link_libraries(edgeist-own-model-vision PRIVATE edgeist::runtime)      # all of Edgeist that a device needs
+target_compile_definitions(edgeist-own-model-vision PRIVATE
+    "OWN_MODEL_FILE=\"${directory}/model.hex\""
+    "OWN_WEIGHTS_FILE=\"${directory}/model_trainable.hex\""
+    "OWN_SAMPLES_FILE=\"${directory}/samples.bin\"")
+set_property(SOURCE device/embed.S APPEND PROPERTY OBJECT_DEPENDS ${_files})
+```
+
+C++ reaches a file through the two symbols at its start and its end:
+
+```cpp
+extern "C" const unsigned char own_model_start[], own_model_end[];
+const edgeist::ConstByteSpan model(reinterpret_cast<const std::byte*>(own_model_start), own_model_end - own_model_start);
+```
+
+### 5. Inference and retraining: the calls of the runtime
+
+```cpp
+#include "edgeist/edgeist.hpp"
+
+// The model: validate it, read what it is. It stays in flash.
+static edgeist::ModelInfo info;
+auto status = edgeist::validate_model(model, factory_weights, &info);
+
+// The weights: training changes them, so they get a copy in RAM, of the size of model_trainable.hex.
+alignas(16) static std::array<std::byte, WEIGHT_BYTES> weights;
+std::memcpy(weights.data(), factory_weights.data(), factory_weights.size());
+
+// What is trained, with which loss and optimizer.
+edgeist::TrainingConfig config {};
+config.mode = edgeist::RuntimeMode::LastLayerTraining;       // or FullTraining, FrozenLayerTraining, InferenceOnly
+config.loss = edgeist::LossKind::SoftmaxCrossEntropy;        // the model ends in logits
+config.optimizer = edgeist::OptimizerKind::Sgd;              // or Momentum, Adam
+config.learning_rate = 0.05F;
+config.micro_batch_size = 8;
+
+// Does it fit? Before anything is allocated.
+edgeist::MemoryReport report;
+status = edgeist::MemoryPlanner::estimate(info, config, report);     // report.total_peak_sram_bytes
+
+// The runtime takes all its buffers from one array, the arena, now. No call behind this allocates.
+alignas(16) static std::array<std::byte, ARENA_BYTES> arena_bytes;
+static edgeist::ScratchArena arena { edgeist::ByteSpan(arena_bytes) };
+static edgeist::SramStorage storage { edgeist::ByteSpan(weights) };
+static edgeist::ModelRuntime runtime;
+status = runtime.init(edgeist::ModelView { model, edgeist::ConstByteSpan(weights) }, storage, arena, config);
+
+// Inference: one sample in, one result out, as spans of float32.
+status = runtime.inference(input, output);
+
+// Retraining, one micro batch: the gradients of its samples add up, then one step of the optimizer.
+status = runtime.begin_micro_batch();
+for (std::size_t i = 0; i < 8; ++i) {
+    status = runtime.train_sample(sample[i], target[i], &loss);      // forward pass, loss, backward pass
+}
+status = runtime.apply_updates(8);
+
+// The retrained weights survive a reset: two slots of flash, written in turn.
+static edgeist::CheckpointManager checkpoints(flash, factory_weights, edgeist::model_fingerprint(model));
+status = checkpoints.init();
+status = checkpoints.load_latest(edgeist::ByteSpan(weights));        // at start: the newest checkpoint, else the factory weights
+status = checkpoints.commit(edgeist::ConstByteSpan(weights));        // after a retraining
+```
+
+Every call returns a `Status`; check it (`status.ok()`, `status.message`). The complete
+program, with the checks, the memory plan printed and a loop over samples, is
+[`examples/own_model/device/run_model.cpp`](examples/own_model/device/run_model.cpp): 300 lines,
+the same file on the PC and in a firmware.
+
+### 6. On the microcontroller
+
+**A board of this repository.** The firmware of the [boards](#boards) brings start-up, clock,
+console and flash driver and calls `edgeist_app_run()`, which you write. The example's
+application, with a model of your choice linked in:
+
+```bash
+cmake --preset nucleo-h563zi-release -B build/own-model-h563 \
+    -DOWN_MODEL=examples/own_model/vision -C examples/own_model/firmware.cmake
+cmake --build build/own-model-h563            # build/own-model-h563/boards/nucleo-h563zi/edgeist-nucleo-h563zi.elf
+```
+
+`firmware.cmake` sets `EDGEIST_BOARD_APP=custom`, the sources of the application
+(`EDGEIST_BOARD_APP_SOURCES`) and the three files of the model (here those of the repository; a
+directory that a script wrote works the same). Your own application takes the same settings.
+Flashing and the console of every board: [`boards/README.md`](boards/README.md).
+
+**Your own hardware.** Edgeist is a CMake library without dependencies. In the firmware project
+you already have, with your start-up code, linker script and `printf`:
+
+```cmake
+add_subdirectory(path/to/Edgeist edgeist)          # with EDGEIST_BUILD_TESTS and EDGEIST_BUILD_EXAMPLES set to OFF
+target_link_libraries(my_firmware PRIVATE edgeist::runtime)
+```
+
+built with `-DEDGEIST_ENABLE_EXCEPTIONS=OFF -DEDGEIST_ENABLE_RTTI=OFF` and your toolchain file
+(or `cmake/toolchains/arm-none-eabi-gcc.cmake` with `EDGEIST_TARGET_CPU_FLAGS` for your core).
+Checkpoints need a `FlashDriver` (four functions) for a region of your flash that holds two
+slots; without one the retrained weights live in RAM until the next reset. A core without a floating-point unit works
+and is slower. [The guide, step 8](examples/own_model/README.md#8-on-a-microcontroller), has both
+ways in full.
+
+### The four examples
+
+| Script in [`examples/own_model`](examples/own_model/README.md) | Model | Flash: model + weights | RAM: weights + working memory | One inference on a Cortex-M33 | On the device |
+| --- | --- | ---: | ---: | ---: | --- |
+| `vision.py` | 2 x `Conv2d`, pooling, `Linear` | 508 + 5,196 bytes | 5,196 + 10,764 | 8.7 ms | the camera is turned by a quarter: 0 % right, after retraining the last layer 100 % |
+| `timeseries.py` | `GRU`, `Linear` | 200 + 2,604 | 2,604 + 15,348 | 3.2 ms | the sensor sits on its side: 27 % right, after retraining all layers through time (Adam) 100 % |
+| `regression.py` | 3 x `Linear` with `Tanh` | 336 + 1,476 | 1,476 + 2,004 | 0.3 ms | a sensor has aged: mean error 0.197, after retraining 0.015 |
+| `clustering.py` | `Linear`, `Softmax` from k-means | 152 + 36 | 36 + 112 | 0.2 ms | a cluster has moved: 83 % right, after retraining 100 % |
+
+The data of all four are made by the scripts, so that nothing has to be downloaded; the guide
+says where your own data, your own model and your own sensor go in. The numbers are those of a
+FRDM-MCXN947 (Cortex-M33, 150 MHz), on which the firmware with this application ran with all four
+models on 2026-11-26: it printed the lines of the program on the PC, with the same losses to the
+last digit, and after a reset it started with the retrained weights of its checkpoint. For the
+other boards the firmware was built (eleven of the thirteen, every chip family among them) and
+not run ([`doc/verification.md`](doc/verification.md)).
 
 ## What is supported
 
@@ -115,7 +369,7 @@ dashboard ([`doc/de/edgeist_demo_dashboard_kurzanleitung.pdf`](doc/de/edgeist_de
 - **Memory**: parameters that are not trained stay in flash and are read in place;
   `MemoryPlanner::estimate` reports the RAM of a configuration before anything is
   allocated ([`doc/memory_budget.md`](doc/memory_budget.md) has the numbers of the
-  reference models on the board).
+  reference models on a board).
 - **Persistence**: retrained weights are kept in two A/B flash slots that survive a power
   cut during a commit ([`doc/checkpointing.md`](doc/checkpointing.md)).
 - **Several devices**: a model can be cut between layers (not through a skip connection)
@@ -133,7 +387,54 @@ Not supported: `Conv1d`, `Embedding`, bidirectional or projected recurrent layer
 asymmetric padding, integer-only arithmetic for int8 (the rescale after the integer
 accumulation is float32, in software on the boards without an FPU), and hardware
 accelerators other than NNLite (the Ethos-U55 of the PSOC Edge is not used).
-[Limits](#limits) has the complete list.
+[`doc/verification.md`](doc/verification.md), "Limits", has the complete list.
+
+## Boards
+
+The runtime needs a C++20 compiler and nothing of a board. For these thirteen the repository has
+a firmware (start-up, clock, console, checkpoint flash, network), into which an application is
+built: the default one (MNIST: inference, a training round, a checkpoint), `train_compare`,
+the sensor or the camera application, or your own (`-DEDGEIST_BOARD_APP=custom`).
+
+| Board | Chip and core | Network | Built with |
+| --- | --- | --- | --- |
+| NUCLEO-H563ZI | STM32H563, Cortex-M33 | Ethernet | `cmake --preset nucleo-h563zi-release` (Arm GNU toolchain) |
+| NUCLEO-F767ZI | STM32F767, Cortex-M7 | Ethernet | `nucleo-f767zi-release` |
+| NUCLEO-N657X0-Q | STM32N657, Cortex-M55 | Ethernet | `nucleo-n657x0-q-release` |
+| FRDM-MCXN947 | NXP MCXN947, Cortex-M33 | Ethernet | `frdm-mcxn947-release` |
+| Keil MCBSTM32F200 | STM32F207, Cortex-M3 without FPU; a display | Ethernet | `mcbstm32f200-release` |
+| PSOC Edge E84 AI Kit | Infineon PSE846, Cortex-M55; 16 sensor channels; an NPU | WLAN | `psoc-edge-e84-ai-release`, after its `tools/fetch_drivers.py` |
+| SparkFun Thing Plus ESP32, Wemos LOLIN32, D1 Mini ESP32 | ESP32, two Xtensa LX6 cores | WLAN | ESP-IDF v6.1: `boards/<board>/tools/idf.sh build` |
+| Microbots CodeCell C6 | ESP32-C6, RISC-V without FPU; motion and light sensors | WLAN | ESP-IDF v6.1: `boards/codecell-c6/tools/idf.sh build` |
+| Heltec WiFi Kit 8 | ESP8266, 80 KiB of data RAM; an OLED | WLAN | ESP8266 RTOS SDK v3.4: `boards/heltec-wifi-kit-8/tools/sdk.sh build` |
+| Sipeed M0S Dock | Bouffalo BL616, RISC-V with FPU | WLAN | `sipeed-m0s-dock-release` with Bouffalo's GCC, after its `tools/fetch_drivers.py` |
+| Raspberry Pi Zero W | ARM1176 under Linux; a camera | WLAN | `raspberry-pi-zero-w-release` (cross build with clang) |
+
+[`boards/README.md`](boards/README.md) has what ran on each board, how each is flashed and where
+its console is, and how a board is added; [`doc/stm32h563zi.md`](doc/stm32h563zi.md) the
+settings of a firmware build; in German: [`doc/de/edgeist_boards_portierung.pdf`](doc/de/edgeist_boards_portierung.pdf).
+
+## More examples
+
+| Example | Shows |
+| --- | --- |
+| [`examples/own_model`](examples/own_model/README.md) | a model of your own by hand, from PyTorch to the device: vision, time series, regression, clustering |
+| [`examples/train_compare`](examples/train_compare/README.md) | known networks (MobileNetV1, V2, V3-Small, LSTM, GRU; fp32 and int8): export with a data set and a recipe, train on the PC and on one or several devices, compare the two trainings step by step |
+| [`examples/mnist_training`](examples/mnist_training/README.md), [`examples/mnist_tiny`](examples/mnist_tiny/README.md) | MNIST with `edgeist-desktop`: packing the data, training, evaluation, checkpoints; a model of 2 KB for boards with little RAM |
+| `examples/embedded` | the calls of the runtime with fixed buffers, in one file |
+| [`examples/sensors`](examples/sensors/README.md), [`examples/gestures`](examples/gestures/README.md) | a firmware application that learns classes from live sensor windows, taught over the network; three movements learned one after the other |
+| [`examples/camera`](examples/camera/README.md) | torchvision's MobileNets on a Raspberry Pi Zero W with its camera, classes learned from the camera |
+| [`examples/distributed_host`](examples/distributed_host/README.md), [`examples/showcase`](examples/showcase/README.md) | one model in several processes or on several boards; a head retrained on a board while the PC computes the frozen backbone |
+
+## With a dashboard instead
+
+The steps of this page can also be done from a browser, for boards of this repository that are
+connected to the PC: a model put together layer by layer, the memory of every board checked, the
+firmware built and flashed, classes taught on the boards from their sensors, the result shown on
+displays in the network. The dashboards use the exporter, the runtime and the firmware described
+here and add no computation of their own. [`doc/dashboards.md`](doc/dashboards.md) describes
+them, what they need, and how their results (model files, firmware builds) lead back into your
+own code.
 
 ## Repository layout
 
@@ -142,47 +443,32 @@ runtime/                     C++20 runtime library (edgeist::runtime)
   include/edgeist/           public headers; edgeist/edgeist.hpp includes all of them
   src/                       model reader, plans, runtime, layer kernels, losses, optimizers,
                              checkpoint manager, simulated flash
-distributed/                 one model across several devices (edgeist::distributed)
-  include/, src/             transport interface, wire protocol, coordinator and worker
-  transports/host_loopback/  in-process transport with fault injection (tests)
-  transports/posix_tcp/      TCP over BSD sockets (Linux, macOS; ESP-IDF's lwIP sockets on the ESP32)
-  transports/lwip_tcp/       TCP on the lwIP raw API, bare metal without an RTOS
-  transports/w5500/          TCP on a WIZnet W5500 over SPI
-platform/<family>/           Edgeist drivers of a chip family or system: checkpoint flash, cycle timer
-                             (stm32h5, stm32f7, stm32n6, stm32f2, mcxn, psoc_edge, esp32, esp8266, bl616, linux);
-                             psoc_edge also: NNLite, the NPU, as accelerator of inference
 nmcm/                        Python exporter and model tools (common, parser, checker, packer, generator)
-tools/                       Python golden model, model validation, MNIST packing, test scripts
-tests/                       C++ tests; numerical tests compare against the golden model
+examples/own_model/          a model of your own by hand: four models in Python, the device program, its build
 examples/train_compare/      MobileNet V1/V2/V3-Small, LSTM or GRU: export, train on the PC and on one or several devices, compare
-examples/showcase/           train on the PC, split the network, retrain the head on a board; with a dashboard
-examples/sensors/            the sensor application: live sensor windows, classes taught over the network (model, README)
-examples/gestures/           showcase: a board learns three movements one after the other, the displays in the network show the class; as profiles of the demo dashboard also over several boards
-examples/camera/             the camera application: torchvision's MobileNets without PyTorch, edgeist-classify, README
 examples/desktop/            host CLI: validation, memory report, MNIST training and evaluation
-examples/distributed_host/   one process per node over TCP, compared with a single-process run
-boards/                      board firmware, separated from the Edgeist implementation:
-  common/                    shared: main(), application (inference, retraining), abstract network layer (lwIP, ESP-IDF, ESP8266, Bouffalo, Linux)
-  common/tools/              lab tools: discovery, echo, address check, the showcase dashboard, the control dashboard, the demo dashboard;
-                             a lab's own hardware beside the lab files (lab_file.py), the fetch of vendor files (vendor_files.py)
-  nucleo-h563zi/             NUCLEO-H563ZI: startup, board init, Ethernet driver, vendor HAL
-  nucleo-f767zi/             NUCLEO-F767ZI: the same layout (hand-written, no CubeMX)
-  frdm-mcxn947/              FRDM-MCXN947: the same layout on the MCUXpresso SDK
-  nucleo-n657x0-q/           NUCLEO-N657X0-Q: the same layout, runs from SRAM; boot loader, NOR flash
-  mcbstm32f200/              Keil MCBSTM32F200: the same layout, soft-float, console over the debugger (RTT)
-  esp32-thing-plus/          SparkFun Thing Plus ESP32: an ESP-IDF project, WLAN, console and flash over USB
-  codecell-c6/               Microbots CodeCell C6 (ESP32-C6, RISC-V): the same on one core without FPU, USB-Serial/JTAG
-  wemos-lolin32/             Wemos LOLIN32 (ESP32 rev. v1.0, 4 MiB flash): as the Thing Plus, one LED, CP2104
-  d1-mini-esp32/             D1 Mini ESP32 (ESP32 rev. v1.0, 4 MiB flash): as the LOLIN32, D1 Mini size
-  heltec-wifi-kit-8/         Heltec WiFi Kit 8 (ESP8266): ESP8266 RTOS SDK, 80 KiB of data RAM, OLED that shows the recognised class
-  raspberry-pi-zero-w/       Raspberry Pi Zero W (Linux, ARM1176): a program of the system, cross-compiled; camera; tests on the board
-  psoc-edge-e84-ai/          PSOC Edge E84 AI Kit (Cortex-M55): secure Cortex-M33 starter, FreeRTOS, WLAN (WHD), sensors, USB host, NNLite
-  sipeed-m0s-dock/           Sipeed M0S Dock (Bouffalo BL616, RISC-V with FPU): FreeRTOS, Bouffalo's WLAN stack, flash and console over USB
-  esp32-poe-iso/             Olimex ESP32-POE-ISO: not a node, the lab's bridge between the Ethernet and a WLAN access point
 examples/embedded/           fixed-buffer integration example (runs on the host)
 examples/mnist_training/     MNIST model and data fixture, walkthrough
 examples/mnist_tiny/         a small MNIST model (2 KB of parameters) for boards with little RAM; a small CNN
+examples/sensors/            the sensor application: live sensor windows, classes taught over the network (model, README)
+examples/gestures/           showcase: a board learns three movements one after the other, the displays in the network show the class
+examples/camera/             the camera application: torchvision's MobileNets without PyTorch, edgeist-classify, README
+examples/showcase/           train on the PC, split the network, retrain the head on a board; with a dashboard
+examples/distributed_host/   one process per node over TCP, compared with a single-process run
 examples/common/             code shared by examples (default partition table)
+boards/                      board firmware, separated from the Edgeist implementation:
+  common/                    shared: main(), the applications, abstract network layer (lwIP, ESP-IDF, ESP8266, Bouffalo, Linux)
+  common/tools/              lab tools: discovery, echo, address check, the three dashboards;
+                             a lab's own hardware beside the lab files (lab_file.py), the fetch of vendor files (vendor_files.py)
+  <board>/                   one directory per board: start-up, board init, drivers, linker script, tools to flash it
+platform/<family>/           Edgeist drivers of a chip family or system: checkpoint flash, cycle timer
+                             (stm32h5, stm32f7, stm32n6, stm32f2, mcxn, psoc_edge, esp32, esp8266, bl616, linux);
+                             psoc_edge also: NNLite, the NPU, as accelerator of inference
+distributed/                 one model across several devices (edgeist::distributed)
+  include/, src/             transport interface, wire protocol, coordinator and worker
+  transports/                host_loopback (tests), posix_tcp (sockets), lwip_tcp (bare metal), w5500 (SPI)
+tools/                       Python golden model, model validation, MNIST packing, test scripts
+tests/                       C++ tests; numerical tests compare against the golden model
 third_party/                 lwIP 2.1.2, WIZnet ioLibrary (see third_party/README.md)
 cmake/                       compiler options, lwIP build helper, cross toolchain files
 scripts/                     helper scripts of the repository's first version (spelling, formatting,
@@ -200,138 +486,14 @@ doc/                         documentation, index in doc/README.md
 | `edgeist_add_posix_tcp_transport(<target> [<sockets>])` | the `posix_tcp` transport against another socket API: ESP-IDF's lwIP in the ESP32 firmware |
 | `edgeist::platform_stm32h5`, `edgeist::platform_stm32f7`, ..., `edgeist::platform_esp32` | `Stm32H5FlashDriver` / `Stm32F7FlashDriver` / ... / `Esp32FlashDriver`, `CycleTimer` (cross builds; `esp32` inside an ESP-IDF build) |
 
+| CMake option | Default | |
+| --- | --- | --- |
+| `EDGEIST_ENABLE_TRAINING` | `ON` | `OFF` compiles the training code out: an inference-only library (preset `inference-only`) |
+| `EDGEIST_ENABLE_EXCEPTIONS`, `EDGEIST_ENABLE_RTTI` | `ON` | for the examples and tools on a PC; the libraries need neither, a firmware sets both `OFF` |
+| `EDGEIST_BUILD_TESTS`, `EDGEIST_BUILD_EXAMPLES` | `ON` | `OFF` when Edgeist is a part of another project |
+| `EDGEIST_BOARD` | empty | a directory under `boards/`: builds its firmware (set by the board presets) |
+
 [`doc/architecture.md`](doc/architecture.md) describes how the parts fit together.
-
-## Quick start
-
-Requirements for the host: a C++20 compiler (developed with g++ 13.3 and 14.2), CMake 3.21 or newer,
-Ninja, Python 3 (the tests run the golden model), numpy for the exporter tests and the
-`train_compare` flows. PyTorch is only needed to export models of your own.
-
-```bash
-cmake --preset host-debug
-cmake --build --preset host-debug
-ctest --preset host-debug --output-on-failure
-
-tools/run_host_presets.sh        # host-debug, host-release, asan, ubsan, inference-only
-```
-
-`inference-only` compiles training out (`EDGEIST_ENABLE_TRAINING=OFF`).
-[`doc/testing.md`](doc/testing.md) describes the presets and the tests.
-
-Validate a model and print what it needs:
-
-```bash
-./build/host-debug/examples/desktop/edgeist-desktop \
-  --model examples/mnist_training/model.hex \
-  --trainable examples/mnist_training/model_trainable.hex --validate-only
-```
-
-```text
-Model validated successfully.
-Layers: 2
-Model bytes: 109
-Trainable bytes: 31400
-...
-```
-
-Use the runtime (see `examples/embedded/main.cpp` for a complete program):
-
-```cpp
-#include "edgeist/edgeist.hpp"
-
-edgeist::ModelView view{edgeist::ConstByteSpan(model_image), edgeist::ConstByteSpan(trainable_image)};
-edgeist::SramStorage storage{edgeist::ByteSpan(trainable_image)};       // working copy in RAM
-edgeist::ScratchArena arena{edgeist::ByteSpan(arena_bytes)};            // all buffers come from here
-
-edgeist::TrainingConfig config{};
-config.mode = edgeist::RuntimeMode::LastLayerTraining;
-config.loss = edgeist::LossKind::SoftmaxCrossEntropy;                    // the model ends in logits
-config.optimizer = edgeist::OptimizerKind::Sgd;
-config.learning_rate = 0.01F;
-config.micro_batch_size = 8;
-
-edgeist::MemoryReport report;
-auto status = edgeist::MemoryPlanner::estimate(view.info(), config, report);   // does it fit?
-
-edgeist::ModelRuntime runtime;
-status = runtime.init(view, storage, arena, config);                     // validates, plans, allocates
-
-status = runtime.inference(input, output);
-
-status = runtime.begin_micro_batch();
-for (std::size_t i = 0; i < 8; ++i) {
-    status = runtime.train_sample(sample[i], target[i], &loss);
-}
-status = runtime.apply_updates(8);
-```
-
-Every call returns a `Status`; check it. After `init` no call allocates.
-
-## Guided tour: train on the PC and on the device, then compare
-
-[`examples/train_compare/README.md`](examples/train_compare/README.md) walks through the
-whole workflow with every command and its output: create a MobileNet, an LSTM or a GRU in
-Python, export it together with a data set and a training recipe, train it on the PC and
-with the Edgeist runtime, and compare the two trainings step by step.
-
-```bash
-cmake --preset host-release && cmake --build --preset host-release --target edgeist-train-compare
-python3 examples/train_compare/export_case.py --arch mobilenet --out build/train_compare/mobilenet \
-    --planner build/host-release/examples/train_compare/edgeist-train-compare
-python3 examples/train_compare/train_pc.py --case build/train_compare/mobilenet
-build/host-release/examples/train_compare/edgeist-train-compare --case build/train_compare/mobilenet \
-    --log build/train_compare/mobilenet/device.log
-python3 examples/train_compare/compare.py --case build/train_compare/mobilenet
-```
-
-`edgeist-train-compare` is the device program built for the host. With
-`-DEDGEIST_BOARD_APP=train_compare` the same program is the NUCLEO-H563ZI firmware and
-prints its log on the serial port. `--arch lstm` and `--arch gru` work the same way, and
-`--data-type int8` exports the MobileNet quantised, with 8-bit input and the classifier
-trained on the device from 8-bit samples.
-
-## Other examples
-
-- **MNIST on the desktop.** `edgeist-desktop` trains and evaluates on packed MNIST files
-  and keeps A/B checkpoints in a directory; `--help` lists the options.
-  [`examples/mnist_training/README.md`](examples/mnist_training/README.md) is the
-  walkthrough.
-- **One model in several processes.** `examples/distributed_host/run_local.sh
-  build/host-release 3` starts three processes on 127.0.0.1 that execute one model over
-  TCP; node 0 repeats the run on a single runtime and requires identical bits
-  ([`examples/distributed_host/README.md`](examples/distributed_host/README.md)).
-- **Embedded integration.** `examples/embedded` shows the calls with fixed buffers and
-  runs on the host.
-- **Board firmware** (NUCLEO-H563ZI, NUCLEO-F767ZI, NUCLEO-N657X0-Q, FRDM-MCXN947, MCBSTM32F200,
-  PSOC Edge E84 AI Kit; the Sipeed M0S Dock with Bouffalo's RISC-V GCC; [`boards/README.md`](boards/README.md),
-  which also says which files of their vendors the last two fetch once before they build).
-
-  ```bash
-  cmake --preset nucleo-h563zi-release     # needs arm-none-eabi-gcc with newlib and libstdc++
-  cmake --build --preset nucleo-h563zi-release
-  cmake --preset nucleo-f767zi-release && cmake --build --preset nucleo-f767zi-release
-  ```
-
-  The firmware validates the model stored in flash, loads the newest checkpoint, runs
-  inference and a training round on embedded samples, commits a checkpoint and reports
-  timing and memory on the ST-LINK virtual COM port (115200 8N1). With
-  `-DEDGEIST_BOARD_PEERS=...` it is one node of a cluster of boards.
-  [`doc/stm32h563zi.md`](doc/stm32h563zi.md) covers the toolchain, flashing, the console
-  and the configuration.
-
-## Exporting a model
-
-```bash
-pip install -e nmcm/common            # numpy only; add [torch] to read PyTorch models
-PYTHONPATH=nmcm/common:nmcm/parser python3 -m nmcm_parser --help
-```
-
-The exporter reads a PyTorch model through forward hooks or `torch.fx`, folds BatchNorm,
-fuses activations, splits stacked recurrent layers, calibrates int8 scales and writes the
-model image and the trainable image; `nmcm_checker` and `tools/validate_model.py` check a
-written model. [`doc/exporter.md`](doc/exporter.md) describes the pipeline and every
-option, [`doc/file_format.md`](doc/file_format.md) the format byte by byte.
 
 ## Documentation
 
@@ -339,92 +501,32 @@ option, [`doc/file_format.md`](doc/file_format.md) the format byte by byte.
 
 | Page | Content |
 | --- | --- |
-| [`doc/architecture.md`](doc/architecture.md) | how the parts fit together |
-| [`doc/file_format.md`](doc/file_format.md), [`doc/exporter.md`](doc/exporter.md) | the model format and the exporter |
+| [`examples/own_model/README.md`](examples/own_model/README.md) | the guide to the use by hand: a model of your own from PyTorch to a microcontroller, step by step, with four examples and a list of what goes wrong |
+| [`doc/exporter.md`](doc/exporter.md), [`doc/file_format.md`](doc/file_format.md) | the exporter and the model format |
 | [`doc/on_device_training.md`](doc/on_device_training.md) | training modes, losses, optimizers, memory of partial training |
+| [`doc/memory_budget.md`](doc/memory_budget.md) | flash and RAM of the reference models on a board; the fields of the memory report |
+| [`doc/checkpointing.md`](doc/checkpointing.md) | retrained weights in flash: layout, commit, recovery, drivers |
 | [`doc/activations.md`](doc/activations.md), [`doc/convolution.md`](doc/convolution.md), [`doc/graph_execution.md`](doc/graph_execution.md), [`doc/recurrent_layers.md`](doc/recurrent_layers.md), [`doc/quantisation.md`](doc/quantisation.md) | the runtime, topic by topic |
 | [`doc/hardware_acceleration.md`](doc/hardware_acceleration.md) | an accelerator for the `Linear` and `Conv2d` layers of an inference: the interface, NNLite on the PSOC Edge, how far its results are from the software's |
-| [`doc/memory_budget.md`](doc/memory_budget.md) | flash and RAM of the reference models on the board |
-| [`doc/checkpointing.md`](doc/checkpointing.md), [`doc/distributed_protocol.md`](doc/distributed_protocol.md), [`doc/transports.md`](doc/transports.md) | persistence and several devices |
-| [`doc/networking.md`](doc/networking.md) | the abstract network layer of the firmware: Ethernet and WLAN, mixed clusters |
-| [`doc/stm32h563zi.md`](doc/stm32h563zi.md) | the firmware |
-| [`boards/common/tools/control_dashboard/README.md`](boards/common/tools/control_dashboard/README.md), [`boards/common/tools/demo_dashboard/README.md`](boards/common/tools/demo_dashboard/README.md) | the dashboards of the lab: configure a test (model, boards, division of the layers), see whether every node fits its board, and run it; put a demonstration together as a profile of data sources, processing nodes and data sinks, flash it and teach it from the browser |
-| [`doc/testing.md`](doc/testing.md) | how everything is tested |
-| [`doc/de/edgeist_handbuch.pdf`](doc/de/edgeist_handbuch.pdf) | German guide for first-time users: setup, models, inference, retraining, distributed execution, boards, troubleshooting |
-| [`doc/de/edgeist_quickstart.pdf`](doc/de/edgeist_quickstart.pdf), [`doc/de/edgeist_cheatsheet.pdf`](doc/de/edgeist_cheatsheet.pdf) | German quick start (every feature with an example that runs, and its output) and two-page cheat sheet (commands, options, API, boards) |
-| [`doc/de/edgeist_demo_dashboard_kurzanleitung.pdf`](doc/de/edgeist_demo_dashboard_kurzanleitung.pdf) | German short guide to the demo dashboard: a profile of one's own in nine steps, from the sources to the trained weights, with pictures of the page |
-| [`doc/roadmap.md`](doc/roadmap.md) | open work (also structure, libraries of functions, method, visualisation, showcases), how boards could be added more easily, and how the repository's other branches and the earlier PSOC Edge work can be integrated |
-| [`doc/de/edgeist_masterarbeit.pdf`](doc/de/edgeist_masterarbeit.pdf) | German: the open work as the task of a master's thesis (research questions, work packages, criteria, schedule) |
-| [`doc/restore_plan.md`](doc/restore_plan.md), [`doc/next_version_plan.md`](doc/next_version_plan.md) | plans and status of the work behind this version |
+| [`boards/README.md`](boards/README.md), [`doc/stm32h563zi.md`](doc/stm32h563zi.md), [`doc/networking.md`](doc/networking.md) | the board firmware: structure, building, flashing, settings, adding a board; its network layer for Ethernet and WLAN |
+| [`doc/distributed_protocol.md`](doc/distributed_protocol.md), [`doc/transports.md`](doc/transports.md) | one model on several devices |
+| [`doc/dashboards.md`](doc/dashboards.md) | the dashboards: Edgeist from a browser, for the boards of a lab |
+| [`doc/architecture.md`](doc/architecture.md), [`doc/testing.md`](doc/testing.md) | how the parts fit together; how everything is tested |
+| [`doc/verification.md`](doc/verification.md) | what has been executed, on what, and what has not; the limits of the runtime |
+| [`CHANGELOG.md`](CHANGELOG.md), [`doc/roadmap.md`](doc/roadmap.md) | what changed since version 2.0.0; the open work |
+| [`doc/de/`](doc/de/README.md) | in German: a handbook for first-time users, a quick start, a cheat sheet, a guide to the board firmware and to porting it, a short guide to the demo dashboard, and the open work as the task of a master's thesis |
 
-## Verification status
+## Status
 
-Version 2.1.0 was developed on a Linux host (x86-64, g++ 13.3), at first without a board,
-without `arm-none-eabi-gcc` and without PyTorch. Since 2026-11-19 the firmware is built with
-`arm-none-eabi-gcc` 14.2 and runs on boards (rows marked *boards*; thirteen boards by
-2026-11-23). On 2026-11-24 the host presets ran with g++ 14.2 and the tests that need PyTorch
-ran with PyTorch 2.15 for the first time. This table says what has been executed for each
-part and what has not; [`doc/roadmap.md`](doc/roadmap.md) lists the open work.
-
-| Part | Verified by | Not verified |
-| --- | --- | --- |
-| Runtime: inference and training of all layer types in fp32, fp16 and int8, partitions, memory planner | host tests against the Python golden model, in five presets (debug, release, AddressSanitizer, UndefinedBehaviorSanitizer, without training): 103 tests, 92 without training; zero warnings (last run on 2026-11-25) | the test programs themselves on a microcontroller: there the runtime is exercised by the applications of the rows below (a board's C library no longer changes a result: the elementary functions are the runtime's own, `doc/testing.md`, section 7) |
-| Whole networks (MobileNetV1/V2-style in fp32 and int8, LSTM, GRU) | end-to-end tests: golden model, every valid partitioning, cluster, restart from a checkpoint | the reference models of real size (MobileNetV1 0.25 at 96 x 96, recurrent classifiers with 64 hidden units and 128 steps) are planned and initialised (`doc/memory_budget.md`), not run with trained weights or real data; the only real data in the tests is MNIST with a two-layer MLP |
-| Compatibility with 2.0.0 | layout-2 models against a recording of the runtime of `c31c625`: 658 results equal, 761 differ and are listed with their reason (`doc/testing.md`, section 4) | models other than those of the test |
-| Checkpoints | host tests on a simulated flash with a power loss at every byte; the sector arithmetic of the flash drivers with a layout of their own (`tests/test_*_flash_layout.cpp`); *boards*: A/B checkpoints across resets on every microcontroller board (the Raspberry Pi: across restarts of the program, in a file), and across resets during a commit where the table of `boards/README.md` says so (NUCLEO-F767ZI, NUCLEO-N657X0-Q, FRDM-MCXN947, MCBSTM32F200, PSOC Edge E84 AI Kit) | an ECC error of the checkpoint flash was never provoked, so the handling of one in the drivers ran only in the resets during a commit; a loss of power (not a reset) during a commit |
-| Distributed protocol, coordinator, worker | host tests: threads over the loopback transport with injected faults, TCP on 127.0.0.1, three processes; *boards*: a five-node cluster of H563, F767, N657, MCXN947 and MCBSTM32F200 over Ethernet (before: four nodes), same losses as one board, two-phase commit, coordinator and worker restarts; six nodes, three on Ethernet and three on WLAN (2026-11-23) | more than six boards in one cluster |
-| Transports | `posix_tcp` and `lwip_tcp` (lwIP 2.1.2 on a loopback interface) in host tests, both with a node restart during `connect()`; *boards*: `lwip_tcp` on the Ethernet of all five boards, `posix_tcp` on the WLAN of the ESP32 and the ESP32-C6 with PC nodes; `lwip_tcp` and `posix_tcp` nodes in one cluster, Ethernet and WLAN joined by the lab bridge (2026-11-23) | `w5500` has only ever been compiled |
-| Exporter: graph, passes, int8 calibration, writer, reader | numpy tests; every exported test model is read and executed by the C++ runtime and compared layer by layer with the exporter's executor; with PyTorch 2.15 (2026-11-24): the two front ends on real modules (`nmcm/tests/test_frontend_torch.py`) and the whole exporter suite, 305 tests | PyTorch versions other than 2.15; `nmcm_generator` and `nmcm_packer` were not run |
-| `examples/train_compare` | numpy backend against the device program on the host, MobileNetV1/V2/V3-Small in fp32 (V1/V2 also int8), single and stacked LSTM and GRU, on one device and on an in-process cluster of five nodes, in all presets; *boards*: `cluster_test.py` with every scenario distributed over the five boards (section 14 of its README), and `lab_mixed.json` with six boards on Ethernet and WLAN (MobileNetV1, LSTM; 2026-11-23); the PyTorch backend against the numpy backend (`tests/test_torch.py`, PyTorch 2.15, 2026-11-24) | PyTorch against a board; `lab_mixed.json` with every board of the lab (thirteen boards, eleven nodes at most): only built (section 14.5) |
-| Firmware | *boards*: built with `arm-none-eabi-gcc` 14.2 and run on NUCLEO-H563ZI, NUCLEO-F767ZI, NUCLEO-N657X0-Q, FRDM-MCXN947 and MCBSTM32F200: console, timing, flash checkpoints (also resets during a commit), Ethernet (DHCP, echo, address announcement; a PHY that loses its configuration during a TCP transfer on F767, H563 and MCBSTM32F200), `train_compare` PASS on F767, N657, MCXN947 and MCBSTM32F200 (GRU), distributed over all five boards (MobileNetV1, V2, V3-Small, stacked LSTM and GRU), the largest MobileNetV3-Small on four boards; the recognised class on the display of the MCBSTM32F200 (2026-11-25; until then a log of the test status); *ESP32* (ESP-IDF v6.1.1, `xtensa-esp32-elf-gcc` 15.2) and *ESP32-C6* (`riscv32-esp-elf-gcc` 15.2): inference, retraining, checkpoints in a flash partition, WLAN (DHCP, echo, announcement, status lines), clusters with PCs over WLAN bit-identical to the PC alone, also with the PC on Ethernet and the board on WLAN; *ESP32-C6* sensors (BNO085, VCNL4040) as data source: inference on live windows, classes taught over the network and kept in a checkpoint; the *ESP8266* (Heltec WiFi Kit 8), the *PSOC Edge E84 AI Kit* and the *Sipeed M0S Dock* (BL616): their READMEs and `boards/README.md`; two ESP32 boards as `train_compare` nodes of a cluster with Ethernet boards (2026-11-23) | `w5500` boards; an ESP32 node on Ethernet; `train_compare` on a single ESP-IDF board; the cameras of the PSOC Edge and the FRDM-MCXN947; the Sipeed M0S Dock in a cluster |
-| Linux board | *Raspberry Pi Zero W* (Raspberry Pi OS 32-bit, ARM1176): the test programs of the cross build (clang 19, the board's libraries) run on the board through CTest's emulator, all 62 of 2026-11-21 without a failure (the comparison with 2.0.0 skipped for the 32-bit data model, its floating-point results the same bits); the default application (inference, retraining, checkpoints in a file), WLAN (DHCP, echo, announcement, status lines); the camera (OV5647) with MobileNetV2 and MobileNetV3-Small from torchvision's weights, the outputs bit-identical to the PC for 15 photos and a camera frame in float32, float16 and int8; classes learnt from the camera and kept across a restart; the classified frames over TCP to several receivers at once, also as a video for VLC; a cluster with the PC and the D1 Mini ESP32 (`boards/common/tools/distribute_model.py`), identical to one process | the six tests added since that run (the cross build has 68 today); Bluetooth; other Raspberry Pi models |
-| Hardware acceleration | host tests: the three policies, the fallback and the counters with an accelerator that calls the software kernel; the half of the NNLite backend that knows no hardware against the software kernel (every element within one quantisation step); *boards*: on a PSOC Edge E84 AI Kit (2026-11-24) the int8 MobileNetV1 of `train_compare` with all 12 `Linear` and `Conv2d` layers in the NPU: 8.0 ms per sample, 19.2 ms in software; per layer on the same input 0.11 % of the output elements differ, each by one step; the same class for 64 of 64 samples; 6000 random layers equal to a model of the NPU's arithmetic; with the accelerator off, `train_compare` and a cluster with the kit still give the bits of the PC (`doc/hardware_acceleration.md`, section 4) | other models, fp32 and fp16 (the NPU takes int8 only), a second kit; an application of `boards/common` with the accelerator (only the comparison firmware of the kit uses it); the rule for the order of the NPU's buffers is inferred from measurements, not documented by the vendor; the Ethos-U55 |
-| Memory numbers | `MemoryPlanner::estimate` on the host, pinned by tests, equal to what `init` takes from the arena up to alignment padding | the reference models of real size on a board (`doc/memory_budget.md`); what a board has left for a node is measured per board (`examples/train_compare/README.md`, section 14.5) |
-| Speed | host timings in `doc/convolution.md`; *boards*: per-sample timings in `boards/README.md` and the board READMEs | larger models on the boards |
-| Sensor application and gesture showcase | host tests of the windows, the statistics of a window as model input, rehearsal and the measurements a head counts (`tests/test_sensor_teaching.cpp`: three movements made by a program, taught one after the other, are learned in each of its 20 simulated sessions; 50 of 50 in the longer run of `examples/gestures/README.md`); `examples/gestures/tests` (21 tests); *boards* (2026-11-25): the showcase on the CodeCell C6 alone, split over the C6 and the PSOC Edge kit, and with these two sending raw values to three boards that compute; the recognised class on the displays of the MCBSTM32F200 and the Heltec WiFi Kit 8, seen there by their user (`examples/gestures/README.md`, `boards/common/tools/demo_dashboard/README.md`) | how well movements done by a hand are told apart: in every run that was written down the boards lay on the table |
-| Lab tools: control dashboard and demo dashboard | Python suites that touch no board: 58 tests of the control dashboard (15 of them need exported cases in `build/` and skip themselves without) and 96 of the demo dashboard (profiles and their checks, models defined layer by layer, sessions and deploys against a stand-in board, the book of a training); the page of the demo dashboard in headless Chromium against a copy of the dashboard with a stand-in head, and with clicks in the browser it is used in; *boards*: a test run from the control dashboard (MobileNetV1, 2026-11-23); the three shipped profiles and profiles put together on the page built, flashed and taught on one to five boards from the demo dashboard (2026-11-25; its README, "Checked on the boards") | the pages have no automated test of their own; the page of the demo dashboard on a narrow screen; boards other than those of the two READMEs as nodes or sources |
-| CI workflows | their commands on a clean export of the branch: the lint job, the `host-release` preset with its tests (103) and the five Python suites (305, 118, 58, 21 and 96 tests; 2026-11-26, with PyTorch 2.15), the release firmware of the six Arm boards (2026-11-24 and 2026-11-26, the PSOC Edge kit's with the files its script fetches; `doc/roadmap.md`, section 2.1) | on GitHub the workflows, rewritten on 2026-11-24, run for the first time with the pull request of this branch (2026-11-26): their state is that of its checks. The boards on Espressif's SDKs, the Sipeed M0S Dock and the cross build for the Raspberry Pi are not in them |
-
-## Limits
-
-- **Layers.** The model input is read by the first layer only; at
-  most 16 tensors can be held for skip connections at once; a skip connection cannot cross
-  a partition boundary ([`doc/graph_execution.md`](doc/graph_execution.md), section 7).
-- **int8.** The rescale of `Linear` and `Conv2d` is float32. The weights of a `Conv2d`
-  layer with weight scales cannot be trained (freeze them; `Linear` layers with weight
-  scales are trained). `MemoryPlanner::estimate` still plans such a configuration although
-  `ModelRuntime::init` refuses it. Models with `LSTM` or `GRU` layers cannot carry scales
-  ([`doc/quantisation.md`](doc/quantisation.md), section 6).
-- **Recurrent layers.** State and gates are float32 in every data type. The sequence
-  length is fixed by the model. Gradients do not cross calls
-  ([`doc/recurrent_layers.md`](doc/recurrent_layers.md), section 9).
-- **Training.** One sample per call; a batch is a micro batch of calls. BatchNorm
-  statistics are not updated. A layer with a fused `HardSwish` cannot be trained through:
-  `init` refuses a training mode whose backward pass runs through such a layer. Head
-  training behind frozen layers with a fused `HardSwish` works (MobileNetV3-Small); to
-  train such layers, export with `--fuse_hardswish never`
-  ([`doc/activations.md`](doc/activations.md), section 4).
-- **Optimizer state** (momentum, Adam moments, the count of optimizer steps) lives in RAM.
-  It starts from zero with every `ModelRuntime::init`, is not part of a checkpoint, and is
-  left as it is when a checkpoint is loaded into a running runtime
-  ([`doc/on_device_training.md`](doc/on_device_training.md), "Optimizers").
-- **Heap.** `ModelInfo` and `ModelRuntime` allocate their per-layer tables on the heap
-  during validation and `init` (172 bytes per layer on a 32-bit core: 14 KB for the 80
-  layers of a MobileNetV3-Small). Inference and training calls do not allocate.
-- **Cluster.** The nodes form a chain: every node needs a stream to the next one and to
-  node 0. There is no retransmission layer; a failed micro batch is aborted and repeated.
-  With complete images every node holds the whole model, and the smallest node bounds the
-  model size. With partition images ([`doc/file_format.md`](doc/file_format.md), section
-  3.3) every node holds the parameters of its own layers only, so a distributed model can
-  be larger than any one node (`examples/train_compare/README.md`, section 14.4); such a
-  cluster cannot repair a node whose checkpoints were lost, because no other node holds its
-  parameters.
-- **Hardware acceleration.** One backend: NNLite of the PSOC Edge, for the int8 `Linear` and
-  `Conv2d` layers of an inference. Every call copies the tensors of its layer into the NPU's
-  workspace and back. Results are not the bits of the software kernels, so comparisons that
-  need identical bits run without it. The firmware applications of `boards/common` have no
-  switch for it ([`doc/hardware_acceleration.md`](doc/hardware_acceleration.md), section 6).
-- **Hardware.** See [Verification status](#verification-status).
+Version 2.1.0 adds MobileNetV1, V2 and V3-Small, LSTM and GRU to version 2.0.0 and brings back the
+features that 2.0.0 had dropped ([`CHANGELOG.md`](CHANGELOG.md)). The runtime is tested on the PC
+against a reference model in Python: 107 tests in each of four build configurations (debug,
+release, AddressSanitizer, UndefinedBehaviorSanitizer) and 92 in a fifth without the training
+code, without a compiler warning. The firmware has run on thirteen boards since November 2026,
+with inference, retraining and checkpoints on each; the runtime computes `exp`, `log` and `tanh`
+itself, so that a board gives the bits of the PC ([`doc/testing.md`](doc/testing.md), section 7).
+What was executed for each part and what was not, and the limits of the runtime, are in
+[`doc/verification.md`](doc/verification.md).
 
 ## Devcontainer
 

@@ -233,7 +233,17 @@ def load_model_graph(args):
         ) from None
 
     # load pytorch model
-    model = torch.load(os.path.abspath(args.model), weights_only=False)
+    try:
+        model = torch.load(os.path.abspath(args.model), weights_only=False)
+    except (AttributeError, ModuleNotFoundError) as error:
+        # torch.save(model, path) stores the class of the model by the name of its module.
+        raise RuntimeError(
+            f"{args.model} cannot be loaded: {error}. A file written with torch.save(model, path) names the class of "
+            "the model by its module, and that module has to be importable here: put its directory on PYTHONPATH. "
+            "A class defined in the script that saved the model belongs to '__main__' and cannot be found from "
+            "another program: define it in a module of its own, or export from that script with nmcm_common "
+            "(doc/exporter.md, section 1; examples/own_model/common.py)"
+        ) from None
 
     if args.frontend == "fx":
         from nmcm_common.frontends.torch_fx import trace_fx

@@ -68,6 +68,8 @@ jobs:
         run: python3 -m unittest discover -s examples/gestures/tests
       - name: Demo dashboard tests
         run: python3 -m unittest discover -s boards/common/tools/demo_dashboard/tests
+      - name: Own model example tests (its four scripts, and the device program on what they wrote)
+        run: python3 -m unittest discover -s examples/own_model/tests
 
   # Cross builds of the firmware of the Arm boards. They also prove that the Edgeist libraries
   # build for a microcontroller without exceptions and RTTI.
@@ -117,9 +119,10 @@ jobs:
             arm-none-eabi-size "$elf"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
-      # The same firmware as the worker of a two-board cluster and without training support:
-      # the configurations that the preset does not compile.
-      - name: Build cluster and inference-only variants
+      # The same firmware as the worker of a two-board cluster, without training support, and with
+      # an application of one's own (the one of examples/own_model, EDGEIST_BOARD_APP=custom): the
+      # configurations that the preset does not compile.
+      - name: Build cluster, inference-only and own-application variants
         if: matrix.board == 'nucleo-h563zi'
         run: |
           cmake --preset nucleo-h563zi-release -B build/nucleo-h563zi-cluster \
@@ -127,3 +130,6 @@ jobs:
           cmake --build build/nucleo-h563zi-cluster
           cmake --preset nucleo-h563zi-release -B build/nucleo-h563zi-inference -DEDGEIST_ENABLE_TRAINING=OFF
           cmake --build build/nucleo-h563zi-inference
+          cmake --preset nucleo-h563zi-release -B build/nucleo-h563zi-own-model \
+            -DOWN_MODEL=examples/own_model/vision -C examples/own_model/firmware.cmake
+          cmake --build build/nucleo-h563zi-own-model

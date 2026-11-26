@@ -181,6 +181,14 @@ in 8,0 statt 19,2\,ms und weicht dabei um höchstens einen Quantisierungsschritt
         einem sauberen Export liefen der Lint-Schritt, \code{host-release} (103 Tests), die fünf
         Python-Suiten (305, 118, 58, 21 und 96 Tests) und die Release-Firmware der sechs
         Arm-Boards.
+  \item Zweiter Nachtrag vom 26.11.2026: Die Verwendung von Hand ist beschrieben und mit einem
+        Beispiel belegt (\pfad{examples/own_model}: vier Modelle von PyTorch bis zum
+        Geräteprogramm; die Firmware nimmt mit \code{EDGEIST_BOARD_APP=custom} eine eigene
+        Anwendung auf). Die Startseite des Repositorys beschreibt diesen Weg, die Prüftabelle
+        steht in \pfad{doc/verification.md}, die Dashboards in \pfad{doc/dashboards.md}. Die
+        Host-Suite hat 107 Tests (92 ohne Training), die Exporter-Suite 306, eine sechste
+        Python-Suite 3. Auf dem FRDM-MCXN947 lief das Beispiel mit allen vier Modellen, mit
+        denselben Ergebnissen wie am PC, auch nach einem Reset aus dem Checkpoint.
 \end{itemize}
 
 Nicht geprüft: Läufe auf den Boards, außer denen für den Showcase S1. Die übrigen Messwerte von
@@ -542,8 +550,8 @@ Person, die Edgeist nach der Einarbeitung kennt. Für alle Pakete gilt:
   \item[Ziel] Dieselben Merkmale auf PC und Board, auf das Bit. Vier anerkannte Aufgaben als
     Edgeist-Modelle mit Ergebnissen je Board.
   \item[Ausgangslage] Abschnitt~\ref{sec:befunde}, letzte Zeile. Die Modelle realer Größe sind
-    geplant und initialisiert, nicht mit trainierten Gewichten gelaufen (\pfad{README.md},
-    \enquote{Verification status}). Ein erster Baustein ist seit dem Showcase S1 da: Die
+    geplant und initialisiert, nicht mit trainierten Gewichten gelaufen
+    (\pfad{doc/verification.md}). Ein erster Baustein ist seit dem Showcase S1 da: Die
     Sensoranwendung kann dem Modell statt der Abtastwerte den Mittelwert und die
     Standardabweichung jedes Kanals über ein Fenster geben
     (\code{EDGEIST_BOARD_SENSOR_INPUT=statistics}, \pfad{sensor_window.hpp}); ein Gegenstück in

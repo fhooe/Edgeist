@@ -47,7 +47,7 @@ reference models on this board), [`checkpointing.md`](checkpointing.md),
 | firmware builds for Cortex-M33 with `arm-none-eabi-gcc`, in both presets, as cluster node and without training | built by hand with `arm-none-eabi-gcc` 14.2 since 2026-11-19; the CI job `firmware` has not run on these sources |
 | `train_compare` application (`boards/common/app/app_train_compare.cpp`) | its device program: host tests (`examples/train_compare`); the firmware with it: on the board, alone and as the coordinator of the cluster tests (`examples/train_compare/cluster_test.py`). It is not built in CI |
 | HAL flash calls, Ethernet, timing, the console | **on the board** (since 2026-11-19): inference, retraining, A/B checkpoints across a reset, DHCP, address announcement, ping, UDP and TCP echo, node and coordinator of clusters of up to six boards ([`../boards/README.md`](../boards/README.md)) |
-| ECC/NMI handling of the flash driver | on the board only through resets during a commit, which the boards survived ([`../README.md`](../README.md), "Verification status"); an ECC error was not provoked in another way |
+| ECC/NMI handling of the flash driver | on the board only through resets during a commit, which the boards survived ([`verification.md`](verification.md)); an ECC error was not provoked in another way |
 
 Version 2.1.0 was first developed without `arm-none-eabi-gcc` and without a board. Since
 2026-11-19 the firmware is built with `arm-none-eabi-gcc` 14.2 and runs on the board;
@@ -214,7 +214,8 @@ firmware includes. No address is fixed in the sources.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `EDGEIST_BOARD_APP` | `default` | application: `default` (what this document describes), or `train_compare` (see "Train and compare") |
+| `EDGEIST_BOARD_APP` | `default` | application: `default` (what this document describes), `train_compare` (see "Train and compare"), `sensors` ([`../examples/sensors/README.md`](../examples/sensors/README.md)), `camera` ([`../examples/camera/README.md`](../examples/camera/README.md)), or `custom`: an application of your own |
+| `EDGEIST_BOARD_APP_SOURCES` | empty | `custom`: the source files of the application, separated by `;`, as paths from the repository root or absolute. One of them defines `void edgeist_app_run(void)` (`boards/common/include/edgeist_app.h`), which the firmware calls once the board and its console are up. The three files below are linked in as for the default application (`edgeist_model_start` ... in `boards/common/app/assets.S`) and may be those of any model. [`../examples/own_model/README.md`](../examples/own_model/README.md), step 8, builds one |
 | `EDGEIST_BOARD_CASE_DIR` | empty | `train_compare`: case directory written by `examples/train_compare/export_case.py`; its `model.hex`, `model_trainable.hex`, `dataset.bin` and `recipe.bin` replace the three files below. A relative path is relative to the repository root |
 | `EDGEIST_BOARD_MODEL` | `examples/mnist_training/model.hex` | NMCF model |
 | `EDGEIST_BOARD_TRAINABLE` | `examples/mnist_training/model_trainable.hex` | factory trainable image |
@@ -233,7 +234,9 @@ firmware includes. No address is fixed in the sources.
 
 The firmware checks at start-up that model, weights and samples fit the build
 (input size 784, at most 64 outputs, trainable image of the size it was built
-for) and stops with a message otherwise.
+for) and stops with a message otherwise. These bounds are those of the default
+application and its MNIST records; an application of your own (`custom`) reads
+the three files as it likes.
 
 ## Train and compare
 

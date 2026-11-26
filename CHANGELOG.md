@@ -8,6 +8,83 @@ versioned separately.
 
 ## Unreleased
 
+### The use by hand: a guide with four examples, an application of your own in the board firmware, a landing page that describes the use (2026-11-26)
+
+- **New: `examples/own_model`, a model of your own from PyTorch to a device, by hand.** Four
+  scripts design a model in PyTorch, train it, save it, export it and write samples for the
+  device, one for each kind of task: `vision.py` (a small convolutional network for pictures),
+  `timeseries.py` (a GRU for windows of a motion sensor), `regression.py` (one quantity from four
+  readings) and `clustering.py` (the assignment to clusters that k-means found on the PC, as a
+  `Linear` layer with `Softmax`). They make their data themselves, and in each of them the
+  device meets data that changed after the training on the PC (a camera turned, a sensor on its
+  side, a sensor that aged, a cluster that moved), so that the retraining on the device has
+  something to learn. `device/run_model.cpp` is every call of the runtime in the order a device
+  makes them (validate, read the newest checkpoint, plan the memory, initialise, infer, retrain
+  in micro batches, commit a checkpoint) and is the same file in the program on the PC
+  (`main_host.cpp`) and in a firmware (`firmware_app.cpp`). `device/embed.S` links the files of
+  a model into the program with `.incbin`. The directory's `README.md` is the guide: ten
+  sections with every command and its output, the table of which loss fits which last layer,
+  what the four models need in flash and RAM, a board of the repository and hardware of your
+  own, and a list of the messages one meets on the way.
+- **New: an application of your own in the firmware of every board.** `-DEDGEIST_BOARD_APP=custom`
+  with `-DEDGEIST_BOARD_APP_SOURCES=<files>` builds the firmware with your sources in place of
+  the shared application; one of them defines `edgeist_app_run()`
+  (`boards/common/cmake/EdgeistFirmware.cmake`, `EdgeistEspIdf.cmake`). Until now a model with
+  another input than the 784 values of MNIST reached a board through `train_compare`, the
+  sensor application or the demo dashboard. `examples/own_model/firmware.cmake` holds the
+  settings of the example as a script for `cmake -C`.
+- **Changed: the exporter's command line says why it cannot load a model** whose class is defined
+  in the script that saved it (`torch.save(model, path)` names the class by its module, there
+  `__main__`): the message names the two ways out instead of ending in a traceback.
+- **Changed: `README.md` describes how Edgeist is used.** After the acknowledgement it goes from a
+  PyTorch model to a microcontroller in six steps with code (design and train, save and export,
+  check and see the memory, link the files in, the calls for inference, retraining and
+  checkpoints, a board of the repository or your own hardware), then lists what is supported,
+  the boards, the examples and the pages. Nothing on it needs a dashboard. What it carried before
+  moved to the new `doc/verification.md`: the table of what was executed (with a row for the new
+  example), the limits, and the account of what ran since which day, now a table.
+- **New: `doc/dashboards.md`**, one page for the three dashboards: the use by hand and with a
+  dashboard side by side, which page is for what, what they need (the lab file), a first run
+  with the demo dashboard, how their model files and firmware builds lead back into code of
+  your own, and what they are not. The landing page links it.
+- **Documentation.** `doc/README.md` (the index and its table of questions), `doc/testing.md`,
+  `doc/stm32h563zi.md` (the settings `EDGEIST_BOARD_APP` and `EDGEIST_BOARD_APP_SOURCES`),
+  `boards/README.md`; references to the moved table in `doc/roadmap.md`, `doc/restore_plan.md`
+  and `doc/next_version_plan.md`. In German: a section in the quick start (10 pages), a section
+  in the handbook's chapter on inference and one in its chapter of changes (145 pages), the
+  setting in the porting guide, a note in the thesis brief.
+- **Tests**: `edgeist_own_model_vision`, `_timeseries`, `_regression` and `_clustering` (the
+  device program with the models of the repository linked in, with a second start as after a
+  reset: 107 tests in the host presets, 92 without training); `examples/own_model/tests` (3 tests:
+  the scripts, the device program on what they wrote, the exporter's command line against a
+  script; a step of the workflow); one test of the new message in `nmcm/tests` (306). The firmware
+  job of the workflow builds the example as the application of the NUCLEO-H563ZI.
+- **Checked** on a PC: the four scripts with PyTorch 2.15; the five host presets without a warning;
+  the calls the guide shows, as a program of their own; an inference-only variant with the weights
+  read from flash; on a clean export of the tree the commands of the workflows (lint, `host-release`
+  with 107 tests, the six Python suites with 306, 118, 58, 21, 96 and 3 tests, the release firmware
+  of the six Arm boards and three variants of the NUCLEO-H563ZI, among them the new one with the
+  example as its application).
+- **Checked on a board**: the firmware with the example as its application on a FRDM-MCXN947
+  (Cortex-M33, 150 MHz), with each of the four models: flashed, run, reset, run again. Every line
+  of its console is the line of the program on the PC, with the same shares and losses (the
+  vision model: 0 of 45 right, 5.4325 to 0.0810 in the retraining, 45 of 45). One inference takes
+  8.71 ms (vision), 3.18 ms (time series), 0.30 ms (regression) and 0.18 ms (clustering). After
+  the reset the weights come from checkpoint generation 1 and the model is right at once. The
+  board got its default firmware back.
+- **Fixed, found by that run**: after a reset the device program compared the outputs of the
+  retrained weights it had loaded from its checkpoint with the outputs the PC had computed with
+  the weights of the firmware, and ended with "the outputs differ from those of the PC". It
+  compares only while it runs the weights of the firmware, and says so otherwise. On the PC the
+  case could not occur, since the simulated flash was new in every run: `--restart` of the
+  program now runs a second start on the same flash, and the tests use it.
+- **Built**, without a compiler warning: the firmware with the example as its application for
+  eleven of the thirteen boards (the six Arm boards, the Wemos LOLIN32, the CodeCell C6, the
+  Heltec WiFi Kit 8, the Sipeed M0S Dock and, cross, the Raspberry Pi Zero W); the runtime as a
+  part of a separate CMake project for the PC, a Cortex-M33, a Cortex-M4 and a Cortex-M0+.
+- **Not checked**: the example on the other boards (built for ten of them, run on none); the
+  scripts with PyTorch 2.8, the version of `requirements.txt` that the workflow installs.
+
 ### Published as a branch: the lab's hardware and the vendors' binaries are not in it (2026-11-26)
 
 - **The branch is on GitHub.** `feat/models-boards-cluster` was pushed to `fhooe/Edgeist` and is

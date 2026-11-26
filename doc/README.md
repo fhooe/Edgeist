@@ -1,8 +1,11 @@
 # Documentation
 
-The pages describe version 2.1.0. Start with [`architecture.md`](architecture.md); the
-guided tour through a complete workflow (create a model, export it, train it on the PC and
-on the device, compare) is [`examples/train_compare/README.md`](../examples/train_compare/README.md).
+The pages describe version 2.1.0. To use Edgeist with a model of your own, start with
+[`examples/own_model/README.md`](../examples/own_model/README.md): the way by hand from a PyTorch
+model to a microcontroller that infers and retrains, step by step, with four examples. For the
+parts and how they fit together, start with [`architecture.md`](architecture.md). The tour with
+known networks (create a MobileNet, an LSTM or a GRU, export it, train it on the PC and on the
+device, compare) is [`examples/train_compare/README.md`](../examples/train_compare/README.md).
 
 ## Overview
 
@@ -10,6 +13,7 @@ on the device, compare) is [`examples/train_compare/README.md`](../examples/trai
 | --- | --- |
 | [`architecture.md`](architecture.md) | the parts of the repository and how they fit together: libraries, the way from a model file to a result, where memory comes from, conventions of the code |
 | [`testing.md`](testing.md) | presets, the golden model, what each test program covers, comparison with version 2.0.0, end-to-end tests, how to add a test, what the tests do not show |
+| [`verification.md`](verification.md) | what has been executed for each part, on the PC and on the boards, and what has not; the limits of the runtime |
 | [`../CHANGELOG.md`](../CHANGELOG.md) | what changed since version 2.0.0, behaviour changes, compatibility |
 | [`roadmap.md`](roadmap.md) | open work (2026-11-24): single points, and from a second review the structure of the code, libraries of functions, method, visualisation and showcases; how boards could be added more easily; how this tree, the other branches of the repository and the earlier PSOC Edge work come together |
 | [`de/edgeist_masterarbeit.pdf`](de/edgeist_masterarbeit.pdf) | in German: the findings of the second review worked out as the task of a master's thesis: research questions, eleven work packages with criteria and effort, three ways to cut a thesis out of them, measures, a schedule |
@@ -47,12 +51,15 @@ on the device, compare) is [`examples/train_compare/README.md`](../examples/trai
 
 ## Tools of the lab
 
-Programs on the PC for boards on the desk. [`../boards/README.md`](../boards/README.md), "The lab
-at a glance: tools for the connected boards", lists the small ones (discovery, address check,
-status lines, flashing, consoles) with the command for each task.
+Programs on the PC for boards on the desk. Nothing of them is needed to use Edgeist: they do for
+the boards of a lab what [`examples/own_model`](../examples/own_model/README.md) does by hand.
+[`../boards/README.md`](../boards/README.md), "The lab at a glance: tools for the connected
+boards", lists the small ones (discovery, address check, status lines, flashing, consoles) with
+the command for each task.
 
 | Page | Content |
 | --- | --- |
+| [`dashboards.md`](dashboards.md) | the dashboards in one page: by hand and with a dashboard side by side, which of the three pages is for what, what they need (the lab file), a first run, and how their model files and firmware builds lead back into your own code |
 | [`../boards/common/tools/control_dashboard/README.md`](../boards/common/tools/control_dashboard/README.md) | the control dashboard (port 8091): a test of the lab configured in the browser (a model, the boards that run it, the layers of each, inference only or retraining), whether every node fits its board, the time of a sample by a model of the boards and links, building the test and running it on the boards |
 | [`../boards/common/tools/demo_dashboard/README.md`](../boards/common/tools/demo_dashboard/README.md) | the demo dashboard (port 8092): a demonstration as a profile of data sources (boards with sensors), processing nodes (one model divided by layers) and data sinks (boards with a display); models defined layer by layer; build and flash from the page; teaching on the nodes, what was taught, collecting the weights; the profile format, the API, what was checked on the boards |
 | [`de/edgeist_demo_dashboard_kurzanleitung.pdf`](de/edgeist_demo_dashboard_kurzanleitung.pdf) | in German: a short guide through one whole run of the demo dashboard, a profile of one's own in nine steps, with pictures of the page |
@@ -62,6 +69,7 @@ status lines, flashing, consoles) with the command for each task.
 
 | Page | Content |
 | --- | --- |
+| [`examples/own_model/README.md`](../examples/own_model/README.md) | a model of your own by hand: design and train it in PyTorch, save it, export it, check it, link the files into a program, call the runtime for inference and retraining, keep the weights, on the PC and on a microcontroller; with a vision, a time-series, a regression and a clustering model, and a list of what goes wrong |
 | [`examples/train_compare/README.md`](../examples/train_compare/README.md) | MobileNet, LSTM or GRU: export, train on the PC and on the device, compare; also as firmware application |
 | [`examples/mnist_training/README.md`](../examples/mnist_training/README.md) | MNIST with `edgeist-desktop`: packing the data, training, evaluation, checkpoints |
 | [`examples/mnist_tiny/README.md`](../examples/mnist_tiny/README.md) | a small MNIST model (2 KB of parameters) for boards with little RAM, and a variant to split over a cluster |
@@ -82,7 +90,10 @@ status lines, flashing, consoles) with the command for each task.
 
 | Question | Page |
 | --- | --- |
-| Which layers and data types are supported? | [`../README.md`](../README.md), [`file_format.md`](file_format.md) section 4 |
+| How does my own PyTorch model get onto my own microcontroller? | [`../examples/own_model/README.md`](../examples/own_model/README.md); in short on the landing page, [`../README.md`](../README.md) |
+| How are the model files linked into a firmware, and how is an application of my own built into the firmware of a board? | [`../examples/own_model/README.md`](../examples/own_model/README.md), steps 5 and 8; [`stm32h563zi.md`](stm32h563zi.md), "Configuration" (`EDGEIST_BOARD_APP=custom`) |
+| Which loss fits which last layer? | [`../examples/own_model/README.md`](../examples/own_model/README.md), step 1; [`on_device_training.md`](on_device_training.md), "Loss functions" |
+| Which layers and data types are supported? | [`../README.md`](../README.md), "What is supported"; [`exporter.md`](exporter.md) section 2; [`file_format.md`](file_format.md) section 4 |
 | Will my model fit the board? | [`memory_budget.md`](memory_budget.md); `MemoryPlanner::estimate` or `edgeist-desktop --validate-only` for another model |
 | Which training mode needs how much memory? | [`on_device_training.md`](on_device_training.md), "Memory of partial training"; [`recurrent_layers.md`](recurrent_layers.md) section 6; [`graph_execution.md`](graph_execution.md) section 5 |
 | How are int8 values interpreted? | [`quantisation.md`](quantisation.md) section 1 |
@@ -90,9 +101,9 @@ status lines, flashing, consoles) with the command for each task.
 | What survives a reset, and what does not? | [`checkpointing.md`](checkpointing.md); [`on_device_training.md`](on_device_training.md), "Optimizers" (the optimizer state does not) |
 | Where may a model be split across devices? | [`graph_execution.md`](graph_execution.md) section 6; [`distributed_protocol.md`](distributed_protocol.md) |
 | How can a distributed model be larger than any one device? | [`file_format.md`](file_format.md) section 3.3 (partition images); [`distributed_protocol.md`](distributed_protocol.md), "Partition images"; [`../examples/train_compare/README.md`](../examples/train_compare/README.md) section 14.4 |
-| What has been run on hardware? | thirteen boards since 2026-11-19 ([`../boards/README.md`](../boards/README.md) and the READMEs of the boards); [`../README.md`](../README.md), "Verification status"; [`stm32h563zi.md`](stm32h563zi.md) |
+| What has been run on hardware, and what are the limits? | [`verification.md`](verification.md); thirteen boards since 2026-11-19 ([`../boards/README.md`](../boards/README.md) and the READMEs of the boards); [`stm32h563zi.md`](stm32h563zi.md) |
 | Does a model fit a division over several boards, and how long does a sample take there? | [`../boards/common/tools/control_dashboard/README.md`](../boards/common/tools/control_dashboard/README.md), "Time per sample, and Fit by time" and "Where every number comes from" |
-| How is a demonstration put together from boards with sensors, boards that compute and boards with a display, and taught without a command line? | [`../boards/common/tools/demo_dashboard/README.md`](../boards/common/tools/demo_dashboard/README.md); in German, step by step: [`de/edgeist_demo_dashboard_kurzanleitung.pdf`](de/edgeist_demo_dashboard_kurzanleitung.pdf) |
+| How is a demonstration put together from boards with sensors, boards that compute and boards with a display, and taught without a command line? | [`dashboards.md`](dashboards.md); [`../boards/common/tools/demo_dashboard/README.md`](../boards/common/tools/demo_dashboard/README.md); in German, step by step: [`de/edgeist_demo_dashboard_kurzanleitung.pdf`](de/edgeist_demo_dashboard_kurzanleitung.pdf) |
 | What is still open? | [`roadmap.md`](roadmap.md) |
 | How could the structure be more generic, and a board be added with less work? | [`roadmap.md`](roadmap.md), sections 2.7 and 3; in German with work packages: [`de/edgeist_masterarbeit.pdf`](de/edgeist_masterarbeit.pdf) |
 | What could be shown with the lab's boards, sensors and displays, and how could runs be made visible? | [`roadmap.md`](roadmap.md), sections 2.10 and 2.11 |
