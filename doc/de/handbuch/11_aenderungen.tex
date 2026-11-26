@@ -1165,3 +1165,69 @@ Knoten insgesamt beigebracht wurde, wie lang die Messungen waren und was die Kan
   \item[Offen] Eine Sitzung mit Handbewegungen in dieser Ansicht; mehrere Ströme; das Zählen
         durch den PC an einem Board mit älterer Firmware.
 \end{description}
+
+\section{Demo-Dashboard: ein Abschnitt zur Zeit, flüssigere Seite, Klassen ändern (25.11.2026)}\label{sec:abschnitte}
+
+\subsection*{Vorher}
+
+Die neun Abschnitte eines Profils standen alle aufgeklappt untereinander. Jede Antwort des Servers
+kam 44~Millisekunden später an, als ihre Berechnung dauerte, und die Seite ersetzte einen Abschnitt
+als Ganzes, sobald sich etwas in ihm änderte: den Abschnitt \emph{Training} mit seinen 708
+Elementen bei jedem Fenster des Kopfknotens. Nach \emph{+ class} passte das Modell nicht mehr zum
+Profil; die Seite zeigte nur klein \enquote{the profile needs 16 inputs and 4 outputs}, und dass
+\emph{Create the model} im Layer-Editor der Ausweg ist, musste man selbst finden.
+
+\subsection*{Nachher}
+
+\begin{description}
+  \item[Ein Abschnitt zur Zeit] \emph{Profile}, \emph{Data sources}, \emph{Model},
+        \emph{Processing nodes}, \emph{Data sinks}, \emph{Checks}, \emph{Deploy}, \emph{Training}
+        und \emph{Weights} sind nummerierte Leisten. Aufgeklappt ist immer nur einer, mit größeren
+        Feldern und größerer Schrift; ein Klick auf einen anderen öffnet ihn und schließt den
+        bisherigen. Ein zugeklappter Abschnitt sagt in einer Zeile, was in ihm steht, und trägt
+        eine Marke, wo etwas zu tun ist. Der offene Abschnitt bleibt über ein Neuladen erhalten.
+  \item[Antworten ohne Wartezeit] Kopfzeilen und Inhalt einer Antwort gingen als zwei
+        Schreibvorgänge auf die Verbindung, die der Browser offen hält (HTTP/1.1). Der zweite
+        wartete auf die Bestätigung des ersten (Nagle-Algorithmus), der Browser wartete damit auf
+        mehr (verzögerte Bestätigung): 44~Millisekunden je Antwort. Der Server sendet jetzt in
+        einem Stück und ohne zu warten: 0{,}3 bis 1{,}4~Millisekunden für die häufigen Anfragen,
+        6 für den Zustand.
+  \item[Nur was sich ändert, wird angefasst] Die Seite zeichnet einen Abschnitt weiter als HTML
+        aus ihrem Zustand, bringt dieses HTML aber Knoten für Knoten in die Seite
+        (\code{morph()} in \pfad{static/app.js}): Ein Element, das bleibt, behält den Zeiger über
+        sich, den Fokus, das gerade Getippte, seine Blätterposition und was aufgeklappt war; ein
+        Balken wächst zu seiner neuen Länge, statt zu springen. Der Abschnitt \emph{Training}
+        wird in Teilen gezeichnet, ein unveränderter Teil wird nicht angesehen, und gezeichnet
+        wird nur der offene Abschnitt. Auf derselben Sitzung gemessen: ein Neuzeichnen
+        1{,}0 statt 3{,}9~Millisekunden, kein ersetztes Element; die Seite ist 277 statt
+        551~Millisekunden nach dem Aufruf vollständig.
+  \item[Klassen ändern] Ein Modell hat je Klasse einen Ausgang. Ändert man die Klassen eines
+        Profils mit Modell, steht direkt unter den Klassen, dass das Modell neu erzeugt werden
+        muss und dass seine Gewichte dann von vorn beginnen, mit drei Knöpfen: \emph{Create it
+        again for 4 classes} (dieselben Schichten, ein Ausgang mehr; ein Klick), \emph{Edit its
+        layers first\ldots} und \emph{Back to its 3 classes}. Im Layer-Editor stehen die Klassen
+        als Felder in der Zeile von \code{Softmax}. Der Befund unter \emph{Checks} sagt dasselbe.
+  \item[Tests] Die Suite des Dashboards hat 96~Tests (Antworten auf gehaltener Verbindung ohne
+        Wartezeit; die Boards werden höchstens einmal je Sekunde gesucht; der Befund zu den
+        Klassen). Die Seite selbst hat keinen automatischen Test: Sie wurde in einem Browser ohne
+        Fenster gegen eine Kopie des Dashboards mit Ersatz-Kopfknoten durchgespielt und im Browser
+        der Claude-App angeklickt.
+  \item[Neustart des Dashboards] Der Server hält die Sitzung mit dem Kopfknoten im Speicher
+        (Verlustkurve, Schritte, letzte Vorhersagen); Profile, Modelle und das Buch der Messungen
+        sind Dateien, die Gewichte liegen auf den Knoten. Ein Neustart kostet also nur die
+        Sitzung. Eine dabei offene Seite meldet \emph{The dashboard does not answer}, blättert
+        einmal zu dieser Meldung, macht von selbst weiter, sobald der Server antwortet, und nimmt
+        die Meldung dann weg; unter \emph{Training} steht wieder \emph{Connect to the head}.
+        Vorher blieb die Meldung stehen, bis man etwas anklickte, und die Seite sprang alle drei
+        Sekunden nach oben.
+  \item[An der laufenden Instanz geprüft (26.11.2026)] Der Server wurde unter einer offenen
+        Sitzung neu gestartet (Sitzung zuvor geschlossen, danach auf der Seite neu verbunden).
+        Kopfknoten und Buch waren danach unverändert: dieselbe Prüfsumme der Gewichte,
+        248~Optimiererschritte, Generation~1, elf Messungen mit 4\,128~Samples. Eine Antwort auf
+        \code{/api/live} mit Sitzung kam in 0{,}45~Millisekunden, der Zustand in 1{,}5 (7{,}7,
+        wenn die Boards neu gesucht werden); 27-mal Neuzeichnen in zehn Sekunden zu je
+        0{,}7~Millisekunden, ohne dass im Abschnitt \emph{Training} ein Element hinzukam oder
+        verschwand. \emph{+ class} zeigte am Profil der Sitzung den Kasten und den neuen Befund,
+        \emph{Back to its 5 classes} nahm beides zurück.
+  \item[Offen] Eine geführte Sitzung mit der neuen Seite; schmale Bildschirme.
+\end{description}

@@ -1,6 +1,7 @@
 % Edgeist -- Demo-Dashboard, Kurzanleitung: ein eigenes Profil anlegen, auf die Boards bringen, auf den Knoten trainieren
 % Übersetzen (aus doc/de):  pdflatex edgeist_demo_dashboard_kurzanleitung.tex  (zweimal, für Verweise)
-% Eigenständig; die Bilder liegen in bilder/demo_dashboard/ (Aufnahmen der Seite vom 25.11.2026).
+% Eigenständig; die Bilder liegen in bilder/demo_dashboard/ (Aufnahmen der Seite vom 25.11.2026; die Bilder 11 und 12
+% vom 26.11.2026 mit dem mitgelieferten Profil S1 und leerem Datenordner).
 \documentclass[10.5pt,a4paper,parskip=half-,numbers=noenddot]{scrartcl}
 
 \usepackage[ngerman, provide=*]{babel}
@@ -67,7 +68,7 @@
 
 \title{Edgeist Demo-Dashboard -- Kurzanleitung}
 \subtitle{Ein eigenes Profil anlegen, auf die Boards bringen und auf den Knoten trainieren}
-\date{Stand: 25.~November~2026 \quad·\quad Edgeist 2.1.0}
+\date{Stand: 26.~November~2026 \quad·\quad Edgeist 2.1.0}
 \author{}
 
 \begin{document}
@@ -126,6 +127,30 @@ Links zeigt die Seite unter \ui{Boards}, was sie sieht: grüner Punkt = das Boar
 \includegraphics[width=\linewidth]{bilder/demo_dashboard/01_boards.png}
 \end{minipage}
 
+\subsection*{Die Seite: neun Abschnitte, einer aufgeklappt}\label{sec:abschnitte}
+Rechts neben den Boards stehen die neun Abschnitte eines Profils in der Reihenfolge, in der man es
+anlegt: \ui{Profile}, \ui{Data sources}, \ui{Model}, \ui{Processing nodes}, \ui{Data sinks},
+\ui{Checks}, \ui{Deploy}, \ui{Training}, \ui{Weights}. \textbf{Aufgeklappt ist immer nur einer};
+ein Klick auf einen anderen klappt ihn auf und den bisherigen zu (ein Klick auf den offenen klappt
+auch ihn zu). Der offene Abschnitt hat den Platz der Seite, seine Felder und seine Schrift sind
+entsprechend groß.
+
+\bild[0.60\linewidth]{11_abschnitte.png}{Die neun Abschnitte des mitgelieferten Profils S1, \enquote{Profile} aufgeklappt. Jeder zugeklappte Abschnitt sagt in einer Zeile, was in ihm steht, und trägt rechts eine Marke, wenn dort etwas zu tun ist.}
+
+\begin{itemize}
+  \item Die Zeile eines zugeklappten Abschnitts fasst ihn zusammen (die Quellen mit ihren Kanälen,
+        das Modell mit Ein- und Ausgängen, die Knoten mit ihren Schichten, der Stand des letzten
+        Deploys, was schon angelernt wurde).
+  \item Die Marke rechts zeigt, wo etwas zu tun ist: \ui{changed} (ungespeichert), \ui{has to be
+        created again} (das Modell passt nicht mehr), \ui{1 error}, \ui{done}, \ui{connected}.
+  \item Die Marken oben rechts in der Kopfzeile (\ui{fits} oder die Zahl der Fehler; ein laufender
+        Deploy) öffnen beim Anklicken \ui{Checks} bzw. \ui{Deploy}.
+  \item Die Seite merkt sich den offenen Abschnitt über ein Neuladen hinweg.
+\end{itemize}
+
+Die Bilder der einzelnen Abschnitte in den folgenden Schritten sind vor dieser Anordnung
+aufgenommen: Inhalt und Bedienung sind dieselben, Schrift und Felder sind jetzt größer.
+
 \section{Der Ablauf in neun Schritten}
 
 \subsection*{Schritt 1: Neues Profil, Name}
@@ -154,6 +179,29 @@ Im Abschnitt \ui{Model}:
         Schütteln). Das Modell bekommt so viele Ausgänge, wie es Klassen gibt.
 \end{itemize}
 
+\paragraph{Eine Klasse später hinzufügen oder entfernen.} Ein Modell hat je Klasse einen Ausgang;
+es kann keine Klasse dazubekommen oder verlieren. Ändert man die Klassen eines Profils, das schon
+ein Modell hat, sagt die Seite das an Ort und Stelle und bietet an, was zu tun ist:
+
+\bild[0.80\linewidth]{12_klasse_hinzu.png}{Nach \ui{+ class} am mitgelieferten Profil S1: Das Modell gibt drei Klassen, das Profil nennt vier. Der rote Kasten steht direkt unter den Klassen; der Abschnitt trägt die Marke \enquote{has to be created again}.}
+
+\begin{itemize}
+  \item \ui{Create it again for 4 classes} erzeugt das Modell mit denselben Schichten neu, die
+        Schicht vor \code{Softmax} bekommt dabei einen Ausgang mehr. Ein Klick genügt.
+  \item \ui{Edit its layers first\ldots} öffnet stattdessen den Layer-Editor, um vorher noch etwas
+        an den Schichten zu ändern. Die Klassen lassen sich auch dort ändern, in der Zeile von
+        \code{Softmax}.
+  \item \ui{Back to its 3 classes} nimmt die hinzugefügte Klasse wieder heraus; das Modell passt
+        dann unverändert.
+\end{itemize}
+
+\begin{achtung}[Ein neu erzeugtes Modell beginnt von vorn]
+Seine Gewichte sind neue Startgewichte: Was die Knoten gelernt haben, gehört zum alten Modell und
+bleibt auf ihnen, bis das neue geflasht ist (\ui{Build and flash\ldots}). Danach sind alle Klassen
+neu anzulernen, auch die bisherigen. Wer das Gelernte aufheben will, sammelt die Gewichte vorher
+ein (Schritt~9). Das Umbenennen einer Klasse ändert das Modell nicht.
+\end{achtung}
+
 \subsection*{Schritt 4: Das Modell Schicht für Schicht festlegen}
 \ui{Define a model\ldots} öffnet den \textbf{Layer-Editor}. Er beginnt mit \code{Linear},
 \code{ReLU}, \code{Linear}; jede Zeile ist eine Schicht:
@@ -169,7 +217,9 @@ Im Abschnitt \ui{Model}:
         \ui{+ Add a layer} fügt vor der Ausgangsschicht ein.
   \item \textbf{Zwei Dinge hält die Seite selbst richtig}: die letzte Schicht mit \ui{units} liefert
         genau so viele Werte, wie das Profil Klassen hat (\enquote{= the classes}), und danach kommt
-        immer \code{Softmax}.
+        immer \code{Softmax}. In der Zeile von \code{Softmax} stehen die Klassen als Felder: dort
+        lassen sie sich umbenennen, mit \ui{+ class} ergänzen und mit \ui{$\times$} entfernen; die
+        Schicht davor folgt, und der Knopf heißt dann \ui{Create the model for 4 classes}.
   \item \ui{Start from}: \ui{MLP}, \ui{Convolution}, \ui{GRU}, \ui{LSTM} füllen die Liste mit einer
         Vorlage, die sich dann Schicht für Schicht ändern lässt.
   \item \ui{Create the model} erzeugt das Modell und trägt es ins Profil ein. Passt eine Schicht nicht
@@ -414,6 +464,19 @@ keine (das MCB dann nur seine Kopfzeile, das Heltec \enquote{Edgeist}): mit dem 
 ausprobiert und bestätigt.
 \end{merke}
 
+\section{Wo was liegt}
+
+\begin{tabularx}{\linewidth}{@{}P{6.4cm}L@{}}
+\toprule
+\pfad{build/demo_dashboard/profiles/} & die eigenen Profile (JSON) \\
+\pfad{examples/gestures/profiles/} & die mitgelieferten Profile (Showcase S1 in drei Formen) \\
+\pfad{build/demo_dashboard/models/} & definierte, geladene und eingesammelte Modelle \\
+\pfad{build/demo_dashboard/deploys/} & je Deploy ein Ordner mit Protokoll und Build-Ausgaben \\
+\pfad{build/demo_dashboard/recordings/} & das Buch der Messungen, je Kopfknoten und Modell eine Datei \\
+\pfad{boards/common/tools/demo_dashboard/README.md} & alles Weitere: Profilformat, API, Messwerte, Grenzen \\
+\bottomrule
+\end{tabularx}
+
 \section{Wenn etwas nicht geht}\label{sec:fehler}
 
 \begin{tabularx}{\linewidth}{@{}P{4.6cm}L@{}}
@@ -427,10 +490,17 @@ Nur \ui{Build and flash\ldots} ist grau &
   Ein Board des Profils ist nicht verbunden (\enquote{\ldots: not connected now}) oder nur im Netz,
   aber nicht an USB dieses PCs: anschließen oder aus dem Profil nehmen. \ui{Build only} geht trotzdem. \\
 \ui{Stop} ist grau & So gedacht: es läuft kein Deploy. \\
+Oben steht rot \enquote{The dashboard does not answer} &
+  Das Dashboard läuft nicht oder wird neu gestartet (Start: \enquote{Vorbereitung}). Die Seite macht
+  von selbst weiter, sobald es antwortet; danach unter \ui{Training} wieder \ui{Connect to the
+  head}. Verloren ist nur die Sitzung mit ihren Kurven, nicht das Buch und nicht die Gewichte. \\
+\enquote{The model has to be created again} &
+  Die Klassen (oder die Quellen, das Fenster, die Eingangsart) wurden geändert, nachdem das Modell
+  angelegt war: im roten Kasten \ui{Create it again for \ldots}. Danach bauen und flashen; das neue
+  Modell beginnt mit neuen Gewichten (Schritt~3). \\
 \ui{Build and flash\ldots} reagiert nicht, obwohl der Knopf aktiv ist &
-  Die Seite ist älter als der 25.11.2026 abends: Sie fragte mit dem Dialog des Browsers nach, und
-  ein in ein Programm eingebauter Browser (etwa der der Claude-App) zeigt ihn nicht an und antwortet
-  sofort mit \enquote{Abbrechen}. Seite neu laden: Sie fragt jetzt in einem eigenen Dialog. \\
+  Die Seite ist älter als der 25.11.2026 abends und fragt mit dem Dialog des Browsers, den ein
+  eingebauter Browser (etwa der der Claude-App) nicht anzeigt. Seite neu laden. \\
 Unter \ui{Recorded so far} fehlen die Kanäle &
   Der Kopfknoten hat eine ältere Firmware (Hinweis im Abschnitt~\ref{sec:aufgezeichnet}): einmal
   \ui{Build and flash\ldots}. \\
@@ -451,19 +521,6 @@ Der Deploy endet mit \code{failed} &
 Eine Bewegung wird nicht erkannt &
   Beim Prüfen so bewegen wie beim Anlernen; länger anlernen (\ui{Teach a class (s)}); beim MLP
   \ui{statistics} statt \ui{samples} verwenden. \\
-\bottomrule
-\end{tabularx}
-
-\section{Wo was liegt}
-
-\begin{tabularx}{\linewidth}{@{}P{6.4cm}L@{}}
-\toprule
-\pfad{build/demo_dashboard/profiles/} & die eigenen Profile (JSON) \\
-\pfad{examples/gestures/profiles/} & die mitgelieferten Profile (Showcase S1 in drei Formen) \\
-\pfad{build/demo_dashboard/models/} & definierte, geladene und eingesammelte Modelle \\
-\pfad{build/demo_dashboard/deploys/} & je Deploy ein Ordner mit Protokoll und Build-Ausgaben \\
-\pfad{build/demo_dashboard/recordings/} & das Buch der Messungen, je Kopfknoten und Modell eine Datei \\
-\pfad{boards/common/tools/demo_dashboard/README.md} & alles Weitere: Profilformat, API, Messwerte, Grenzen \\
 \bottomrule
 \end{tabularx}
 

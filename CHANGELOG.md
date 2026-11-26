@@ -8,6 +8,63 @@ versioned separately.
 
 ## Unreleased
 
+### The demo dashboard's page: one section at a time, drawn in place; a change of the classes says what to do (2026-11-25)
+
+- **Changed: the sections of a profile are an accordion.** *Profile*, *Data sources*, *Model*,
+  *Processing nodes*, *Data sinks*, *Checks*, *Deploy*, *Training* and *Weights* are numbered
+  bars; one is unfolded at a time, with larger fields and letters, and a click on another one
+  opens it and closes the one that was open. A folded section says in a line what it holds and
+  carries a mark where something is to do (*changed*, *has to be created again*, *1 error*,
+  *done*, *connected*); the marks of the head line open *Checks* and *Deploy*; the open section
+  is remembered over a reload. A deploy opens *Deploy*.
+- **Fixed: every answer of the server took 44 ms longer than the work behind it.** Its headers
+  and its body were two writes; on the kept connection of the page (HTTP/1.1) the second waited
+  for the acknowledgement of the first (Nagle's algorithm) and the browser waited with that
+  (delayed acknowledgement). The handler now sends an answer in one piece and without waiting
+  (`wbufsize`, `disable_nagle_algorithm`): 0.3 to 1.4 ms for `/api/live`, `/api/models` and a
+  stylesheet, 6 ms for `/api/state`.
+- **Changed: the page changes only what differs.** A section is still drawn as HTML from the
+  state, but the HTML is brought into the page node by node (`morph()` in `static/app.js`): an
+  element that stays keeps the pointer over it, the focus, what is being typed, how far it was
+  scrolled and what was unfolded, and a bar grows to its new length instead of jumping. Before,
+  a section whose HTML changed was replaced as a whole: the Training section, 708 elements, with
+  every window of the head. The Training section is drawn in parts, a part that did not change
+  is not looked at, only the open section is drawn, the lists of the page load side by side, and
+  a page nobody looks at asks nothing. On the same session: a redraw 1.0 ms instead of 3.9 ms
+  (the longest 2.3 instead of 5.1 ms), no element replaced; the page complete 277 ms after its
+  address was entered instead of 551 ms. The boards are looked for at most once a second.
+- **New: a change of the classes says what to do.** A model has one output per class. *+ class*
+  on a profile with a model left "the profile needs 16 inputs and 4 outputs" in small letters and
+  "The model has 3 outputs, the profile names 4 classes" under *Checks*. Now a box below the
+  classes says that the model has to be created again and that its weights then start anew, and
+  offers *Create it again for 4 classes* (one click: the same layers, the output layer with one
+  output more), *Edit its layers first…* and *Back to its 3 classes*; the section carries the
+  mark *has to be created again*, and the finding under *Checks* says the same. In the layer
+  editor the classes are fields in the row of `Softmax` (names, *+ class*, *×*), and the button
+  says *Create the model for 4 classes*.
+- **Tests**: 96 in the dashboard's suite: answers on a kept connection that do not wait (the test
+  fails with the handler as it was), the boards looked for once a second, the finding about the
+  classes. The page has no automated test; it was tried in headless Chromium against a copy of
+  the dashboard with a stand-in head (typing survives a redraw, fields, lists, the layer editor,
+  the folds, a change of the classes) and with clicks in the browser pane of the Claude desktop
+  app.
+- **Fixed: a page said that the dashboard does not answer long after it answered again.** A page
+  that is open while the server is started again showed *The dashboard does not answer* until
+  its user did something, and scrolled to the top of the page with every question that failed
+  (one every three seconds). It now scrolls to the message once, says that it goes on by itself,
+  and takes the message away with the first answer; the Training section offers *Connect to the
+  head* again. What a restart costs (the session and its curves; not the book, the profiles or
+  the weights) is in the dashboard's README, *When the dashboard is started again*.
+- **Checked on the running dashboard (2026-11-26)**, after its server was started again under a
+  session of its user (closed over the API first, opened again from the page): the head the
+  same before and after (the CRC of its weights, 248 optimizer steps, generation 1), the summary
+  of the book the same value for value (eleven measurements); `/api/live` with the session in
+  0.45 ms on a kept connection, `/api/state` in 1.5 ms, or 7.7 ms when the boards are looked for
+  afresh; 27 redraws in 10 s of 0.7 ms each (the longest 1.5 ms), no element of the Training
+  section added or taken away; *+ class* on the user's profile brought the box and the new
+  finding, *Back to its 5 classes* took them away.
+- **Not checked**: a guided session with the new page; the page on a narrow screen.
+
 ### The demo dashboard counts what was taught; *Build and flash…* works in an embedded browser (2026-11-25)
 
 - **Fixed: *Build and flash…* did nothing** in the browser pane of the Claude desktop app, where

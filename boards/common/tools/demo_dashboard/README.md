@@ -58,6 +58,17 @@ confirmation; a session and *Collect from the nodes* talk to the command port of
 
 ## The page
 
+The boards are on the left. On the right are the nine sections of a profile, in the order a
+profile is made in: *Profile*, *Data sources*, *Model*, *Processing nodes*, *Data sinks*,
+*Checks*, *Deploy*, *Training*, *Weights*. **One section is unfolded at a time**: a click on
+another one opens it and closes the one that was open (a click on the open one closes it too).
+The open section has the room of the page, so its fields and letters are large. A folded section
+says in one line what it holds (the sources with their channels, the model with its inputs and
+outputs, the nodes with their layers, the state of the last deploy, what was taught) and carries
+a mark where something is to do: *changed*, *has to be created again*, *1 error*, *done*,
+*connected*. The marks in the head line (*fits* or the number of errors; a running deploy) open
+*Checks* and *Deploy*. The page remembers the open section over a reload.
+
 * **Boards** (left): this PC (a sink, always) and the boards of the lab file: online (their
   announcement), on a USB port, or neither (folded into *Not available now*), each with its job
   in the profile (*source*, *head*, *worker*, *sink*) and the sensors it has. A board is
@@ -79,7 +90,10 @@ confirmation; a session and *Collect from the nodes* talk to the command port of
   classes, and the model: *Define a model…* opens the **layer editor** (below: the layers one by
   one, each with its type and its settings), *Edit its layers…* opens it with the layers of the
   model the profile has; or a model of the store, one of the repository, or its two files. The
-  layers are drawn with the node that runs each.
+  layers are drawn with the node that runs each. A model gives one output per class and reads
+  what the sources and the input give it: when the classes (or the sources, the window, the
+  input) are changed after the model was made, the page says so below the classes, in the mark
+  of the section and under *Checks*, with what to do (below, *A change of the classes*).
 * **Processing nodes**: the connected boards that run the model, in node order, with the layers of each
   (on the valid cuts of the model; *Divide evenly*), the RAM its part needs against what the board
   has, and whether the board can keep the trained weights. Below it the training: which layers
@@ -297,6 +311,100 @@ measurements written down: the PC then counts them (the time between its two com
 windows the head reported in its stream, the samples as time times rate), marks them *counted by
 this PC*, and the page says that the channels need the profile deployed once.
 
+## A change of the classes
+
+A model has one output per class. It cannot grow or lose one: with *+ class* (or *×*) on a profile
+that has a model, the model no longer fits. Until 2026-11-25 the page then showed "the profile
+needs 16 inputs and 4 outputs" in small letters and *Checks* said "The model has 3 outputs, the
+profile names 4 classes", and that *Create the model* in the layer editor was the way out had to
+be found. Now a box below the classes says what happened and offers what to do:
+
+* **Create it again for 4 classes**: the layers of the model made anew for the profile as it is
+  now; the layer in front of `Softmax` gets its output more. One click (`POST /api/models/define`
+  with the layers the model has).
+* *Edit its layers first…*: the layer editor, to change something else before. The classes are
+  fields in the row of `Softmax` there as well (names, *+ class*, *×*); the layer in front of it
+  follows, and the button says *Create the model for 4 classes*.
+* *Back to its 3 classes*: the classes that were added go again, and the model fits as it is.
+* A model whose layers cannot be read back from its files (a convolution, a recurrent layer of
+  a loaded model) gets *Define a model…* instead.
+
+The box also says what the new model means: **its weights start anew.** What the nodes learned
+belongs to the model that is on them, stays there until the new one is flashed (*Build and
+flash…*), and every class has to be taught again after that, the earlier ones too. The book of
+the training is one per model image, so the new model starts an empty one. Renaming a class
+changes no model. The same box appears when the sources, the window or the model input were
+changed (the model then reads another number of values).
+
+## How the page is drawn and loaded
+
+Measured on 2026-11-25 with headless Chromium on the lab PC, on a session with a CodeCell C6 as
+the head (five classes, eleven measurements in the book), the Training section in view; the
+answers of the server on a copy of the dashboard with the new code:
+
+| | before | now |
+| --- | --- | --- |
+| An answer of the server on the page's kept connection (`/api/live`, `/api/models`, a stylesheet) | 44 ms | 0.3 to 1.4 ms (`/api/state`: 48 ms, now 6 ms) |
+| The page complete after its address was entered (first content; the check of the profile back) | 358 ms; 551 ms | 197 ms; 277 ms |
+| One redraw while the head sends a window (median; the longest; all of 20 s together) | 3.9 ms; 5.1 ms; 127 ms in 39 redraws | 1.0 ms; 2.3 ms; 53 ms in 51 redraws |
+| What a window of the head replaces in the page | the whole Training section, 708 elements, 21 times in 20 s | the numbers and bars that changed; no element is replaced |
+| Elements in the page | 1,364 | 1,111 (the open section and the boards) |
+
+What was done:
+
+* **The server sends an answer in one piece and does not wait** (`Handler`: `wbufsize`,
+  `disable_nagle_algorithm`). Its headers and its body went out as two writes; on a connection
+  that is kept (HTTP/1.1), the second waited for the browser to acknowledge the first (Nagle's
+  algorithm) and the browser waited with that for more to come (delayed acknowledgement): 44 ms
+  for every answer, whatever it took to make. A click that asks the server twice felt it twice.
+* **The page changes only what differs** (`morph()` in `static/app.js`). It still draws a section
+  as HTML from its state, but brings that HTML into the page node by node: an element that stays
+  keeps its place, and with it the pointer over it, the focus, what is being typed, how far a
+  list was scrolled and what was unfolded. A bar that is longer in the next picture grows to it
+  (`transition`), so the progress of a step and the probabilities move instead of jumping.
+  Before, a section whose HTML had changed was replaced as a whole, and the Training section
+  changes with every window of the head.
+* **The Training section is drawn in parts** (`putParts()`): the controls, the step, the streams,
+  the classes, what was recorded, the results. A part whose HTML is the same as last time is not
+  looked at; the pictures of what was taught are touched when a measurement was added.
+* **Only the open section is drawn**; a folded one costs its line.
+* **The page loads its lists side by side** (models, profiles, the last run), shows the boards
+  as soon as the server said what there is, and checks the first profile at once. The models of
+  the repository, a list for one menu, are fetched beside the rest.
+* **A page nobody looks at asks nothing** (`document.hidden`); it catches up when it is back in
+  view. What the user does asks at once, also there.
+* **The boards are looked for at most once a second** (`Dashboard.availability()`): the state and
+  the checks of a profile both need them, and finding them reads some 200 files of the system
+  (6 ms). Opening a session looks afresh.
+* The head is asked every 0.5 s instead of every 0.7 s (it sends a window every 0.48 s).
+
+**On the running dashboard**, after its server was started again on 2026-11-26 (the same head and
+profile, the session opened again, the board lying still), measured on the lab PC and in the
+browser pane of the Claude desktop app: `/api/live` with the session (19 KB) in 0.45 ms on a kept
+connection; `/api/state` (25 KB) in 1.5 ms when the boards were found within the last second and
+in 7.7 ms when they are looked for afresh, which is what the page's question every three seconds
+gets; 27 redraws in 10 s of 0.7 ms each (median; the longest 1.5 ms), during which no element of
+the Training section was added or taken away and the *Teach* button stayed the element it was.
+
+## When the dashboard is started again
+
+The server keeps the session with the head in its memory, and with it what that session drew: the
+loss, the steps and their results, the last predictions. The profiles, the models, the runs and
+the book of what was taught are files, and the weights are on the nodes. So starting the server
+again costs the session and nothing else. It is needed after a change of its Python files; the
+files of the page (`static/`) are read at every request, a reload of the page takes them.
+
+A page that is open meanwhile says *The dashboard does not answer: … The page goes on as soon as
+it does*, scrolls to that message once, and takes it away with the first answer. It is not loaded
+anew, so the profile stays as it was edited. Its Training section then offers *Connect to the
+head* again; the new session finds the head and the book as they were. (A page that is loaded
+anew starts with the first shipped profile, as always: the profile that was open is opened again
+under *Profiles ▾*.)
+
+Close the session first (*Disconnect*, or `POST /api/live/close`): that tells the head to stop
+sending its predictions to the PC (`watch off`). A server that is stopped under an open session
+leaves the head sending them to a port nobody listens on, until the next session.
+
 ## The questions of the page
 
 *Build and flash…*, *Forget…*, *Flash the nodes…*, deleting a profile, leaving unsaved changes,
@@ -443,6 +551,8 @@ nodes; no display).
 | *Build and flash…* pressed in the browser pane of the Claude desktop app, where it had done nothing: the page's own dialog, then the deploy (C6 as head, PSOC kit as worker) | the dialog names both boards and what happens to their weights; flashed in 37 s, both run their part. Again with *keep the weights the nodes hold*, after *Save*: the CRCs of both nodes the same before and after (38 s) |
 | Four classes taught for 6, 4, 8 and 5 s (API), one for 15 s (*Teach 15 s* pressed), C6 as head with the PSOC kit, the board lying still | the head counted 151, 101, 200, 125 and 375 samples (25 per second), 12, 9, 17, 10 and 31 windows, lengths of 6.032, 4.062, 8.064, 5.001 and 15.015 s, and of every channel its statistics (`accel_z` 8.73 ± 0.02 m/s2, `gyro_x` 0.00 ± 0.014 rad/s, `light` between 322 and 401 lux); the page drew them |
 | The nodes flashed again without saving these five | the session saw the head count from 0 and took the five measurements out of the book, with the reason |
+| The page with one section open at a time, in the browser pane of the Claude desktop app, against a copy of the dashboard with a stand-in head (clicks by reference in a tab in the background) | a section opened and the others closed; *+ class* brought the box, *Create it again for 4 classes* the model `Linear(16, 16), ReLU, Linear(16, 4), Softmax` and *fits*; no error in the console. Against the running dashboard with its real boards the page was loaded and every section opened in headless Chromium, without a session |
+| The dashboard's server started again under a session of its user (2026-11-26): the session closed over the API, the server stopped and started, the saved profile opened and *Connect to the head* pressed in a tab of the browser pane (CodeCell C6 as the head, five classes, eleven measurements that were not saved) | the head the same before and after (the CRC of its weights, 248 optimizer steps, generation 1, 32 kept windows per class) and the summary of the book the same, value for value; the Training section drew the head, its classes and the eleven measurements, no error in the console. *+ class* on that profile brought the box and the new finding under *Checks*, *Back to its 5 classes* took both away. A page that was open while a copy of the dashboard was stopped and started said so, took the message away by itself and connected again (headless Chromium and the pane) |
 | A head with the firmware flashed before this change (no `measured`) | the session saw that the head does not count (`counts_measurements` false); what the PC then counts instead, and what the page says, are tested with the stand-in board only |
 | The two display boards, flashed as the sinks of that profile (`"sinks": true`, only these two) | built and flashed in 64 s; the Heltec WiFi Kit 8 found its OLED, joined the WLAN and showed the class the C6 sent (its user confirmed it); the MCBSTM32F200 found its display controller and, once its Ethernet cable was plugged in, showed the same class in letters three times the size of the font (confirmed too) |
 | Two results sent from the PC for five minutes beside the one the C6 sends itself (`net_status.py --result 93 --stream pc1 --keep 300 Kippen`, and `pc2` with `Schütteln`, 71) | both displays showed three rows, `Ruhe 45 %`, `pc1: Kippen 93 %` and `pc2: Schütteln 71 %`: the MCBSTM32F200 twice the size of the font (read from its RAM), the Heltec in its small font; the dashboard's state held the same rows (`display.rows`); confirmed by a look at both displays. 15 s after the last of the two the MCBSTM32F200 was back at the one class in large letters (its RAM) |
@@ -471,7 +581,7 @@ and checked by the tests, not run).
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s boards/common/tools/demo_dashboard/tests -v
 ```
 
-94 tests, none of which touches a board, builds a firmware or sends into the network:
+96 tests, none of which touches a board, builds a firmware or sends into the network:
 
 * `test_profiles.py`: the sensor catalogue against the board sources; the profile format (the
   shipped profiles, the normal form, what is refused), what a profile means, the files.
@@ -499,8 +609,15 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s boards/common/tools/de
   while a board is not connected); what the displays show; a session and the collecting of the
   weights against the stand-in board; what is refused; several requests on one connection (a
   body the server has no use for must not be taken for the next request); the book of a session
-  (in the live state, in the checks of a profile, emptied by hand); the parts of `deploy.py`
-  that touch no board (also: when a deploy empties the book).
+  (in the live state, in the checks of a profile, emptied by hand); answers on a kept
+  connection that do not wait (twelve of them in less than 0.3 s; with the wait 0.53 s); the
+  boards looked for once a second, and afresh for a session; the parts of `deploy.py` that touch
+  no board (also: when a deploy empties the book).
+
+The page itself has no automated test. It is tried in a browser: in headless Chromium against a
+copy of the dashboard with a stand-in head (what is typed survives a redraw, fields and lists
+follow the state, the layer editor, the folds, a change of the classes), and with clicks in the
+browser the page is used in.
 
 The tests need the host build and NumPy and are skipped where one is missing. The firmware side
 is tested with the runtime on the PC (`tests/test_sensor_streams.cpp`,
