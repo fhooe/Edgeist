@@ -299,6 +299,43 @@ class Api(unittest.TestCase):
         status, state = ask("GET", "/api/state")
         self.assertEqual((status, state["defaults"]["format"]), (200, profiles.FORMAT))
 
+    def test_answers_on_a_kept_connection_do_not_wait(self):
+        # The headers and the body of an answer, written one after the other onto a kept connection, met Nagle's
+        # algorithm and the client's delayed acknowledgement: 44 ms for every answer, whatever it took to make.
+        import http.client
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
+        self.addCleanup(connection.close)
+        connection.request("GET", "/api/deploys")
+        connection.getresponse().read()
+        started = time.monotonic()
+        for _ in range(12):
+            connection.request("GET", "/api/deploys")
+            response = connection.getresponse()
+            self.assertEqual((response.status, response.read()), (200, b"[]"))
+        self.assertLess(time.monotonic() - started, 0.3)  # 12 answers; with the wait they took 0.53 s
+
+    def test_the_boards_are_looked_for_once_a_second(self):
+        # The page asks for the state and for the checks of its profile several times a second while somebody
+        # works on it; finding the boards reads some 200 files, so what was found is kept for a second.
+        dashboard = self.dashboard
+        looked = []
+        original = demo_dashboard.control.Dashboard.availability
+        self.addCleanup(setattr, demo_dashboard.control.Dashboard, "availability", original)
+        demo_dashboard.control.Dashboard.availability = lambda _self: (looked.append(1), ({}, {}))[1]
+        dashboard.found = None
+        profile = self.example()
+        self.call("/api/state")
+        self.call("/api/check", {"profile": profile})
+        self.call("/api/state")
+        self.assertEqual(len(looked), 1)
+        # Somebody who wants to talk to the boards gets them looked for now.
+        self.assertIn("not in the network", self.call("/api/live/open", {"profile": profile})["error"])
+        self.assertEqual(len(looked), 2)
+        dashboard.found = (time.monotonic() - 2.0, ({}, {}))  # what was found two seconds ago is too old
+        self.call("/api/state")
+        self.assertEqual(len(looked), 3)
+        dashboard.found = None
+
     def test_the_page_and_its_stylesheets(self):
         self.assertIn(b"<title>Edgeist Demos</title>", self.call("/", raw=True))
         self.assertIn(b"renderLive", self.call("/app.js", raw=True))

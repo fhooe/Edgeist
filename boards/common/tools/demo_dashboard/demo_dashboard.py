@@ -197,6 +197,19 @@ class Dashboard(control.Dashboard):
         self.session_lock = threading.Lock()
         self.node_infos: dict[str, dict] = {}
         self.status = link.send_status  # how a session says its steps to the network (a test keeps them to itself)
+        self.found: tuple[float, tuple] | None = None  # when the boards were last looked for, and what was found
+        self.found_lock = threading.Lock()
+
+    def availability(self):
+        """Which boards are in the network and on a USB port, as the control dashboard finds them (it reads some
+        200 files of the system and asks for the interfaces: 6 ms). The page asks for the state and for the
+        checks of its profile several times in a second while somebody works on it, so what was found is kept
+        for one second."""
+        now = time.monotonic()
+        with self.found_lock:
+            if self.found is None or now - self.found[0] > 1.0:
+                self.found = (now, super().availability())
+            return self.found[1]
 
     def listen(self) -> None:
         super().listen()
@@ -407,6 +420,7 @@ class Dashboard(control.Dashboard):
     def addresses(self, profile: dict) -> dict[str, str | None]:
         """board -> where it answers: its fixed address when the profile gives it one, else where it announces itself."""
         self.refresh_lab()
+        self.found = None  # somebody wants to talk to the boards now: looked for afresh
         available, _ = self.availability()
         fixed = profile_checks.addresses(profile, self.entries)
         cluster = len(profile["nodes"]) > 1 or bool(profiles.remote_sources(profile))
@@ -629,6 +643,12 @@ class Dashboard(control.Dashboard):
 class Handler(BaseHTTPRequestHandler):
     dashboard: Dashboard
     protocol_version = "HTTP/1.1"
+    # An answer is its headers and its body. Written one after the other onto a connection that is kept, the
+    # second write waits until the browser has acknowledged the first (Nagle's algorithm), and the browser
+    # waits with that for more to come (delayed acknowledgement): every answer then takes 40 ms longer than
+    # the work behind it. So nothing waits here, and the two parts leave together.
+    disable_nagle_algorithm = True
+    wbufsize = 256 * 1024
 
     def log_message(self, *_args) -> None:  # one request per second from the page
         pass
