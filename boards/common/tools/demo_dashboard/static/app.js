@@ -37,10 +37,17 @@ async function api(path, body, method) {
 
 function banner(text) {
   const element = $("#banner");
+  const fresh = !!text && element.textContent !== text; // a poll says the same every three seconds: scrolled to once
   element.hidden = !text;
   element.textContent = text || "";
-  if (text) window.scrollTo({ top: 0, behavior: "smooth" });
+  if (fresh) window.scrollTo({ top: 0, behavior: "smooth" });
 }
+
+// The dashboard is away (it is being restarted, or it was stopped): a poll says so, and the next poll that is
+// answered takes exactly that message away again. The page goes on without being loaded anew.
+const UNREACHABLE = "The dashboard does not answer";
+const unreachable = (error) => banner(`${UNREACHABLE}: ${error.message.replace(/\.+$/, "")}. The page goes on as soon as it does.`);
+const reachable = () => { if ($("#banner").textContent.startsWith(UNREACHABLE)) banner(""); };
 
 // A question on the page, instead of the browser's confirm() and prompt(): a browser embedded in
 // another program may answer those with "cancel" at once, without showing anything, and then the
@@ -1566,6 +1573,7 @@ const DEPLOY_OVER = ["done", "built", "failed", "stopped", "lost"];
 async function start() {
   try {
     state.server = await api("/api/state");
+    reachable();
     if (state.server.deploy) state.deploy = state.server.deploy;
     state.profile = JSON.parse(JSON.stringify(state.server.defaults));
     render();
@@ -1579,7 +1587,7 @@ async function start() {
     if (last) state.deploy = state.deploy || (await last);
     render();
   } catch (error) {
-    banner(`The dashboard does not answer: ${error.message}`);
+    unreachable(error);
     setTimeout(start, 3000);
   }
 }
@@ -1588,12 +1596,13 @@ async function pollState() {
   if (!state.server || !state.profile || document.hidden) return; // a page nobody looks at asks nothing
   try {
     const fresh = await api("/api/state");
+    reachable();
     state.server = fresh;
     if (fresh.deploy) state.deploy = fresh.deploy;
     else if (state.deploy && !DEPLOY_OVER.includes(state.deploy.phase)) state.deploy = await api(`/api/deploys/${state.deploy.id}`);
     render();
   } catch (error) {
-    banner(`The dashboard does not answer: ${error.message}`);
+    unreachable(error);
   }
 }
 
