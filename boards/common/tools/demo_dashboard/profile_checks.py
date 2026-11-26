@@ -209,7 +209,9 @@ def model_rules(profile: dict, description: dict, findings: control_checks.Findi
             findings.error("window_memory", f"{streams} window(s) of {window} samples x {channels} channels are {streams * window * channels} values: "
                            f"the sensor application keeps at most {MAX_RING_VALUES}.")
     if description["outputs"] != len(profile["classes"]):
-        findings.error("model_outputs", f"The model has {description['outputs']} outputs, the profile names {len(profile['classes'])} classes.")
+        findings.error("model_outputs", f"The model has {description['outputs']} outputs, the profile names {len(profile['classes'])} classes. A model cannot grow or "
+                       f"lose a class: create it again for {len(profile['classes'])} classes (Model: \"Create it again\", or \"Edit its layers\"); its weights "
+                       "then start anew, and the nodes need Build and flash.")
     kinds = [layer["kind"] for layer in description["layers"]]
     if kinds and kinds[-1] != "Softmax":
         findings.error("no_softmax", f"The model ends in {kinds[-1]}: the sensor application trains with the cross entropy of probabilities, the last "

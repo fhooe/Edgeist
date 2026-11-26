@@ -14,8 +14,8 @@
   <span class="sub" id="profile-title"></span>
   <span class="dirty" id="dirty" hidden title="The profile has changes that are not saved">●</span>
   <span class="spacer"></span>
-  <span class="pill" id="deploy-pill" hidden></span>
-  <span class="pill" id="check-pill"></span>
+  <button class="pill" id="deploy-pill" data-action="open-section" data-section="deploy" title="Opens Deploy" hidden></button>
+  <button class="pill" id="check-pill" data-action="open-section" data-section="checks" title="Opens Checks"></button>
   <div class="menu">
     <button class="menu-button" id="menu-button" aria-haspopup="true" aria-expanded="false">Profiles ▾</button>
     <div class="menu-list" id="menu-list" hidden>
@@ -37,15 +37,9 @@
   <section id="nodes"><h2>Boards</h2><div id="nodes-body"></div></section>
   <div class="right">
     <section id="open-panel" hidden><h2>Open a profile <button class="close" data-action="close-open">×</button></h2><div id="open-body"></div></section>
-    <section><h2>Profile</h2><div id="profile-body"></div></section>
-    <section><h2>Data sources <span class="note">boards with sensors: where the samples come from</span></h2><div id="sources-body"></div></section>
-    <section><h2>Model <span class="note">what it gets of a window, its classes, its layers</span></h2><div id="model-body"></div></section>
-    <section><h2>Processing nodes <span class="note">the boards that run the model, and the layers of each</span></h2><div id="nodes-table"></div></section>
-    <section><h2>Data sinks <span class="note">where the result is shown</span></h2><div id="sinks-body"></div></section>
-    <section><h2>Checks</h2><div id="checks-body"></div></section>
-    <section><h2>Deploy <span class="note">build the firmware of every board and flash it</span></h2><div id="deploy-body"></div></section>
-    <section><h2>Training <span class="note">the boards learn; this page tells them the class that is shown</span></h2><div id="live-body"></div></section>
-    <section><h2>Weights <span class="note">what the nodes learned: read it, keep it, flash it</span></h2><div id="weights-body"></div></section>
+    <!-- The sections of a profile (Profile, Data sources, Model, Processing nodes, Data sinks, Checks, Deploy,
+         Training, Weights): app.js builds them here, one unfolded at a time. -->
+    <div class="accordion" id="accordion"></div>
   </div>
 </main>
 <input type="file" id="profile-file" accept=".json,application/json" hidden>

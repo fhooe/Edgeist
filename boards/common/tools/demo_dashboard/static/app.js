@@ -4,7 +4,8 @@
 
 const $ = (selector) => document.querySelector(selector);
 const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmt = (n) => (n == null ? "–" : Number(n).toLocaleString("en-US"));
+const numberFormat = new Intl.NumberFormat("en-US");
+const fmt = (n) => (n == null ? "–" : numberFormat.format(Number(n)));
 const NODE_COLORS = ["#ff9f43", "#4cc2ff", "#3fd18a", "#b48cff", "#f2c14e", "#ff6b6b", "#63a4ff", "#9aa7b5"];
 const JOB_TITLES = { head: "head", alone: "runs the model", worker: "worker", source: "source", sink: "sink" };
 
@@ -18,6 +19,7 @@ const state = {
   deploy: null, deploys: [], deployOptions: { sinks: false, keep_weights: false },
   live: null, liveOpen: false, teachStream: "",
   showMeasurements: false, showNumbers: false, // of what was taught: the list of the measurements, the channels as numbers
+  open: "profile", // the section of the profile that is unfolded: one at a time (null: none)
   weights: null, weightsBusy: false,
 };
 
@@ -120,7 +122,7 @@ let checkTimer = null;
 function changed(markDirty = true) {
   if (markDirty) state.dirty = true;
   clearTimeout(checkTimer);
-  checkTimer = setTimeout(runCheck, 200);
+  checkTimer = setTimeout(runCheck, 60);
   if (state.define) refreshPreview(); // the sources, the input or the classes may have changed what the layers get
   render();
 }
@@ -181,24 +183,215 @@ async function saveProfile(asNew) {
 }
 
 // --- Drawing --------------------------------------------------------------------------------------
+// The page is drawn from the state as HTML, and the HTML is brought into the page by changing only what
+// differs (morph()): an element that stays keeps its place, and with it the pointer over it, the focus,
+// what is being typed, how far it was scrolled, and a bar that grows does so smoothly. A part whose
+// HTML is the same as last time is not looked at again.
 
-// How to find a field again after its section was drawn anew.
-function fieldKey(element) {
-  const data = element.dataset;
-  if (data.layer !== undefined) return `[data-layer="${data.layer}"]${data.key ? `[data-key="${data.key}"]` : ""}${data.action ? `[data-action="${data.action}"]` : ""}`;
-  if (data.define) return `[data-define="${data.define}"]`;
-  if (data.field) return `[data-field="${data.field}"]`;
-  if (data.action && data.index !== undefined) return `[data-action="${data.action}"][data-index="${data.index}"]`;
-  return null;
+const drawnHtml = new WeakMap(); // element -> the HTML it shows
+
+// Brings the children of `target` to those of `source` (a parsed fragment).
+function morph(target, source) {
+  let old = target.firstChild;
+  let fresh = source.firstChild;
+  while (fresh) {
+    const next = fresh.nextSibling;
+    if (!old) target.appendChild(fresh);
+    else if (old.nodeType === fresh.nodeType && old.nodeName === fresh.nodeName) {
+      bring(old, fresh);
+      old = old.nextSibling;
+    } else {
+      const gone = old;
+      old = old.nextSibling;
+      target.replaceChild(fresh, gone);
+    }
+    fresh = next;
+  }
+  while (old) {
+    const gone = old;
+    old = old.nextSibling;
+    target.removeChild(gone);
+  }
 }
 
-// Draws the page from the state. A section in which somebody is typing is left alone, unless `force`:
-// then it is drawn too, and the field gets back the focus and what was typed into it (the layer
-// editor, whose numbers change with every setting).
+// Brings one node to another of its kind: its text, or its attributes, what a field holds, its children.
+function bring(old, fresh) {
+  if (old.nodeType !== 1) {
+    if (old.data !== fresh.data) old.data = fresh.data;
+    return;
+  }
+  const have = old.attributes;
+  for (let index = have.length - 1; index >= 0; index -= 1) {
+    const name = have[index].name;
+    // What the user unfolded stays unfolded.
+    if (!fresh.hasAttribute(name) && !(name === "open" && old.nodeName === "DETAILS")) old.removeAttribute(name);
+  }
+  const want = fresh.attributes;
+  for (let index = 0; index < want.length; index += 1) {
+    if (old.getAttribute(want[index].name) !== want[index].value) old.setAttribute(want[index].name, want[index].value);
+  }
+  const busy = old === document.activeElement; // somebody is typing or choosing there
+  switch (old.nodeName) {
+    case "INPUT":
+      if (old.type === "checkbox" || old.type === "radio") {
+        if (old.checked !== fresh.hasAttribute("checked")) old.checked = fresh.hasAttribute("checked");
+      } else if (old.type !== "file" && !busy) {
+        const value = fresh.getAttribute("value") ?? "";
+        if (old.value !== value) old.value = value;
+      }
+      return;
+    case "TEXTAREA":
+      if (!busy && old.value !== fresh.value) old.value = fresh.value;
+      return;
+    case "SELECT": {
+      morph(old, fresh);
+      const chosen = Math.max(0, [...old.options].findIndex((option) => option.hasAttribute("selected")));
+      if (!busy && old.selectedIndex !== chosen) old.selectedIndex = chosen;
+      return;
+    }
+    default: morph(old, fresh);
+  }
+}
+
+// Shows `html` in `element`; returns whether anything had to change.
+function put(element, html) {
+  if (drawnHtml.get(element) === html) return false;
+  if (!drawnHtml.has(element)) element.innerHTML = html;
+  else {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    morph(element, template.content);
+  }
+  drawnHtml.set(element, html);
+  return true;
+}
+
+// A section drawn in parts ([[key, html], ...]): each part has an element of its own, so that a part
+// that did not change (the pictures of what was taught, while the head sends a window) costs nothing.
+function putParts(element, parts) {
+  let at = element.firstElementChild;
+  for (const [key, html] of parts) {
+    if (!at || at.dataset.part !== key) {
+      const made = document.createElement("div");
+      made.dataset.part = key;
+      element.insertBefore(made, at);
+      at = made;
+    }
+    put(at, html);
+    at = at.nextElementSibling;
+  }
+  while (at) {
+    const gone = at;
+    at = at.nextElementSibling;
+    gone.remove();
+  }
+}
+
+// The sections of a profile, in the order a profile is made in. One of them is unfolded at a time
+// (state.open); the others show a line of what they hold, and are drawn when they are opened.
+const SECTIONS = [
+  { id: "profile", title: "Profile", body: "profile-body", draw: () => renderProfile(), summary: () => summaryProfile() },
+  { id: "sources", title: "Data sources", body: "sources-body", draw: () => renderSources(), summary: () => summarySources() },
+  { id: "model", title: "Model", body: "model-body", draw: () => renderModel(), summary: () => summaryModel() },
+  { id: "nodes", title: "Processing nodes", body: "nodes-table", draw: () => renderNodes(), summary: () => summaryNodes() },
+  { id: "sinks", title: "Data sinks", body: "sinks-body", draw: () => renderSinks(), summary: () => summarySinks() },
+  { id: "checks", title: "Checks", body: "checks-body", draw: () => renderChecks(), summary: () => summaryChecks() },
+  { id: "deploy", title: "Deploy", body: "deploy-body", draw: () => renderDeploy(), summary: () => summaryDeploy() },
+  { id: "live", title: "Training", body: "live-body", draw: () => renderLive(), summary: () => summaryLive() },
+  { id: "weights", title: "Weights", body: "weights-body", draw: () => renderWeights(), summary: () => summaryWeights() },
+];
+
+function buildSections() {
+  const accordion = $("#accordion");
+  accordion.innerHTML = SECTIONS.map((section, index) => `<section class="acc" data-section="${section.id}">
+      <button class="acc-head" data-action="open-section" data-section="${section.id}" aria-expanded="false" aria-controls="${section.body}">
+        <span class="acc-number">${index + 1}</span><span class="acc-title">${esc(section.title)}</span>
+        <span class="acc-summary"></span><span class="acc-mark"></span><span class="acc-chevron" aria-hidden="true">›</span></button>
+      <div class="acc-body" id="${section.body}" hidden></div></section>`).join("");
+  for (const section of SECTIONS) {
+    section.element = accordion.querySelector(`section[data-section="${section.id}"]`);
+    section.head = section.element.querySelector(".acc-head");
+    section.summaryElement = section.element.querySelector(".acc-summary");
+    section.markElement = section.element.querySelector(".acc-mark");
+    section.bodyElement = section.element.querySelector(".acc-body");
+  }
+  try {
+    const remembered = localStorage.getItem("edgeist-demo-open");
+    if (remembered === "" || SECTIONS.some((section) => section.id === remembered)) state.open = remembered || null;
+  } catch (error) { /* a browser without storage: the first section */ }
+}
+
+function openSection(id, toggle = false) {
+  state.open = toggle && state.open === id ? null : id;
+  try { localStorage.setItem("edgeist-demo-open", state.open || ""); } catch (error) { /* not kept, then */ }
+  render();
+  const section = SECTIONS.find((entry) => entry.id === state.open);
+  if (section) section.head.scrollIntoView({ block: "nearest" });
+}
+
+// One line of every section for when it is folded: { text, mark, level } (level: "", "ok", "warn", "bad").
+const plainCount = (count, word, many) => `${count} ${count === 1 ? word : many || `${word}s`}`;
+function summaryProfile() {
+  return { text: `${state.profile.name} · ${state.file || "not saved"}`, mark: state.dirty ? "changed" : "", level: state.dirty ? "warn" : "" };
+}
+function summarySources() {
+  const sources = state.profile.sources;
+  if (!sources.length) return { text: "none yet", mark: "missing", level: "warn" };
+  const several = sources.length > 1 ? ` · ${state.profile.fusion}` : "";
+  return { text: sources.map((source) => `${source.board}: ${plainCount(source.channels.length, "channel")}`).join(" · ") + several, mark: "", level: "" };
+}
+function summaryModel() {
+  const fit = modelFit();
+  if (!fit.description) return { text: `${plainCount(state.profile.classes.length, "class", "classes")} · no model yet`, mark: "missing", level: "warn" };
+  const text = `${fit.model.name} · ${fit.description.inputs} → ${fit.description.outputs}`;
+  return fit.fits ? { text, mark: "", level: "" } : { text, mark: "has to be created again", level: "bad" };
+}
+function summaryNodes() {
+  const nodes = state.profile.nodes;
+  if (!nodes.length) return { text: "none yet", mark: "missing", level: "warn" };
+  return { text: nodes.map((node) => `${node.board} [${node.first}, ${node.last})`).join(" · ") + (state.profile.training.mode === "inference" ? " · inference only" : ""), mark: "", level: "" };
+}
+function summarySinks() {
+  return { text: ["this dashboard", ...state.profile.sinks.map((sink) => sink.board)].join(" · "), mark: "", level: "" };
+}
+function summaryChecks() {
+  if (state.checkError) return { text: state.checkError, mark: "not checked", level: "bad" };
+  const check = state.check;
+  if (!check) return { text: "checking…", mark: "", level: "" };
+  const first = check.findings.find((finding) => finding.level === "error") || check.findings.find((finding) => finding.level === "warning");
+  if (check.errors) return { text: first?.message || "", mark: plainCount(check.errors, "error"), level: "bad" };
+  if (check.warnings) return { text: first?.message || "", mark: plainCount(check.warnings, "warning"), level: "warn" };
+  return { text: "the profile fits its boards", mark: "fits", level: "ok" };
+}
+function summaryDeploy() {
+  const deploy = state.deploy;
+  if (!deploy) return { text: "nothing was built from this page yet", mark: "", level: "" };
+  const running = !["done", "built", "failed", "stopped", "lost"].includes(deploy.phase);
+  const level = running ? "warn" : deploy.phase === "failed" || deploy.phase === "lost" ? "bad" : deploy.phase === "done" ? "ok" : "";
+  return { text: `${deploy.profile || ""}: ${deploy.message || ""}`, mark: deploy.phase, level };
+}
+function summaryLive() {
+  const live = state.live;
+  const recorded = (state.liveOpen && live?.open ? live.recorded : state.check?.recorded) || null;
+  const book = recorded && recorded.measurements ? ` · ${plainCount(recorded.measurements, "measurement")}, ${fmt(recorded.samples)} samples recorded` : "";
+  if (!state.liveOpen || !live?.open) return { text: `not connected${book}`, mark: "", level: "" };
+  const session = live.session;
+  if (session.error) return { text: session.error, mark: "no answer", level: "bad" };
+  const step = session.step;
+  const stream = Object.values(session.streams || {})[0];
+  const sees = stream ? ` · recognises ${live.classes[stream.class] ?? stream.class} ${Math.round(stream.p * 100)} %` : "";
+  if (step) return { text: `${step.kind === "teach" ? "teaching" : step.kind === "check" ? "checking" : step.kind === "countdown" ? "next" : step.kind} ${step.name || ""}${book}`, mark: step.kind, level: "warn" };
+  return { text: `connected to ${session.info?.board || headName() || "the head"}${sees}${book}`, mark: "connected", level: "ok" };
+}
+function summaryWeights() {
+  const related = (state.model?.related || []).filter((entry) => entry.origin?.kind === "collected");
+  if (state.weights && !state.weights.error) return { text: `collected: ${state.weights.model.name}`, mark: "", level: "" };
+  return { text: related.length ? `${plainCount(related.length, "set")} of trained weights of this model in the store` : "nothing collected from the nodes yet", mark: "", level: "" };
+}
+
 // While a mouse button or a finger is down, the page is not drawn anew: a click needs the element it
-// started on to be there when it ends, and a section that is drawn again replaces its buttons (the
-// Training section changes with every window of the head). What was held back is drawn on release;
-// a pointer that is never released (a list that opened) holds nothing back after a second and a half.
+// started on to be there when it ends. What was held back is drawn on release; a pointer that is never
+// released (a list that opened) holds nothing back after a second and a half.
 let pressedAt = 0; // when the pointer went down (performance.now()); 0: it is up
 let drawOnRelease = false;
 document.addEventListener("pointerdown", () => { pressedAt = performance.now(); }, true);
@@ -212,39 +405,36 @@ for (const type of ["pointerup", "pointercancel"]) {
   }, true);
 }
 
-function render(force = false) {
+// Draws the page from the state: the head line, the boards, a line of every section, and the section
+// that is open.
+function render() {
   if (!state.server || !state.profile) return;
-  if (!force && pressedAt && performance.now() - pressedAt < 1500) {
+  if (pressedAt && performance.now() - pressedAt < 1500) {
     drawOnRelease = true;
     return;
   }
-  const focused = document.activeElement;
-  const typing = focused && focused.matches("input[type=text], input[type=number], textarea");
-  const keep = typing && !force ? focused.closest("section") : null;
-  // What has the focus is found again after its section was drawn anew (a field keeps what was typed).
-  const again = focused && focused !== document.body && focused.dataset && (!typing || force) ? { key: fieldKey(focused), value: typing ? focused.value : null } : null;
   renderHeader();
-  const parts = [["#nodes-body", renderBoards], ["#profile-body", renderProfile], ["#sources-body", renderSources], ["#model-body", renderModel],
-    ["#nodes-table", renderNodes], ["#sinks-body", renderSinks], ["#checks-body", renderChecks], ["#deploy-body", renderDeploy],
-    ["#live-body", renderLive], ["#weights-body", renderWeights]];
-  for (const [selector, draw] of parts) {
-    const element = $(selector);
-    if (keep && keep.contains(element)) continue; // somebody is typing there: it is drawn again when the field is left
-    const html = draw();
-    if (element.dataset.html !== html) {
-      element.innerHTML = html;
-      element.dataset.html = html;
+  put($("#nodes-body"), renderBoards());
+  for (const section of SECTIONS) {
+    const open = state.open === section.id;
+    const summary = section.summary();
+    if (section.summaryElement.textContent !== summary.text) section.summaryElement.textContent = summary.text;
+    const mark = section.markElement;
+    if (mark.textContent !== summary.mark) mark.textContent = summary.mark;
+    const markClass = `acc-mark ${summary.level}`;
+    if (mark.className !== markClass) mark.className = markClass;
+    if (section.element.classList.contains("open") !== open) {
+      section.element.classList.toggle("open", open);
+      section.head.setAttribute("aria-expanded", String(open));
+      section.bodyElement.hidden = !open;
     }
+    if (!open) continue;
+    const drawn = section.draw();
+    if (typeof drawn === "string") put(section.bodyElement, drawn);
+    else putParts(section.bodyElement, drawn);
   }
   $("#open-panel").hidden = !state.showOpen;
-  if (state.showOpen) $("#open-body").innerHTML = renderOpen();
-  if (again?.key && !document.body.contains(focused)) {
-    const field = document.querySelector(again.key);
-    if (field) {
-      if (again.value !== null) field.value = again.value;
-      field.focus();
-    }
-  }
+  if (state.showOpen) put($("#open-body"), renderOpen());
 }
 
 function renderHeader() {
@@ -370,25 +560,64 @@ function layerLine(description) {
   return description.layers.map((layer) => layer.kind).join(", ");
 }
 
+// The model of the profile against what the profile gives it and asks of it: the sources and the input
+// give the number of its inputs, the classes the number of its outputs.
+function modelFit() {
+  const profile = state.profile;
+  const model = state.model && state.model.id === profile.model.id ? state.model : null;
+  const description = model?.description || null;
+  const needed = neededInputs();
+  const inputs = !description || description.inputs === needed;
+  const outputs = !description || description.outputs === profile.classes.length;
+  return { model, description, needed, inputs, outputs, fits: inputs && outputs };
+}
+
+// The classes of the profile as fields: their names, one more, one less. The model gives one output per class.
+function classFields() {
+  const profile = state.profile;
+  return `${profile.classes.map((name, index) => `<span class="class"><span>${index}</span><input type="text" class="name" data-action="class-name" data-index="${index}" value="${esc(name)}" maxlength="40">
+      ${profile.classes.length > 2 ? `<button data-action="remove-class" data-index="${index}" title="Remove this class">×</button>` : ""}</span>`).join("")}
+    <button data-action="add-class" title="One more class: the model then needs one more output">+ class</button>`;
+}
+
+// What to do when the model does not fit the profile any more: said where the change was made.
+function modelMisfit(fit) {
+  if (fit.fits || !fit.description) return "";
+  const profile = state.profile;
+  const classes = profile.classes.length;
+  const has = fit.description.outputs;
+  const what = [];
+  if (!fit.outputs) what.push(`it gives ${has} class${has === 1 ? "" : "es"}, the profile names ${classes} now`);
+  if (!fit.inputs) what.push(`it reads ${fit.description.inputs} values, the sources and the input of the profile give ${fit.needed ?? "?"} now`);
+  const target = `${fit.inputs ? "" : `${fit.needed ?? "?"} inputs`}${!fit.inputs && !fit.outputs ? " and " : ""}${fit.outputs ? "" : `${classes} classes`}`;
+  const editable = Boolean(fit.model.editable_layers);
+  return `<div class="finding error misfit"><b>The model has to be created again:</b> ${esc(what.join("; "))}.
+      A model cannot ${fit.outputs ? "take another input" : "grow or lose a class"} by itself: its layers are made anew for ${esc(target)}, with weights that start anew.
+      What the nodes learned stays with the model that is on them now, and the nodes need <b>Build and flash…</b> for the new one.
+      <div class="form-row actions">
+        ${editable ? `<button class="primary" data-action="recreate-model" title="The same layers, made for the profile as it is now, with new random start weights">Create it again for ${esc(target)}</button>
+          <button data-action="edit-layers" ${state.define ? "disabled" : ""}>Edit its layers first…</button>`
+    : `<button class="primary" data-action="define-model" ${state.define ? "disabled" : ""}>Define a model…</button>
+          <span class="hint">The layers of this model cannot be read back from its files.</span>`}
+        ${!fit.outputs && classes > has && has >= 2 ? `<button data-action="classes-back" title="Takes the classes that were added out again: the model then fits as it is">Back to its ${has} classes</button>` : ""}</div></div>`;
+}
+
 function renderModel() {
   const profile = state.profile;
-  const needed = neededInputs();
-  const model = state.model && state.model.id === profile.model.id ? state.model : null;
-  const description = model?.description;
+  const fit = modelFit();
+  const { needed, model, description } = fit;
   const channels = streamChannels();
   const inputRule = channels == null ? "the sources differ in their channels" : profile.input.kind === "statistics"
     ? `mean and standard deviation of ${channels} channel${channels === 1 ? "" : "s"}: ${needed} inputs`
     : `${profile.input.window} samples × ${channels} channel${channels === 1 ? "" : "s"}: ${needed} inputs`;
-  const classes = profile.classes.map((name, index) => `<span class="class"><span>${index}</span><input type="text" class="name" data-action="class-name" data-index="${index}" value="${esc(name)}" maxlength="40">
-    ${profile.classes.length > 2 ? `<button data-action="remove-class" data-index="${index}" title="Remove this class">×</button>` : ""}</span>`).join("");
   let current = '<div class="empty">No model yet: define one for these sources, or choose one.</div>';
   if (description) {
-    const fits = description.inputs === needed && description.outputs === profile.classes.length;
+    const fits = fit.fits;
     const parameters = description.layers.reduce((sum, layer) => sum + layer.weights_trainable + layer.bias_trainable, 0);
     const owner = (index) => profile.nodes.findIndex((node) => node.first <= index && index < node.last);
     current = `<div class="model-line"><span class="title">${esc(model.name)}</span>
         <span class="hint">${description.inputs} inputs, ${description.outputs} outputs, ${fmt(parameters)} parameters, ${fmt(description.trainable_bytes)} bytes of weights</span>
-        <span class="hint ${fits ? "" : "bad"}">${fits ? "fits the sources and the classes" : `the profile needs ${needed ?? "?"} inputs and ${profile.classes.length} outputs`}</span></div>
+        <span class="hint ${fits ? "" : "bad"}">${fits ? "fits the sources and the classes" : `made for another profile: this one needs ${needed ?? "?"} inputs and ${profile.classes.length} outputs`}</span></div>
       <div class="hint">${esc(model.origin?.kind === "defined" ? model.origin.layers : layerLine(description))} · <code>${esc(model.id)}</code>
         · <a href="/api/models/${model.id}/model.hex">model.hex</a> · <a href="/api/models/${model.id}/model_trainable.hex">model_trainable.hex</a>
         ${model.origin?.kind === "collected" ? ` · weights collected ${esc(model.origin.collected)}` : ""}</div>
@@ -411,8 +640,10 @@ function renderModel() {
       <label class="field">Window (samples)<input type="number" data-field="input.window" value="${profile.input.window}" min="2" max="256"></label>
       <label class="field">Samples per second<input type="number" data-field="input.rate_hz" value="${profile.input.rate_hz}" min="1" max="200"></label>
       <span class="hint">${esc(inputRule)}; a window of ${(profile.input.window / profile.input.rate_hz).toFixed(2)} s, a prediction every ${(Math.max(1, Math.floor(profile.input.window / 2)) / profile.input.rate_hz).toFixed(2)} s</span></div>
-    <div class="field">Classes <span class="hint">their names appear on the displays; up to ${state.server.limits.display_name} characters keep the letters of the smallest one large</span></div>
-    <div class="classes">${classes}<button data-action="add-class">+ class</button></div>
+    <div class="field">Classes <span class="hint">their names appear on the displays; up to ${state.server.limits.display_name} characters keep the letters of the smallest one large.
+      The model gives one output per class: one more or one less class is a model that has to be created again</span></div>
+    <div class="classes">${classFields()}</div>
+    ${modelMisfit(fit)}
     ${current}
     <div class="form-row actions">
       <button class="primary" data-action="define-model" ${define ? "disabled" : ""} title="A new model for these sources and classes: its layers one by one">Define a model…</button>
@@ -473,8 +704,8 @@ function refreshPreview() {
       define.preview = null;
       define.error = error.message;
     }
-    render(true);
-  }, 120);
+    render();
+  }, 80);
 }
 
 function openEditor(layers) {
@@ -527,10 +758,13 @@ function renderEditor(inputRule) {
   }).join("");
   const last = define.layers.length;
   const softmaxError = errorOf(last);
-  const softmax = `<tr class="fixed ${softmaxError ? "bad-row" : ""}"><td class="n">${last}</td><td>Softmax</td><td><span class="hint">always the last layer: the probabilities of the ${profile.classes.length} classes</span></td>
-      <td>${shape(preview?.layers?.[last])}</td><td class="n">–</td><td></td></tr>
+  const softmax = `<tr class="fixed ${softmaxError ? "bad-row" : ""}"><td class="n">${last}</td><td>Softmax</td>
+      <td colspan="4"><div class="hint">always the last layer: one probability for each of the ${profile.classes.length} classes. Add or remove a class here; the layer in front of it follows.</div>
+        <div class="classes">${classFields()}</div></td></tr>
       ${softmaxError ? `<tr class="bad-row"><td></td><td colspan="5" class="bad-text">${esc(softmaxError.message)}</td></tr>` : ""}`;
   const ready = preview && !preview.errors.length && !define.error;
+  const current = modelFit();
+  const replaces = current.description && !current.fits ? `The model of the profile was made for ${current.description.inputs} inputs and ${current.description.outputs} classes: creating this one replaces it in the profile. ` : "";
   const summary = define.error ? `<span class="bad-text">${esc(define.error)}</span>` : !preview ? "…"
     : `the model reads ${preview.input.length > 1 ? `${esc(preview.input.join(" × "))} (${fmt(preview.inputs)} values)` : `${fmt(preview.inputs)} values`} · ${fmt(preview.parameters)} parameters, ${fmt(preview.bytes)} bytes of weights`;
   return `<div class="box editor"><h3>Layers of a model for ${esc(inputRule)} and ${profile.classes.length} classes</h3>
@@ -546,9 +780,9 @@ function renderEditor(inputRule) {
         <label class="lf" title="The random weights the model starts with are drawn from this number: the same layers and the same seed give the same model">seed of the weights
           <input type="number" class="small" data-define="seed" value="${define.seed}" min="0"></label></div>
       <div class="hint">${summary}</div>
-      <div class="form-row actions"><button class="primary" data-action="create-model" ${ready ? "" : "disabled"}>Create the model</button>
+      <div class="form-row actions"><button class="primary" data-action="create-model" ${ready ? "" : "disabled"}>Create the model for ${profile.classes.length} classes</button>
         <button data-action="cancel-define">Cancel</button>
-        <span class="hint">Creating draws random start weights on this PC (nothing is trained here); the boards train them. A change of the layers is a new model.</span></div></div>`;
+        <span class="hint">${esc(replaces)}Creating draws random start weights on this PC (nothing is trained here); the boards train them. A change of the layers or of the classes is a new model.</span></div></div>`;
 }
 
 function meter(need, budget, title) {
@@ -872,9 +1106,9 @@ function renderLive() {
       <label class="field">Check a class (s)<input type="number" class="small" data-field="session.check_seconds" value="${profile.session.check_seconds}" min="1" max="600"></label>
       <label class="field">Countdown (s)<input type="number" class="small" data-field="session.countdown_seconds" value="${profile.session.countdown_seconds}" min="0" max="30"></label></div>`;
   if (!state.liveOpen || !live?.open) {
-    return `<div class="form-row actions"><button class="primary" data-action="live-open" ${profile.nodes.length ? "" : "disabled"}>Connect to the head</button>
-        <span class="hint">Asks node 0 (${esc(headName() || "none")}) what it recognises and tells it which class is shown. The boards do the learning.</span></div>
-      ${timing}${renderRecorded(state.check?.recorded, profile.classes, null)}${statusLines}`;
+    return [["controls", `<div class="form-row actions"><button class="primary" data-action="live-open" ${profile.nodes.length ? "" : "disabled"}>Connect to the head</button>
+        <span class="hint">Asks node 0 (${esc(headName() || "none")}) what it recognises and tells it which class is shown. The boards do the learning.</span></div>`],
+    ["timing", timing], ["recorded", renderRecorded(state.check?.recorded, profile.classes, null)], ["status", statusLines]];
   }
   const session = live.session;
   const info = session.info;
@@ -924,21 +1158,21 @@ function renderLive() {
   const nodes = Object.entries(live.nodes || {}).map(([name, node]) => `<tr><td><b>${esc(name)}</b></td><td>${esc(node.role || "")}</td>
       <td>${node.error ? `<span class="bad-text">${esc(node.error)}</span>` : node.role === "source" ? `sends ${(node.channels || []).length} channels to ${esc(node.target)}: ${fmt(node.sent)} sent, ${fmt(node.failed)} not sent`
         : `layers [${node.first}, ${node.last}), generation ${node.generation}, ${node.persistent ? "keeps the weights" : "cannot keep the weights"}`}</td><td>${esc(node.address || "")}</td></tr>`).join("");
-  return `<div class="form-row actions"><button data-action="live-close">Disconnect</button>
+  return [["controls", `<div class="form-row actions"><button data-action="live-close">Disconnect</button>
       <button class="primary" data-action="guided" ${busy || !canTrain ? "disabled" : ""}>Guided session: teach, check and save every class</button>
       <button data-action="save-weights" ${busy || !canTrain ? "disabled" : ""}>Save</button>
       <button data-action="forget" ${busy || !canTrain ? "disabled" : ""}>Forget…</button>
       <button data-action="stop-steps" ${busy ? "" : "disabled"}>Stop</button>${streamSelect}</div>
-    ${problems}${head}${sources ? `<div class="kv" style="margin-top:6px">${sources}</div>` : ""}
-    ${stepBox}
-    <div class="streams">${streams || '<div class="empty">No window yet: the head sends one every half window.</div>'}</div>
-    ${timing}
-    <div class="class-buttons">${buttons}</div>
-    ${canTrain === false ? '<div class="hint">The firmware of the head was built without training (inference only).</div>' : ""}
-    ${renderRecorded(live.recorded, classes, session)}
-    <div class="two"><div>${results ? `<table class="plain"><thead><tr><th>When</th><th>Step</th><th>Class</th><th>Result</th></tr></thead><tbody>${results}</tbody></table>` : '<div class="hint">No step yet.</div>'}
+    ${problems}${head}${sources ? `<div class="kv" style="margin-top:6px">${sources}</div>` : ""}`],
+  ["step", stepBox],
+  ["streams", `<div class="streams">${streams || '<div class="empty">No window yet: the head sends one every half window.</div>'}</div>`],
+  ["timing", timing],
+  ["classes", `<div class="class-buttons">${buttons}</div>
+    ${canTrain === false ? '<div class="hint">The firmware of the head was built without training (inference only).</div>' : ""}`],
+  ["recorded", renderRecorded(live.recorded, classes, session)],
+  ["results", `<div class="two"><div>${results ? `<table class="plain"><thead><tr><th>When</th><th>Step</th><th>Class</th><th>Result</th></tr></thead><tbody>${results}</tbody></table>` : '<div class="hint">No step yet.</div>'}
         ${sparkline(session.losses || [])}</div>
-      <div>${statusLines}${nodes ? `<table class="plain"><thead><tr><th>Board</th><th>Job</th><th></th><th>Address</th></tr></thead><tbody>${nodes}</tbody></table>` : ""}</div></div>`;
+      <div>${statusLines}${nodes ? `<table class="plain"><thead><tr><th>Board</th><th>Job</th><th></th><th>Address</th></tr></thead><tbody>${nodes}</tbody></table>` : ""}</div></div>`]];
 }
 
 function renderWeights() {
@@ -1000,8 +1234,11 @@ async function divide() {
 }
 
 async function loadModels() {
+  if (!state.repoModels) {
+    state.repoModels = [];
+    api("/api/repo-models").then((list) => { state.repoModels = list; render(); }).catch(() => {}); // a list for one menu: nothing waits for it
+  }
   state.models = await api("/api/models").catch(() => []);
-  if (!state.repoModels) state.repoModels = await api("/api/repo-models").catch(() => []);
 }
 
 async function useModel(meta, suggested) {
@@ -1023,7 +1260,7 @@ async function startDeploy(options) {
     state.dirty = false;
     state.listing = null;
     state.deploy = await api(`/api/deploys/${started.id}`);
-    render();
+    openSection("deploy"); // where its progress is
   });
 }
 
@@ -1031,7 +1268,7 @@ async function openLive() {
   await attempt(async () => {
     await api("/api/live/open", { profile: state.profile });
     state.liveOpen = true;
-    await pollLive();
+    await pollLive(true);
   });
 }
 
@@ -1042,7 +1279,7 @@ async function closeLive() {
   render();
 }
 
-const steps = (body) => attempt(async () => { await api("/api/live/steps", { ...body, session: state.profile.session }); await pollLive(); });
+const steps = (body) => attempt(async () => { await api("/api/live/steps", { ...body, session: state.profile.session }); await pollLive(true); });
 
 async function collect() {
   state.weightsBusy = true;
@@ -1113,8 +1350,26 @@ document.addEventListener("click", async (event) => {
     case "set": setPath(target.dataset.field, target.dataset.value); changed(); break;
     case "remove-source": profile.sources.splice(index, 1); changed(); break;
     case "source-up": profile.sources.splice(index - 1, 0, profile.sources.splice(index, 1)[0]); changed(); break;
+    case "open-section": openSection(target.dataset.section, target.classList.contains("acc-head")); break;
     case "add-class": profile.classes.push(`Klasse ${profile.classes.length}`); changed(); break;
     case "remove-class": profile.classes.splice(index, 1); changed(); break;
+    case "classes-back": { // the classes that were added go again: the model fits as it is
+      const outputs = modelFit().description?.outputs;
+      if (outputs >= 2 && outputs < profile.classes.length) profile.classes.length = outputs;
+      changed();
+      break;
+    }
+    case "recreate-model": { // the layers of the model, made anew for the sources and the classes as they are now
+      const layers = (state.model?.editable_layers || []).map((layer) => ({ ...layer }));
+      if (!layers.length) return;
+      if (layers[layers.length - 1].type === "Softmax") layers.pop();
+      const definition = definitionOf({ layers, seed: state.model.definition?.seed ?? 1 });
+      await attempt(async () => {
+        const made = await api("/api/models/define", { definition, profile });
+        await useModel(made.model, null); // the same layers: the training settings stay
+      });
+      break;
+    }
     case "define-model": openEditor(TEMPLATES.mlp); break;
     case "edit-layers": if (state.model?.editable_layers) openEditor(state.model.editable_layers); break;
     case "template": openEditor(TEMPLATES[target.dataset.kind] || TEMPLATES.mlp); break;
@@ -1304,38 +1559,59 @@ window.addEventListener("beforeunload", (event) => { if (state.dirty) event.prev
 
 // --- What changes by itself -------------------------------------------------------------------------
 
+const DEPLOY_OVER = ["done", "built", "failed", "stopped", "lost"];
+
+// The first picture: the boards and an empty profile as soon as the server said what there is, then
+// the models, the profiles and the last run side by side, then the first shipped profile with its check.
+async function start() {
+  try {
+    state.server = await api("/api/state");
+    if (state.server.deploy) state.deploy = state.server.deploy;
+    state.profile = JSON.parse(JSON.stringify(state.server.defaults));
+    render();
+    const [, listing, runs] = await Promise.all([loadModels(), api("/api/profiles").catch(() => ({ examples: [], saved: [] })), api("/api/deploys").catch(() => [])]);
+    const first = listing.examples.find((entry) => !entry.error);
+    const last = runs.length && !state.deploy ? api(`/api/deploys/${runs[0].id}`).catch(() => null) : null;
+    if (first) await openProfile(first.file, true);
+    else setProfile(JSON.parse(JSON.stringify(state.server.defaults)), null, false);
+    clearTimeout(checkTimer);
+    runCheck(); // at once, not after the pause that follows a change
+    if (last) state.deploy = state.deploy || (await last);
+    render();
+  } catch (error) {
+    banner(`The dashboard does not answer: ${error.message}`);
+    setTimeout(start, 3000);
+  }
+}
+
 async function pollState() {
+  if (!state.server || !state.profile || document.hidden) return; // a page nobody looks at asks nothing
   try {
     const fresh = await api("/api/state");
-    const first = !state.server;
     state.server = fresh;
     if (fresh.deploy) state.deploy = fresh.deploy;
-    else if (state.deploy && !["done", "built", "failed", "stopped", "lost"].includes(state.deploy.phase)) state.deploy = await api(`/api/deploys/${state.deploy.id}`);
-    if (first) {
-      await loadModels();
-      const listing = await api("/api/profiles").catch(() => ({ examples: [], saved: [] }));
-      const start = listing.examples.find((entry) => !entry.error);
-      if (start) await openProfile(start.file, true);
-      else setProfile(JSON.parse(JSON.stringify(fresh.defaults)), null, false);
-      const runs = await api("/api/deploys").catch(() => []);
-      if (runs.length && !state.deploy) state.deploy = await api(`/api/deploys/${runs[0].id}`).catch(() => null);
-    }
+    else if (state.deploy && !DEPLOY_OVER.includes(state.deploy.phase)) state.deploy = await api(`/api/deploys/${state.deploy.id}`);
     render();
   } catch (error) {
     banner(`The dashboard does not answer: ${error.message}`);
   }
 }
 
-async function pollLive() {
-  if (!state.liveOpen) return;
+let liveBusy = false;
+async function pollLive(now = false) {
+  if (!state.liveOpen || liveBusy || (document.hidden && !now)) return; // `now`: asked for by something the user did
+  liveBusy = true; // one question at a time: an answer that takes long is not asked for again meanwhile
   try {
     state.live = await api("/api/live");
     if (!state.live.open) state.liveOpen = false;
   } catch (error) { /* the next poll tries again */ }
+  liveBusy = false;
   render();
 }
 
-pollState();
+buildSections();
+start();
 setInterval(pollState, 3000);
-setInterval(pollLive, 700);
-setInterval(() => { if (state.profile) runCheck(); }, 6000); // boards come and go: that changes the checks and what can be flashed
+setInterval(() => pollLive(), 500); // the head sends a window about twice a second
+setInterval(() => { if (state.profile && state.server && !document.hidden) runCheck(); }, 6000); // boards come and go: that changes the checks and what can be flashed
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { pollState(); pollLive(true); } }); // back in view: what happened meanwhile

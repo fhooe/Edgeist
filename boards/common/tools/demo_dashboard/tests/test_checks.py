@@ -189,6 +189,13 @@ class Profiles(unittest.TestCase):
         self.assertIn("model_inputs", kinds(lambda p: p.update(fusion="fused")))  # 12 channels side by side: 24 inputs, the model takes 12
         self.assertIn("model_inputs", kinds(lambda p: p["input"].update(kind="samples")))
         self.assertIn("model_outputs", kinds(lambda p: p["classes"].append("Drehen")))
+        # One more class: the finding says what it means and what to do, not only that the numbers differ.
+        grown = copy.deepcopy(good)
+        grown["classes"].append("Drehen")
+        said = next(finding["message"] for finding in self.check(profiles.validate(grown))["findings"] if finding["kind"] == "model_outputs")
+        self.assertIn("The model has 3 outputs, the profile names 4 classes.", said)
+        self.assertIn("create it again for 4 classes", said)
+        self.assertIn("its weights then start anew", said)
         self.assertIn("two_jobs", kinds(lambda p: p["sources"].append({"board": "mcxn", "kind": "frdm-mcxn947", "channels": ["touch"]})))  # a worker as a source
         self.assertIn("two_jobs", kinds(lambda p: p["sinks"].append({"board": "h563", "kind": "nucleo-h563zi"})))
         self.assertIn("board_twice", kinds(lambda p: p["nodes"].append(dict(p["nodes"][0]))))

@@ -1,6 +1,71 @@
 /* Edgeist Demos: what this page adds to the stylesheet of the control dashboard (control.css). */
 :root { --source: #3fd18a; --head: #ff9f43; --worker: #4cc2ff; --sink: #b48cff; }
 
+/* The sections of a profile: one unfolded at a time, the others a line of what they hold. The open one has
+   the room of the page, so its fields and its letters are larger than those of the boards beside it. */
+main { grid-template-columns: minmax(290px, 27%) 1fr; }
+.accordion { display: grid; gap: 10px; }
+section.acc { padding: 0; overflow: hidden; }
+section.acc.open { border-color: var(--muted); }
+.acc-head { width: 100%; display: grid; grid-template-columns: 34px max-content minmax(0, 1fr) max-content 14px; gap: 14px; align-items: center;
+  padding: 15px 20px; border: 0; border-radius: 0; background: none; text-align: left; font-size: 18px; }
+.acc-head:hover { background: var(--panel-2); border: 0; }
+.acc-number { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-size: 14.5px; font-weight: 700;
+  color: var(--muted); font-variant-numeric: tabular-nums; }
+.acc.open .acc-number { border-color: var(--infer); color: var(--infer); background: rgba(76,194,255,.1); }
+.acc-title { font-weight: 700; }
+.acc-summary { color: var(--muted); font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acc-mark { font-size: 12.5px; font-weight: 600; border-radius: 999px; padding: 2px 11px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.acc-mark:empty { border: 0; padding: 0; }
+.acc-mark.ok { border-color: var(--ok); color: var(--ok); background: rgba(63,209,138,.12); }
+.acc-mark.warn { border-color: var(--warn); color: var(--warn); background: rgba(242,193,78,.1); }
+.acc-mark.bad { border-color: var(--bad); color: var(--bad); background: rgba(255,107,107,.12); }
+.acc-chevron { color: var(--muted); font-size: 20px; line-height: 1; transition: transform .15s ease; }
+.acc.open .acc-chevron { transform: rotate(90deg); }
+.acc-body { padding: 6px 22px 22px; font-size: 16px; }
+.acc-body[hidden] { display: none; }
+.acc-body button, .acc-body select, .acc-body input[type=text], .acc-body input[type=number], .acc-body textarea { font-size: 15.5px; padding: 7px 12px; }
+.acc-body .segmented button { padding: 7px 16px; }
+.acc-body input[type=number] { width: 96px; }
+.acc-body input.small { width: 82px; }
+.acc-body input.name { width: 180px; }
+.acc-body .field { font-size: 14px; gap: 6px; }
+.acc-body .hint, .acc-body .empty { font-size: 14px; }
+.acc-body .form-row { gap: 14px 18px; margin-bottom: 14px; }
+.acc-body .form-row.actions { margin: 16px 0 0; }
+.acc-body .finding { font-size: 15.5px; padding: 5px 0 5px 12px; }
+.acc-body table.plain, .acc-body table.node-table td { font-size: 15px; }
+.acc-body table.plain th, .acc-body table.node-table th { font-size: 13px; }
+.acc-body table.plain td, .acc-body table.plain th { padding: 7px 10px 7px 0; }
+.acc-body .item { padding: 13px 16px; margin-bottom: 10px; }
+.acc-body .item-head .title { font-size: 17px; }
+.acc-body .item-head .sub { font-size: 14px; }
+.acc-body .sensor > label { font-size: 15.5px; }
+.acc-body .chip { font-size: 14.5px; padding: 4px 12px 4px 9px; }
+.acc-body .classes { gap: 10px; }
+.acc-body .model-line .title { font-size: 17px; }
+.acc-body .strip-demo .layer { min-width: 104px; padding: 6px 8px; font-size: 14.5px; }
+.acc-body .strip-demo .layer small { font-size: 12.5px; }
+.acc-body .row-actions button, .acc-body .item-head .tools button, .acc-body .chart-box h4 button { padding: 3px 10px; }
+.acc-body .lines { font-size: 13.5px; max-height: 190px; }
+.acc-body pre.log { font-size: 13px; max-height: 320px; }
+.acc-body .kv { font-size: 14.5px; }
+.acc-body .stream .class { font-size: 32px; }
+.acc-body .score { font-size: 13.5px; grid-template-columns: 110px 1fr 52px; }
+.acc-body .score .track { height: 9px; }
+.acc-body .history { height: 18px; }
+.acc-body .step .what { font-size: 24px; }
+.acc-body .step .bar { height: 10px; }
+.acc-body .class-buttons { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.acc-body .display-rows { font-size: 24px; min-height: 70px; }
+.acc-body .display-rows.idle { font-size: 14px; }
+.misfit { margin: 12px 0 4px; padding: 10px 14px; border: 1px solid var(--bad); border-left-width: 4px; border-radius: 9px; background: rgba(255,107,107,.08); }
+.misfit .form-row.actions { margin-top: 10px; }
+button.pill { cursor: pointer; font: inherit; font-weight: 600; font-size: 13px; }
+/* What moves, moves: a bar that is longer in the next picture grows to it. */
+.score .fill, .step .bar span, .meter .fill, .class-bar .fill { transition: width .45s linear; }
+@media (max-width: 1100px) { .acc-head { grid-template-columns: 30px minmax(0, 1fr) max-content 14px; } .acc-summary { display: none; } }
+
 .badge.job-source { color: var(--source); border-color: var(--source); }
 .badge.job-head, .badge.job-alone { color: var(--head); border-color: var(--head); }
 .badge.job-worker { color: var(--worker); border-color: var(--worker); }
