@@ -42,6 +42,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, HERE)
+import lab_file  # noqa: E402  (a lab file with the probe serials and addresses of this lab laid over it)
 import net_status  # noqa: E402  (what a result line is, and the rows a display makes of results)
 from net_discover import parse  # noqa: E402
 
@@ -69,8 +70,7 @@ class Lab:
         self.boards: list[dict] = []
         for path in lab_files:
             try:
-                with open(path, encoding="utf-8") as handle:
-                    entries = json.load(handle).get("boards", [])
+                entries = lab_file.load(path).get("boards", [])
             except (OSError, ValueError) as error:
                 print(f"lab file {path}: {error}", file=sys.stderr)
                 continue

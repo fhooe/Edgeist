@@ -31,6 +31,8 @@ import subprocess
 import sys
 import time
 
+import lab_file  # the lab file with what only this lab knows laid over it
+
 ANNOUNCE_PORT = 7007
 #: The derived MAC addresses of the boards (boards/common/include/edgeist_net.h).
 EDGEIST_MAC_PREFIX = "02:ed:"
@@ -229,8 +231,7 @@ def free_addresses(network: str, count: int, first: int = 250, last: int = 200, 
 def lab_addresses(path: str) -> dict[str, str]:
     """address -> board directory of a lab file of examples/train_compare (its "ip": "auto" entries
     are left out: those boards keep the address they have)."""
-    with open(path, encoding="utf-8") as handle:
-        lab = json.load(handle)
+    lab = lab_file.load(path)
     return {board["ip"]: board.get("board") or board.get("preset") or board.get("name", "?") for board in lab.get("boards", [])
             if board.get("ip") and board["ip"] != "auto"}
 

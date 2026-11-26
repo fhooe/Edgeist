@@ -55,6 +55,8 @@ import store  # noqa: E402
 from resources import ROOT, nodes  # noqa: E402
 from resources import cluster_test as ct  # noqa: E402
 
+import lab_file  # noqa: E402  (boards/common/tools)
+
 #: The case files a run needs; the PC reference is pc_numpy.npz (pc_int8.npz for an int8 case).
 CASE_FILES = ("model.hex", "model_trainable.hex", "dataset.bin", "recipe.bin", "recipe.json", "manifest.json")
 
@@ -139,8 +141,7 @@ def copy_case(case: str, out: str) -> str:
 
 def lab_for(test: dict, lab_path: str, subnet: str | None, gateway: str | None) -> dict:
     """The lab file with the test's boards only, in node order (node 0 is the coordinator)."""
-    with open(lab_path, encoding="utf-8") as handle:
-        lab = json.load(handle)
+    lab = lab_file.load(lab_path)  # with the probe serials and addresses of this lab: the run's own lab file carries them
     entries = {entry.get("name"): entry for entry in lab.get("boards", [])}
     missing = [node["board"] for node in test["nodes"] if node["board"] not in entries]
     if missing:

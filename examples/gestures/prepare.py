@@ -21,7 +21,6 @@ the methods of examples/train_compare/cluster_test.py. What the showcase sets (R
 Afterwards the script waits until the board answers in the network and names the next command.
 """
 import argparse
-import json
 import os
 import sys
 import time
@@ -32,6 +31,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "examples", "train_compare"))
 sys.path.insert(0, os.path.join(ROOT, "boards", "common", "tools"))
 import cluster_test  # noqa: E402  (building and flashing a board of the lab file)
+import lab_file  # noqa: E402  (the lab file with the probe serials and addresses of this lab)
 import net_addresses  # noqa: E402  (the names the boards announce themselves with)
 import run as showcase  # noqa: E402  (finding the board in the network)
 
@@ -91,8 +91,7 @@ def main():
     parser.add_argument("--wait", type=float, default=90.0, help="seconds to wait for the board in the network after flashing (default 90)")
     args = parser.parse_args()
 
-    with open(args.lab, encoding="utf-8") as handle:
-        lab = json.load(handle)
+    lab = lab_file.load(args.lab)
     board = next((entry for entry in lab["boards"] if entry["name"] == args.board), None)
     if board is None:
         parser.error(f"{args.board} is not in {os.path.relpath(args.lab)} ({', '.join(entry['name'] for entry in lab['boards'])})")

@@ -59,6 +59,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "examples", "train_compare"))
 sys.path.insert(0, os.path.join(ROOT, "boards", "common", "tools"))
 import cluster_test  # noqa: E402  (flashing, the budgets of the boards, the lab file)
+import lab_file  # noqa: E402
 import net_addresses  # noqa: E402
 from net_status import send_status  # noqa: E402
 
@@ -455,8 +456,7 @@ def main() -> int:
         parser.error(f"{showcase_dir}/showcase.json is missing: run examples/showcase/prepare.py first")
     work = os.path.abspath(args.work or os.path.join(showcase_dir, "run"))
     os.makedirs(work, exist_ok=True)
-    with open(args.lab, encoding="utf-8") as handle:
-        lab = json.load(handle)
+    lab = lab_file.load(args.lab)
     state = State(os.path.join(work, "state.json"), {**showcase, "directory": showcase_dir}, send=not (args.dry_run or args.build_only))
     flashed: list[dict] = []
     exit_status = 1

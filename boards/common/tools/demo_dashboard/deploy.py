@@ -55,6 +55,7 @@ import control_dashboard as control  # noqa: E402  (the planner; importing it st
 import run_test  # noqa: E402  (busy_processes)
 
 sys.path.insert(0, os.path.dirname(HERE))
+import lab_file  # noqa: E402  (a lab file with what only this lab knows laid over it)
 import net_addresses  # noqa: E402
 
 DEFAULT_LAB = os.path.join(ROOT, "examples", "train_compare", "lab_mixed.json")
@@ -97,8 +98,7 @@ class State:
 
 
 def load_lab(path: str) -> tuple[dict, dict[str, dict]]:
-    with open(path, encoding="utf-8") as handle:
-        lab = json.load(handle)
+    lab = lab_file.load(path)  # with the probe serials and addresses of this lab (lab.local.json)
     return lab, {entry["name"]: entry for entry in lab.get("boards", []) if entry.get("name")}
 
 

@@ -89,6 +89,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "boards", "common", "tools"))
 sys.path.insert(0, HERE)
 from capture_log import capture  # noqa: E402
+import lab_file  # noqa: E402
 import net_addresses  # noqa: E402
 from net_status import send_status  # noqa: E402
 from train_compare import nodes  # noqa: E402
@@ -983,8 +984,7 @@ def main():
     unknown = [name for name in names if name not in SCENARIOS]
     if unknown:
         parser.error(f"unknown scenario {', '.join(unknown)}")
-    with open(args.lab, encoding="utf-8") as handle:
-        lab = json.load(handle)
+    lab = lab_file.load(args.lab)  # the lab file, with the probe serials and addresses of lab.local.json over it
     skipped = {name for value in args.skip for name in value.split(",") if name}
     unknown = skipped - {board.get("name") for board in lab.get("boards", [])}
     if unknown:

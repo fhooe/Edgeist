@@ -14,6 +14,10 @@ import struct
 import sys
 import zlib
 
+# The lab files as the repository has them: not with the probe serials and addresses that a
+# lab.local.json of this PC lays over them (boards/common/tools/lab_file.py).
+os.environ["EDGEIST_LAB_LOCAL"] = ""
+
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 EXAMPLE_DIR = os.path.dirname(TESTS_DIR)
 if EXAMPLE_DIR not in sys.path:

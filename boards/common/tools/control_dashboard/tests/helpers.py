@@ -7,6 +7,10 @@ import sys
 
 sys.dont_write_bytecode = True
 
+# The lab files as the repository has them: not with the probe serials and addresses that a
+# lab.local.json of this PC lays over them (boards/common/tools/lab_file.py).
+os.environ["EDGEIST_LAB_LOCAL"] = ""
+
 TESTS = os.path.dirname(os.path.abspath(__file__))
 HERE = os.path.dirname(TESTS)
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))

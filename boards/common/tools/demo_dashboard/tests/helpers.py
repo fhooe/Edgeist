@@ -17,6 +17,10 @@ import threading
 import time
 import zlib
 
+# The lab files as the repository has them: not with the probe serials and addresses that a
+# lab.local.json of this PC lays over them (boards/common/tools/lab_file.py).
+os.environ["EDGEIST_LAB_LOCAL"] = ""
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DASHBOARD = os.path.dirname(HERE)
 ROOT = os.path.abspath(os.path.join(DASHBOARD, "..", "..", "..", ".."))

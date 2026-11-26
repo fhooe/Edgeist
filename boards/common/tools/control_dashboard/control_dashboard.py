@@ -52,6 +52,7 @@ import timing  # noqa: E402
 from resources import ROOT, cluster_test, nodes  # noqa: E402
 
 import edgeist_dashboard  # noqa: E402  (boards/common/tools: lab files, announcements, USB, as the showcase dashboard)
+import lab_file  # noqa: E402  (boards/common/tools: a lab file with what only this lab knows laid over it)
 
 STATIC = os.path.join(HERE, "static")
 PLANNER_SOURCES = [os.path.join(HERE, "plan_model.cpp"), os.path.join(HERE, "build_planner.sh")]
@@ -260,7 +261,8 @@ class Dashboard:
 
     def lab_times(self) -> dict[str, float | None]:
         # cluster_test.py too: its budgets are read from it, and other sessions change them.
-        return {path: os.path.getmtime(path) if os.path.exists(path) else None for path in [*self.lab_files, cluster_test.__file__]}
+        watched = [path for lab in self.lab_files for path in lab_file.files(lab)]  # a lab file and its lab.local.json
+        return {path: os.path.getmtime(path) if os.path.exists(path) else None for path in [*watched, cluster_test.__file__]}
 
     def load_lab(self) -> None:
         """The boards of the lab files, as the showcase's Lab reads them (the first entry of a name counts)."""
@@ -269,8 +271,7 @@ class Dashboard:
         in_files: dict[str, list[str]] = {}
         for path in self.lab_files:
             try:
-                with open(path, encoding="utf-8") as handle:
-                    entries = json.load(handle).get("boards", [])
+                entries = lab_file.load(path).get("boards", [])
             except (OSError, ValueError) as error:
                 print(f"lab file {path}: {error}", file=sys.stderr)
                 continue

@@ -1,0 +1,48 @@
+{
+  "description": "A start for lab.local.json: copy this file to lab.local.json (Git ignores it) and put in the serial numbers of your debug probes, your serial ports and the MAC addresses of your ESP boards. Every tool lays these fields over the boards of the same name in the lab files of this directory (boards/common/tools/lab_file.py). The values here are the placeholders that the lab files carry.",
+  "boards": {
+    "h563": {
+      "serial": "000000000000000000000563",
+      "console": "/dev/serial/by-id/usb-STMicroelectronics_STLINK-V3_000000000000000000000563-if02"
+    },
+    "f767": {
+      "serial": "000000000000000000000767",
+      "console": "/dev/serial/by-id/usb-STMicroelectronics_STM32_STLink_000000000000000000000767-if02"
+    },
+    "n657": {
+      "serial": "000000000000000000000657",
+      "console": "/dev/serial/by-id/usb-STMicroelectronics_STLINK-V3_000000000000000000000657-if01"
+    },
+    "mcxn": {
+      "serial": "MCULINK000947",
+      "console": "/dev/serial/by-id/usb-NXP_Semiconductors_MCU-LINK_FRDM-MCXN947__r0E7__CMSIS-DAP_V3.128_MCULINK000947-if02"
+    },
+    "psoc": {
+      "serial": "0000000000000E84",
+      "console": "/dev/serial/by-id/usb-Cypress_Semiconductor_KitProg3_CMSIS-DAP_0000000000000E84-if02"
+    },
+    "thingplus": {
+      "usb_path": "/dev/serial/by-path/pci-0000:00:14.0-usb-0:1:1.0-port0",
+      "mac": "b8:d6:1a:00:00:0c"
+    },
+    "lolin32": {
+      "console": "/dev/serial/by-id/usb-Silicon_Labs_CP2104_USB_to_UART_Bridge_Controller_00000032-if00-port0",
+      "mac": "24:0a:c4:00:00:32"
+    },
+    "d1mini": {
+      "console": "/dev/serial/by-id/usb-Silicon_Labs_CP2104_USB_to_UART_Bridge_Controller_000000D1-if00-port0",
+      "mac": "c8:c9:a3:00:00:d1"
+    },
+    "c6": {
+      "console": "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_CC:BA:97:00:00:C6-if00",
+      "mac": "cc:ba:97:00:00:c6"
+    },
+    "mcb": {
+      "serial": "M0000200"
+    },
+    "heltec": {
+      "console": "/dev/serial/by-id/usb-Silicon_Labs_CP2104_USB_to_UART_Bridge_Controller_00000088-if00-port0",
+      "mac": "cc:50:e3:00:00:88"
+    }
+  }
+}

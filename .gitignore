@@ -23,6 +23,11 @@ wlan_credentials.cmake
 wlan_credentials.*.cmake
 bridge_credentials.cmake
 
+# What only one lab knows about its hardware: the serial numbers of its debug probes, its serial
+# ports, the MAC addresses of its boards. Template: examples/train_compare/lab.local.json.example;
+# boards/common/tools/lab_file.py lays the file over the lab files.
+lab.local.json
+
 # Output of Espressif's SDKs inside a board directory
 sdkconfig
 sdkconfig.old

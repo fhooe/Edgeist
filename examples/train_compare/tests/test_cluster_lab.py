@@ -27,6 +27,7 @@ from train_compare import case, nodes  # noqa: E402
 
 sys.path.insert(0, support.EXAMPLE_DIR)
 import cluster_test  # noqa: E402
+import lab_file  # noqa: E402  (boards/common/tools, on the path through cluster_test)
 import net_addresses  # noqa: E402  (boards/common/tools, on the path through cluster_test)
 
 
@@ -344,6 +345,85 @@ class ChoosingBoardsTest(unittest.TestCase):
         boards = [self.board("coordinator"), self.board("small", ram=small), self.board("large")]
         members, left_out = self.divide(boards)
         self.assertEqual((members, left_out), (["coordinator", "small", "large"], []))
+
+
+class LocalValuesTest(unittest.TestCase):
+    """boards/common/tools/lab_file.py: what only one lab knows about its hardware (the serial numbers of
+    its probes, its serial ports, the MAC addresses of its boards) lies beside the lab file, in a file
+    that Git ignores, and every tool reads a lab file with it laid over."""
+
+    def setUp(self):
+        self.directory = tempfile.mkdtemp(prefix="edgeist-lab-")
+        self.addCleanup(shutil.rmtree, self.directory, ignore_errors=True)
+        self.lab = os.path.join(self.directory, "lab.json")
+        with open(self.lab, "w", encoding="utf-8") as handle:
+            json.dump({"boards": [{"name": "h563", "board": "nucleo-h563zi", "ip": "10.0.0.1", "serial": "000000000000000000000563"},
+                                  {"name": "c6", "board": "codecell-c6", "ip": "10.0.0.2", "mac": "cc:ba:97:00:00:c6"}],
+                       "tools": {"openocd": "openocd", "pyocd_python": "python3"}}, handle)
+        self.local = os.path.join(self.directory, lab_file.LOCAL_NAME)
+        environment = unittest.mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop(lab_file.ENVIRONMENT, None)  # support.py turns the local file off for this suite; here it is the subject
+
+    def write_local(self, content):
+        with open(self.local, "w", encoding="utf-8") as handle:
+            handle.write(content if isinstance(content, str) else json.dumps(content))
+
+    def test_without_a_local_file_a_lab_is_its_file(self):
+        self.assertEqual(lab_file.load(self.lab)["boards"][0]["serial"], "000000000000000000000563")
+        self.assertEqual(lab_file.files(self.lab), [self.lab])
+
+    def test_local_values_lie_over_the_boards_of_the_same_name(self):
+        self.write_local({"description": "this lab",
+                          "boards": {"h563": {"serial": "REAL", "console": "/dev/ttyACM7"}, "c6": {"mac": "cc:ba:97:12:34:56"}, "elsewhere": {"serial": "X"}},
+                          "tools": {"openocd": "/opt/openocd/bin/openocd"}})
+        lab = lab_file.load(self.lab)
+        boards = {entry["name"]: entry for entry in lab["boards"]}
+        self.assertEqual((boards["h563"]["serial"], boards["h563"]["console"], boards["h563"]["ip"]), ("REAL", "/dev/ttyACM7", "10.0.0.1"))
+        self.assertEqual(boards["c6"]["mac"], "cc:ba:97:12:34:56")
+        self.assertEqual(sorted(boards), ["c6", "h563"])  # a board that the lab file does not have is not added
+        self.assertEqual(lab["tools"], {"openocd": "/opt/openocd/bin/openocd", "pyocd_python": "python3"})
+        self.assertEqual(lab_file.files(self.lab), [self.lab, self.local])  # what a dashboard watches to read the lab again
+        with open(self.lab, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["boards"][0]["serial"], "000000000000000000000563")  # the lab file is not written
+
+    def test_the_environment_names_another_file_or_none(self):
+        self.write_local({"boards": {"h563": {"serial": "REAL"}}})
+        other = os.path.join(self.directory, "other.json")
+        with open(other, "w", encoding="utf-8") as handle:
+            json.dump({"boards": {"h563": {"serial": "OTHER"}}}, handle)
+        os.environ[lab_file.ENVIRONMENT] = other
+        self.assertEqual(lab_file.load(self.lab)["boards"][0]["serial"], "OTHER")
+        os.environ[lab_file.ENVIRONMENT] = ""  # as the tests set it
+        self.assertEqual(lab_file.load(self.lab)["boards"][0]["serial"], "000000000000000000000563")
+        self.assertEqual(lab_file.files(self.lab), [self.lab])
+
+    def test_a_local_file_that_is_not_valid_is_named(self):
+        for content, said in (("{", "lab.local.json"), ([1], "an object"), ({"boards": [{"name": "h563"}]}, "not a list"),
+                              ({"boards": {"h563": "REAL"}}, "board name -> fields"), ({"tools": []}, "tool name -> path"),
+                              ({"board": {}}, "unknown entry board")):
+            with self.subTest(said):
+                self.write_local(content)
+                with self.assertRaisesRegex(ValueError, said):
+                    lab_file.load(self.lab)
+
+    def test_a_tool_reads_the_lab_with_its_local_values(self):
+        self.write_local({"boards": {"h563": {"ip": "10.0.0.9"}}})
+        self.assertEqual(net_addresses.lab_addresses(self.lab), {"10.0.0.9": "nucleo-h563zi", "10.0.0.2": "codecell-c6"})
+
+    def test_the_example_of_this_directory(self):
+        # lab.local.json.example names the fields of the shipped lab files that identify hardware, with
+        # the placeholders those files carry: copied to lab.local.json it changes nothing yet.
+        example = lab_file.read_local(os.path.join(support.EXAMPLE_DIR, "lab.local.json.example"))
+        names = set()
+        for name in ("lab_5boards.json", "lab_mixed.json"):
+            lab = load_lab(name)
+            names.update(board["name"] for board in lab["boards"])
+            self.assertEqual(lab_file.apply(copy.deepcopy(lab), example), lab, name)
+        self.assertLessEqual(set(example["boards"]), names)
+        fields = {field for values in example["boards"].values() for field in values}
+        self.assertEqual(fields, {"serial", "console", "mac", "usb_path"})
 
 
 if __name__ == "__main__":

@@ -19,6 +19,10 @@ import time
 import types
 import unittest
 
+# The lab files as the repository has them: not with the probe serials and addresses that a
+# lab.local.json of this PC lays over them (boards/common/tools/lab_file.py).
+os.environ["EDGEIST_LAB_LOCAL"] = ""
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import run  # noqa: E402

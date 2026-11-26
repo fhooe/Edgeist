@@ -54,6 +54,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "control_dashboard"))
 import control_dashboard as control  # noqa: E402  (its lab part and its planner)
 
 import edgeist_dashboard  # noqa: E402  (boards/common/tools: lab files, announcements, status lines, USB)
+import lab_file  # noqa: E402  (boards/common/tools: a lab file with what only this lab knows laid over it)
 
 STATIC = os.path.join(HERE, "static")
 CONTROL_STYLE = os.path.join(os.path.dirname(HERE), "control_dashboard", "static", "style.css")
@@ -220,8 +221,7 @@ class Dashboard(control.Dashboard):
 
     def lab_document(self) -> dict:
         try:
-            with open(self.lab_files[0], encoding="utf-8") as handle:
-                return json.load(handle)
+            return lab_file.load(self.lab_files[0])
         except (OSError, ValueError):
             return {}
 
